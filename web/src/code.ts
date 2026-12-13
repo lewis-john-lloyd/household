@@ -788,7 +788,16 @@ function getHome(): HomePage {
 /** Everything the Taxes page's Medical part shows (medical.ts): the lines paid out of pocket and their papers. */
 function getMedical(): MedicalPage {
   allow_();
-  return medicalPage(readTabsIfAny_(["medical_lines", "medical_documents", "medical_years", "editor_parameters"]));
+  return medicalPage(
+    readTabsIfAny_([
+      "medical_lines",
+      "medical_documents",
+      "medical_years",
+      "medical_money_back",
+      "medical_history",
+      "medical_facts",
+    ]),
+  );
 }
 
 /** Everything the Equity page shows (equity.ts): the grants, their vesting, and the shares held. */

@@ -801,7 +801,25 @@ REPORTS = (
     ),
     Table(
         "home_test_kinds",
-        ("test", "name", "unit", "found", "level", "inclusive", "watch", "every", "says", "source", "own", "run_id"),
+        (
+            "test",
+            "name",
+            "unit",
+            "found",
+            "level",
+            "inclusive",
+            "watch",
+            "every",
+            "says",
+            "source",
+            "own",
+            "every_found",
+            "checked",
+            "default_level",
+            "default_every",
+            "own_level",
+            "run_id",
+        ),
     ),
     # medical care paid out of pocket (medical.py): each payment and where it stands, the papers in force, and
     # each year's sums with a last row, year "all", whose withdrawable is what the HSA could pay back
@@ -824,10 +842,16 @@ REPORTS = (
             "documented",
             "reimbursed_on",
             "note",
+            "split",
             "run_id",
         ),
     ),
     Table("medical_documents", ("txn_id", "kind", "link", "date", "note", "run_id")),
+    # the money that came back in the medical categories (refunds, FSA reimbursements), what was said of each
+    # line and when, and what the views need to work a line's standing out again as it is changed
+    Table("medical_money_back", ("txn_id", "date", "year", "payee", "amount", "kind", "run_id")),
+    Table("medical_history", ("txn_id", "recorded_at", "what", "run_id")),
+    Table("medical_facts", ("key", "value", "run_id")),
     Table(
         "medical_years",
         (

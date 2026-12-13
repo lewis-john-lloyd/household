@@ -102,6 +102,7 @@ SETTINGS = {
     "home_test_level": "The level to act above for a home test, replacing its own or giving one of yours a level "
     "(home_test_level:<test> = 1000)",
     "home_test_every": "How many months until a home test is due again (home_test_every:<test> = 12)",
+    "home_test_name": "The name of a home test of your own, as you wrote it (home_test_name:<test> = Bedroom CO2)",
     "medical_categories": "Categories that are medical care, separated by commas (default medical, dental, vision)",
     "hsa_established": "The day the HSA was established (YYYY-MM-DD): care before it can't be paid back from it",
     "out_of_pocket_max": "The health plan's out-of-pocket maximum for the year, in dollars",

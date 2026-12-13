@@ -25,6 +25,8 @@ function loadJobs() {
 function redrawPage() {
   if (view === "jobs") drawJobsPage();
   else if (view === "budget") drawBudgetPage();
+  else if (view === "home" && home) drawHome();
+  else if (view === "taxes" && taxes) drawTaxes();
   else redrawEditor();
 }
 

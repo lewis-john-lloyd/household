@@ -23,6 +23,7 @@
     "src/retirement.ts",
     "src/form8949.ts",
     "src/medical.ts",
+    "src/afteredits.ts",
     "test/**/*.ts"
   ]
 }

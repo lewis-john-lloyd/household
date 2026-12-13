@@ -55,7 +55,8 @@ def test_a_kind_of_the_households_own_is_judged_once_it_has_a_level_and_a_settin
     mine = tests.set_index("test")
     assert (mine.at["bedroom_co2", "verdict"], mine.at["bedroom_co2", "next_due"]) == ("act", "2001-07-05")
     assert mine.at["radon", "verdict"] == "act"  # at the household's 2, where the kind's own level is 4
-    assert kinds.at["radon", "says"] == "your own level"
+    assert (kinds.at["radon", "own_level"], kinds.at["radon", "default_level"]) == ("yes", 4.0)
+    assert kinds.at["radon", "says"].startswith("EPA")  # the kind's own words stay, for when the setting goes
     # a kind a setting names shows before it has a reading
     assert "attic_humidity" in run([], home_test_every__attic_humidity="12")[1].index
 
@@ -79,3 +80,22 @@ def test_a_result_is_a_number_or_for_a_kind_that_is_found_or_not_present_or_abse
     assert hometests.result_problem("3", found=True) == "must be present or absent"
     # the last day of a month repeats on the last day
     assert run([reading("2000-02-29", "water_nitrate", "1")])[0].iloc[0]["next_due"] == "2001-02-28"
+
+
+def test_a_test_of_the_households_own_keeps_its_name_and_arsenic_once_found_is_due_every_year():
+    rows = [
+        reading("2001-01-05", "kitchen_pm", "12", unit="ug/m3"),
+        reading("2000-05-01", "water_arsenic", "3"),  # found: yearly from here
+        reading("2000-05-01", "water_arsenic", "<1", "garden tap"),  # below what the lab detects: five years
+    ]
+    tests, kinds = run(rows, home_test_name__kitchen_pm="Kitchen PM 2.5", home_test_name__radon="Mine")
+    got = {(r["test"], r["location"]): r for r in tests.to_dict("records")}
+    assert got[("kitchen_pm", "")]["name"] == "Kitchen PM 2.5"
+    assert kinds.at["radon", "name"] == "Radon"  # a kind's own name is not the household's to change
+    assert got[("water_arsenic", "")]["next_due"] == "2001-05-01"
+    assert got[("water_arsenic", "garden tap")]["next_due"] == "2005-05-01"
+    assert (kinds.at["water_arsenic", "every"], kinds.at["water_arsenic", "every_found"]) == (60, 12)
+    # each kind says when its figures were last read against its source, and what a setting emptied goes back to
+    assert kinds.at["radon", "checked"] == hometests.CHECKED
+    assert (kinds.at["radon", "default_level"], kinds.at["radon", "default_every"]) == (4.0, 24)
+    assert (kinds.at["kitchen_pm", "default_level"], kinds.at["kitchen_pm", "checked"]) == ("", "")

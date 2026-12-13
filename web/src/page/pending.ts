@@ -30,6 +30,61 @@ function edited(t: string): StagedEdit | null {
   return staged[t] || savedEdits[t] || null;
 }
 
+/**
+ * Every edit in hand, in the order it applies: those saved and waiting for a run, then those staged (a staged
+ * edit of the same thing takes the saved one's place). What a page shows follows from these as if a run had
+ * applied them (afteredits.ts), marked as resting on facts no run has applied (unrunMark).
+ */
+function editsInHand(): EditInHand[] {
+  var out: EditInHand[] = [];
+  Object.keys(savedEdits).forEach(function (t) {
+    if (!staged[t]) out.push({ edit: savedEdits[t].edit as Record<string, string>, saved: true });
+  });
+  stagedOrder.forEach(function (t) {
+    out.push({ edit: staged[t].edit as Record<string, string>, saved: false });
+  });
+  return out;
+}
+
+/**
+ * What a setting's edit replaces, for ingest to check that nothing changed under it: the value a saved change
+ * waiting for a run gives it (ingest applies the change sets in order, so that is what it will find), else the
+ * ledger's as the last run read it.
+ */
+function parameterWas(key: string, ledger: { value: string } | null): { value: string } | null {
+  var saved = savedEdits[editTarget({ kind: "parameter", key: key })];
+  return saved ? { value: String((saved.edit as Record<string, string>).value) } : ledger;
+}
+
+var UNRUN_WORDS: Record<string, string> = {
+  staged: "includes a change not saved yet",
+  saved: "includes a saved change the next run will apply",
+};
+
+// Marks a figure that rests on changes no run has applied: quiet to the eye (a dotted underline), said in
+// words to a pointer and to a screen reader. The figure itself reads as it will once the run has applied them.
+function unrunMark<T extends HTMLElement>(at: T, unrun: Unrun): T {
+  if (!unrun) return at;
+  at.classList.add("unrun");
+  at.title = UNRUN_WORDS[unrun];
+  at.appendChild(el("span", " (" + UNRUN_WORDS[unrun] + ")", "sr-only"));
+  return at;
+}
+
+// The one line that says what the mark means, where a page shows any.
+function unrunKey(unrun: Unrun) {
+  var p = el("p", null, "support unrun-key");
+  p.appendChild(el("span", "Dotted", "unrun"));
+  p.appendChild(
+    document.createTextNode(
+      unrun === "staged"
+        ? " figures include changes not saved yet, shown as the next run will work them out."
+        : " figures include saved changes, shown as the next run will work them out.",
+    ),
+  );
+  return p;
+}
+
 /** Keep a saved change set's edits until a run applies them (a later save of the same setting wins). */
 function keepSaved(set: string, entries: { target: string; entry: StagedEdit }[]) {
   entries.forEach(function (e) {
@@ -149,7 +204,7 @@ function drawPending() {
     }
     undo.onclick = function () {
       unstage(t);
-      redrawEditor();
+      redrawPage();
     };
     li.appendChild(undo);
     list.appendChild(li);
@@ -300,7 +355,7 @@ function discardStaged() {
     msg.className = "";
     msg.textContent = lead + "Discarded every change on this page.";
     drawPending();
-    redrawEditor();
+    redrawPage();
   }
   if (!unconfirmed) {
     dropAll("");
@@ -364,7 +419,7 @@ function discardStaged() {
         ),
       );
       drawPending();
-      redrawEditor();
+      redrawPage();
     },
     function (error) {
       msg.className = "error";

@@ -1,7 +1,8 @@
 // Home, Tests: a home's test readings (radon, well water, indoor air), each kind against the level to act at,
 // with the day it is due again (home_tests and home_test_kinds, from hometests.py). A reading is added,
 // corrected or removed here (a home_test edit; a reading is its home, test, day and place), its lab report a
-// file kept in Drive or a link. The verdicts are the engine's: a new reading is judged at the next run.
+// file kept in Drive or a link. A change in hand (staged, or saved and waiting for a run) shows in every figure
+// that follows from it, judged by the engine's rule (homeTestsAfter) and marked as not yet run.
 
 // A paper to attach to something: a file chosen here (kept in Drive by the server, uploadDocument) or the link
 // of one already there. problem() says what is wrong with what was given; link() hands on the paper's link,
@@ -75,9 +76,7 @@ function testName(kinds: HomeTestKind[], test: string) {
   var k = kinds.filter(function (x) {
     return x.test === test;
   })[0];
-  if (k) return k.name;
-  var words = test.replace(/_/g, " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return k ? k.name : homeTestName(test);
 }
 
 // A result as it reads: its number and unit, or found or not.
@@ -89,7 +88,7 @@ function resultWords(result: string, unit: string) {
 
 // What a kind is judged against, in words.
 function levelWords(k: HomeTestKind | undefined) {
-  if (!k) return "judged at the next run";
+  if (!k) return "no level set";
   if (k.found) return "none should be found";
   if (k.level === null) return "no level set";
   return (k.inclusive ? "act at " : "act above ") + k.level + (k.unit ? " " + k.unit : "");
@@ -139,6 +138,7 @@ function homeTestForm(h: Home, d: HomePage, start: Record<string, string>, editi
   ) as HTMLSelectElement;
   var unit = projectField(form, "Unit", textInput(start.unit || "", "", "ppm")) as HTMLInputElement;
   var by = projectField(form, "Tested by", textInput(start.by || "", "", "the lab, or the monitor")) as HTMLInputElement;
+  var note = projectField(form, "Note", textInput(start.note || "", "", "why, or what was done")) as HTMLInputElement;
   var paper = paperFields(form, false);
   var kindOf = function () {
     return kinds.filter(function (k) {
@@ -172,6 +172,7 @@ function homeTestForm(h: Home, d: HomePage, start: Record<string, string>, editi
       if (!(k && k.found) && !/^[<>]?\d+(\.\d+)?$/.test(value)) wrong.push("a result that is a number (or one like <0.5)");
       var place = where.value.trim().replace(/\s+/g, " ");
       if (place.length > 60) wrong.push("a place of 60 characters or fewer");
+      if (note.value.trim().length > 200) wrong.push("a note of 200 characters or fewer");
       if (paper.problem()) wrong.push(paper.problem());
       if (wrong.length) {
         said.textContent = "Needs " + wrong.join(", ") + ".";
@@ -201,6 +202,17 @@ function homeTestForm(h: Home, d: HomePage, start: Record<string, string>, editi
         if (place) edit.location = place;
         if (!(k && !k.own) && unit.value.trim()) edit.unit = unit.value.trim();
         if (by.value.trim()) edit.by = by.value.trim();
+        if (note.value.trim()) edit.note = note.value.trim();
+        // a test of the household's own keeps its name as it was written (its key holds only letters and digits)
+        var named = own.value.trim().replace(/\s+/g, " ");
+        var known = kinds.some(function (x) {
+          return x.test === key;
+        });
+        if (test.value === OTHER && !known && named && named !== homeTestName(key) && named.length <= 60)
+          stage(
+            { kind: "parameter", key: "home_test_name:" + key, value: named, was: null },
+            "home test " + key + " is named " + named,
+          );
         if (link || (editing && start.link)) edit.link = link || start.link;
         stage(
           edit,
@@ -224,8 +236,7 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
   panel.appendChild(
     el(
       "p",
-      "Radon, well water and indoor air: each reading against the level to act at, and when the test is due " +
-        "again. A reading added here is judged at the next run.",
+      "Radon, well water and indoor air: each reading against the level to act at, and when the test is due again.",
       "support",
     ),
   );
@@ -234,51 +245,52 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
     var at = document.getElementById("tests-" + h.id);
     if (at) at.scrollIntoView({ block: "nearest" });
   };
-  var kinds = d.testKinds || [];
-  var kindOf: Record<string, HomeTestKind> = {};
+  // the readings and kinds as the next run will have them, the changes in hand applied by the engine's rule
+  var inHand = editsInHand();
+  var after = homeTestsAfter(
+    (d.tests || []).filter(function (t) {
+      return t.property === h.id;
+    }),
+    d.testKinds || [],
+    inHand.filter(function (e) {
+      return e.edit.kind !== "home_test" || e.edit.property_id === h.id;
+    }),
+    today(),
+  );
+  // a figure is marked when it is not what the last run left: the books' readings and kinds, to set beside
+  var booksTop: Record<string, HomeTest> = {},
+    booksRow: Record<string, HomeTest> = {},
+    booksKind: Record<string, HomeTestKind> = {};
+  (d.tests || []).forEach(function (t) {
+    if (t.property !== h.id) return;
+    booksRow[homeTestTarget(h.id, t.test, t.date, t.location)] = t;
+    if (t.latest) booksTop[t.test + "|" + t.location.toLowerCase()] = t;
+  });
+  (d.testKinds || []).forEach(function (k) {
+    booksKind[k.test] = k;
+  });
+  var kinds = after.kinds;
+  var kindOf: Record<string, HomeTestKindAfter> = {};
   kinds.forEach(function (k) {
     kindOf[k.test] = k;
   });
-  type Reading = HomeTest & { target: string; fresh: boolean };
-  var readings: Reading[] = (d.tests || [])
-    .filter(function (t) {
-      return t.property === h.id;
-    })
-    .map(function (t) {
-      return Object.assign({}, t, { target: homeTestTarget(h.id, t.test, t.date, t.location), fresh: false });
-    });
-  var have: Record<string, boolean> = {};
-  readings.forEach(function (r) {
-    have[r.target] = true;
-  });
-  Object.keys(staged).forEach(function (t) {
-    var e = staged[t].edit as Record<string, string>;
-    if (e.kind !== "home_test" || e.property_id !== h.id || have[t] || e.remove === "yes") return;
-    readings.push({
-      property: h.id,
-      test: e.test,
-      name: testName(kinds, e.test),
-      location: e.location || "",
-      date: e.date,
-      result: e.result,
-      unit: (kindOf[e.test] && kindOf[e.test].unit) || e.unit || "",
-      verdict: "",
-      level: null,
-      by: e.by || "",
-      link: e.link || "",
-      note: "",
-      latest: false,
-      nextDue: "",
-      due: false,
-      target: t,
-      fresh: true,
-    });
-  });
+  var readings = after.tests;
+  var marked: Unrun = readings.some(function (r) {
+    return r.unrun === "staged";
+  })
+    ? "staged"
+    : readings.some(function (r) {
+          return r.unrun === "saved";
+        })
+      ? "saved"
+      : "";
+  if (marked) panel.appendChild(unrunKey(marked));
+  var formData = Object.assign({}, d, { testKinds: kinds }) as HomePage; // the form reads the kinds as they will be
   var formAt = el("div");
   var bar = el("div", null, "form-actions project-actions");
   var open = function (start: Record<string, string>, editing: boolean) {
     formAt.textContent = "";
-    var form = homeTestForm(h, d, start, editing, redraw);
+    var form = homeTestForm(h, formData, start, editing, redraw);
     formAt.appendChild(form);
     bar.hidden = true;
     formAt.scrollIntoView({ block: "nearest" });
@@ -298,7 +310,7 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
   panel.appendChild(formAt);
   // a series is a test in a place; those needing something lead, then by name
   var order: string[] = [];
-  var series: Record<string, Reading[]> = {};
+  var series: Record<string, HomeTestAfter[]> = {};
   readings.forEach(function (r) {
     var k = r.test + "|" + r.location.toLowerCase();
     if (!series[k]) {
@@ -310,13 +322,13 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
   var newest = function (k: string) {
     return (
       series[k].filter(function (r) {
-        return r.latest;
+        return r.latest && !r.gone;
       })[0] || null
     );
   };
   var rank = function (k: string) {
     var n = newest(k);
-    return !n ? 0 : n.verdict === "act" ? 1 : n.due ? 2 : n.verdict === "watch" ? 3 : 4;
+    return !n ? 5 : n.verdict === "act" ? 1 : n.due ? 2 : n.verdict === "watch" ? 3 : 4;
   };
   order.sort(function (a, b) {
     return rank(a) - rank(b) || series[a][0].name.localeCompare(series[b][0].name) || a.localeCompare(b);
@@ -328,17 +340,23 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
     var first = list[0],
       kind = kindOf[first.test],
       top = newest(key);
+    var name = kind ? kind.name : first.name;
     var card = el("section", null, "project home-test");
     card.dataset.test = first.test;
     card.dataset.location = first.location;
     var head = el("div", null, "project-head");
-    head.appendChild(el("h4", first.name + (first.location ? ", " + first.location : "")));
-    if (top) head.appendChild(statusTag(testStatus(top, kind)));
-    else head.appendChild(el("span", "New", "tag"));
-    var pending = list.some(function (r) {
-      return r.fresh || !!staged[r.target];
-    });
-    if (pending) head.appendChild(el("span", "changes not saved", "tag warn"));
+    head.appendChild(el("h4", name + (first.location ? ", " + first.location : "")));
+    var was = booksTop[key],
+      wasKind = booksKind[first.test];
+    var topUnrun: Unrun = top ? top.unrun || (kind ? kind.unrun : "") : "";
+    var mark = function (changed: boolean): Unrun {
+      return changed ? topUnrun || marked : "";
+    };
+    if (top)
+      head.appendChild(
+        unrunMark(statusTag(testStatus(top, kind)), mark(!was || testStatus(was, wasKind).text !== testStatus(top, kind).text)),
+      );
+    else head.appendChild(unrunMark(el("span", "No reading left", "st st-fact"), list[0].unrun));
     var acts = el("span", null, "row-acts");
     acts.appendChild(
       button(
@@ -352,15 +370,24 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
     head.appendChild(acts);
     card.appendChild(head);
     var sums = el("dl", null, "project-sums");
-    var sum = function (label: string, value: string) {
+    var sum = function (label: string, value: string, unrun: Unrun) {
       var box = el("div");
       box.appendChild(el("dt", label));
-      box.appendChild(el("dd", value));
+      box.appendChild(unrunMark(el("dd", value), unrun));
       sums.appendChild(box);
     };
-    if (top) sum("Latest", resultWords(top.result, top.unit) + " on " + longDate(top.date));
-    sum("Level", levelWords(kind));
-    sum("Due again", top && top.nextDue ? longDate(top.nextDue) : "not scheduled");
+    if (top)
+      sum(
+        "Latest",
+        resultWords(top.result, top.unit) + " on " + longDate(top.date),
+        mark(!was || was.date !== top.date || was.result !== top.result),
+      );
+    sum("Level", levelWords(kind) + (kind && kind.ownLevel ? " (your own)" : ""), mark(levelWords(kind) !== levelWords(wasKind)));
+    sum(
+      "Due again",
+      top && top.nextDue ? longDate(top.nextDue) : "not scheduled",
+      mark((was ? was.nextDue : "") !== (top ? top.nextDue : "")),
+    );
     card.appendChild(sums);
     if (kind && kind.says) {
       var why = el("p", kind.says + ". ", "support test-says");
@@ -377,43 +404,91 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
           why.appendChild(a);
           why.appendChild(document.createTextNode(" "));
         });
+      if (kind.checked) why.appendChild(el("span", "Read against its source " + longDate(kind.checked) + ".", "test-checked"));
       card.appendChild(why);
-    } else if (!kind || kind.level === null)
-      card.appendChild(
+    }
+    // the level and the interval are settings, changed here with what each was before
+    var set = document.createElement("details");
+    set.className = "test-settings";
+    var setTitle =
+      kind && !kind.own
+        ? "Use your own level or interval"
+        : kind && (kind.level !== null || kind.every)
+          ? "Change its level or interval"
+          : "Give it a level and an interval";
+    set.appendChild(el("summary", setTitle));
+    var filled = false;
+    set.addEventListener("toggle", function () {
+      if (!set.open || filled) return;
+      filled = true;
+      var rows = el("div", null, "test-setting-rows");
+      var one = function (label: string, key: string, shown: string) {
+        var row = el("div", null, "test-setting");
+        row.appendChild(el("span", label, "support"));
+        row.appendChild(settingControl(key, shown, redraw));
+        rows.appendChild(row);
+      };
+      if (!(kind && kind.found))
+        one(
+          "Act " + (kind && kind.inclusive ? "at" : "above"),
+          "home_test_level:" + first.test,
+          kind && kind.level !== null ? String(kind.level) : "", // the value in use, the kind's own when none is set
+        );
+      one("Months until it is due again", "home_test_every:" + first.test, kind && kind.every ? String(kind.every) : "");
+      if (!kind || kind.own) one("Its name", "home_test_name:" + first.test, name === homeTestName(first.test) ? "" : name);
+      set.appendChild(rows);
+      set.appendChild(
         el(
           "p",
-          "A test of your own: it is judged once Settings has home_test_level:" +
-            first.test +
-            " (act above it), and scheduled by home_test_every:" +
-            first.test +
-            " (months).",
-          "support test-says",
+          kind && !kind.own
+            ? "Emptied, each goes back to the kind's own."
+            : "Left empty, it is recorded but not judged or scheduled.",
+          "support",
         ),
       );
+    });
+    card.appendChild(set);
     var line = el("ol", null, "timeline");
     list.forEach(function (r) {
-      var change = !r.fresh && staged[r.target] ? (staged[r.target].edit as Record<string, string>) : null;
-      var gone = !!change && change.remove === "yes";
-      var over = r.verdict === "act";
-      var li = el("li", null, "tl-item " + (over ? "over" : "doc") + (gone ? " struck" : ""));
+      var mine = staged[r.target] ? (staged[r.target].edit as Record<string, string>) : null;
+      var over = r.verdict === "act" && !r.gone;
+      var li = el("li", null, "tl-item " + (over ? "over" : "doc") + (r.gone ? " struck" : ""));
       li.appendChild(el("time", longDate(r.date), "tl-date"));
       li.appendChild(
-        el(
-          "span",
-          r.fresh ? "New" : over ? "Over" : r.verdict === "watch" ? "Watch" : r.verdict === "ok" ? "OK" : "Reading",
-          "tag" + (over ? " over" : ""),
+        unrunMark(
+          el(
+            "span",
+            over
+              ? "Over"
+              : r.verdict === "watch"
+                ? "Watch"
+                : r.verdict === "ok"
+                  ? "OK"
+                  : r.verdict === "unread"
+                    ? "Unread"
+                    : "Reading",
+            "tag" + (over ? " over" : ""),
+          ),
+          r.gone || (booksRow[r.target] && booksRow[r.target].verdict === r.verdict) ? "" : r.unrun,
         ),
       );
-      li.appendChild(el("span", r.by ? "by " + r.by : "", "tl-what"));
-      li.appendChild(el("span", resultWords(r.result, r.unit), "tl-amount"));
+      var what = el("span", r.by ? "by " + r.by : "", "tl-what");
+      if (r.note && r.note.indexOf("from the views ") !== 0) what.appendChild(el("span", (r.by ? ". " : "") + r.note, "support"));
+      li.appendChild(what);
+      li.appendChild(
+        unrunMark(
+          el("span", resultWords(r.result, r.unit), "tl-amount"),
+          r.gone || (booksRow[r.target] && booksRow[r.target].result === r.result) ? "" : r.unrun,
+        ),
+      );
       var report = el("span", null, "tl-link");
       var linked = receiptLink(r.link, "Report");
       if (typeof linked === "string") report.textContent = linked;
       else report.appendChild(linked);
       li.appendChild(report);
       var row = el("span", null, "row-acts");
-      if (r.fresh || change) {
-        row.appendChild(el("span", r.fresh ? "new, not saved" : gone ? "removed, not saved" : "changed, not saved", "support"));
+      if (mine) {
+        // a change of this sitting is taken back where it shows
         row.appendChild(
           button(
             "Undo",
@@ -424,13 +499,24 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
             "text",
           ),
         );
+      } else if (r.gone) {
+        row.appendChild(el("span", "removed at the next run", "support"));
       } else {
         row.appendChild(
           button(
             "Change",
             function () {
               open(
-                { test: r.test, location: r.location, date: r.date, result: r.result, unit: r.unit, by: r.by, link: r.link },
+                {
+                  test: r.test,
+                  location: r.location,
+                  date: r.date,
+                  result: r.result,
+                  unit: r.unit,
+                  by: r.by,
+                  link: r.link,
+                  note: r.note.indexOf("from the views ") === 0 ? "" : r.note,
+                },
                 true,
               );
             },
@@ -468,7 +554,7 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
   // the kinds with a schedule of their own that this home has no reading of yet
   var tested: Record<string, boolean> = {};
   readings.forEach(function (r) {
-    tested[r.test] = true;
+    if (!r.gone) tested[r.test] = true;
   });
   var untested = kinds.filter(function (k) {
     return !tested[k.test] && !k.own;

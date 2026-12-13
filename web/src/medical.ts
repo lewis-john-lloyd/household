@@ -25,7 +25,24 @@ interface MedicalLine {
   documented: boolean;
   reimbursedOn: string;
   note: string;
+  split: boolean; // a part of a split charge: its category is changed on its page
   papers: MedicalPaper[];
+}
+
+/** Money that came back in the medical categories: a refund, or an FSA reimbursement. */
+interface MedicalBack {
+  txn: string;
+  date: string;
+  year: string;
+  payee: string;
+  amount: number;
+  kind: string; // refund or fsa
+}
+
+/** What was said of a line, and when. */
+interface MedicalSaid {
+  at: string;
+  what: string;
 }
 
 interface MedicalYear {
@@ -52,6 +69,12 @@ interface MedicalPage {
   total: MedicalYear | null; // the "all" row: its withdrawable is what the HSA could pay back
   established: string; // the hsa_established setting, or ""
   people: string[]; // whose care lines have been marked as, for the form's suggestions
+  back: MedicalBack[]; // newest first
+  history: Record<string, MedicalSaid[]>; // by transaction, oldest first
+  deducted: string[]; // the years whose return deducted medical expenses
+  categories: string[]; // the medical categories, and those that count toward the plan's maximum
+  oopCategories: string[];
+  year: string; // the year "paid this year" is
 }
 
 function medicalRows(values: unknown[][]): Record<string, string>[] {
@@ -93,6 +116,7 @@ function medicalPage(tabs: Record<string, unknown[][]>): MedicalPage {
       documented: r.documented === "yes",
       reimbursedOn: r.reimbursed_on,
       note: r.note,
+      split: r.split === "yes",
       papers: papers.get(r.txn_id) || [],
     }))
     .sort((a, b) => b.date.localeCompare(a.date) || a.txn.localeCompare(b.txn));
@@ -113,13 +137,34 @@ function medicalPage(tabs: Record<string, unknown[][]>): MedicalPage {
     oopPaid: n(r.oop_paid),
     oopMax: n(r.oop_max),
   }));
-  const set = medicalRows(tabs.editor_parameters || []).filter((r) => r.key === "hsa_established")[0];
+  const facts: Record<string, string> = {};
+  for (const r of medicalRows(tabs.medical_facts || [])) facts[r.key] = r.value || "";
+  const names = (text: string | undefined) =>
+    String(text || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
   const people = Array.from(new Set(lines.map((l) => l.person).filter(Boolean))).sort();
+  const back = medicalRows(tabs.medical_money_back || [])
+    .map((r) => ({ txn: r.txn_id, date: r.date, year: r.year, payee: r.payee, amount: n(r.amount), kind: r.kind }))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.txn.localeCompare(b.txn));
+  const history: Record<string, MedicalSaid[]> = {};
+  for (const r of medicalRows(tabs.medical_history || [])) {
+    if (!Object.prototype.hasOwnProperty.call(history, r.txn_id)) history[r.txn_id] = [];
+    history[r.txn_id].push({ at: r.recorded_at, what: r.what });
+  }
+  const years = sums.filter((y) => y.year !== "all").sort((a, b) => b.year.localeCompare(a.year));
   return {
     lines,
-    years: sums.filter((y) => y.year !== "all").sort((a, b) => b.year.localeCompare(a.year)),
+    years,
     total: sums.filter((y) => y.year === "all")[0] || null,
-    established: set ? set.value : "",
+    established: facts.established || "",
     people,
+    back,
+    history,
+    deducted: names(facts.deducted_years),
+    categories: names(facts.categories),
+    oopCategories: names(facts.out_of_pocket_categories),
+    year: facts.year || (years[0] ? years[0].year : ""),
   };
 }

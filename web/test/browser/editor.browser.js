@@ -3656,29 +3656,15 @@ const medLine = (txn, date, payee, paid, stands, more) =>
       documented: stands === "documented",
       reimbursedOn: "",
       note: "",
+      split: false,
       papers: [],
     },
     more || {},
   );
 const medYear = (year, more) =>
   Object.assign(
-    {
-      year,
-      paid: 0,
-      refunds: 0,
-      fsaReimbursed: 0,
-      fsaMarked: 0,
-      fsaUnmatched: 0,
-      hsaMarked: 0,
-      hsaWithdrawn: 0,
-      other: 0,
-      out: 0,
-      needsPapers: 0,
-      documented: 0,
-      withdrawable: 0,
-      oopPaid: 0,
-      oopMax: 0,
-    },
+    { year, paid: 0, refunds: 0, fsaReimbursed: 0, fsaMarked: 0, fsaUnmatched: 0, hsaMarked: 0, hsaWithdrawn: 0 },
+    { other: 0, out: 0, needsPapers: 0, documented: 0, withdrawable: 0, oopPaid: 0, oopMax: 0 },
     more || {},
   );
 const MEDICAL = {
@@ -3729,55 +3715,89 @@ const MEDICAL = {
   }),
   established: "2000-06-01",
   people: ["alex", "sam"],
+  back: [{ txn: "t9", date: "2000-10-01", year: "2000", payee: "WILLOW ST", amount: 20, kind: "refund" }],
+  history: { t2: [{ at: "2001-01-16T10:00:00Z", what: "paid back from the HSA on 2001-01-15; for alex" }] },
+  deducted: [],
+  categories: ["dental", "medical", "vision"],
+  oopCategories: ["medical"],
+  year: "2001",
 };
 
-test("taxes, Medical: lines with their papers and where they stand, marked together, papers attached and removed in place", async () => {
+test("taxes, Medical: lines with their papers and where they stand, each change shown at once in what follows from it", async () => {
   const page = await open(`window.__answers.getMedical = ${JSON.stringify(MEDICAL)};
     window.__answers.getTaxes = { history: [], filed: {}, years: [], totals: [], plan: [], accounts: [], notes: [] };
     window.__answers.uploadDocument = { id: 'd1', name: 'eob.pdf', link: 'https://example.test/kept/d1', madeFolder: false };
     window.__location = { parameter: { view: 'taxes', tab: 'medical' } };`);
   await page.waitForSelector(".med-list"); // a link opens the part
-  // what could be paid back, what needs papers, and the year against the plan's maximum
-  assert.deepEqual(
-    await page.$$eval(".med-summary .card", (cs) =>
+  const cards = () =>
+    page.$$eval(".med-summary .card", (cs) =>
       cs.map((c) => c.querySelector(".support").textContent + " " + c.querySelector(".big").textContent),
-    ),
-    ["Could be paid back today $180", "Needs papers $120", "Paid this year $320"], // leak-guard: allow (made up)
-  );
+    );
+  // what could be paid back, what needs papers, and the year against the plan's maximum
+  assert.deepEqual(await cards(), ["Could be paid back today $180", "Needs papers $120", "Paid in 2001 $320"]); // leak-guard: allow (made up)
   assert.match(await page.textContent(".med-summary .card:nth-child(3)"), /\$680 to the \$1,000 out-of-pocket maximum/); // leak-guard: allow (made up)
   assert.equal(await page.getAttribute(".med-rule a", "href"), "https://www.irs.gov/pub/irs-drop/n-04-50.pdf");
-  // what holds the total down: refunds, and an HSA withdrawal no line accounts for
+  assert.equal(await page.locator(".unrun").count(), 0); // nothing in hand, nothing marked
+  // the total shows its work: the ready lines, less the money that came back, each refund opening its line
+  await page.click(".med-working summary");
+  assert.deepEqual(await page.$$eval(".med-sum tr", (rs) => rs.map((r) => r.textContent)), [
+    "Lines with their papers, still open$200.00", // leak-guard: allow (made up)
+    "Refunds in the medical categories−$20.00", // leak-guard: allow (made up)
+    "FSA deposits no line marked as claimed accounts for$0.00", // leak-guard: allow (made up)
+    "Could be paid back$180.00", // leak-guard: allow (made up)
+  ]);
+  assert.match(await page.textContent(".med-back li"), /Oct 1, 2000WILLOW ST\$20\.00/); // leak-guard: allow (made up)
+  // an HSA withdrawal no line accounts for is said
   assert.deepEqual(await page.$$eval(".med-guards li", (ls) => ls.map((l) => l.textContent.slice(0, 32))), [
-    "$20.00 of refunds in the medical", // leak-guard: allow (made up)
     "In 2001 the HSA paid out $400.00", // leak-guard: allow (made up)
   ]);
   const line = (txn) => `.med-line[data-txn=${txn}]`;
-  // each line says where it stands and what it lacks
-  assert.deepEqual(await page.$$eval(".med-line[data-txn] .ml-status", (ss) => ss.map((s) => s.textContent)), [
+  const statuses = () => page.$$eval(".med-line[data-txn] .ml-status", (ss) => ss.map((s) => s.textContent));
+  // each line says where it stands, what it lacks, and what rules it out
+  assert.deepEqual(await statuses(), [
     "Needs an EOB",
     "Ready to pay back",
     "Needs a bill and an EOB",
     "Paid back from the HSA on Jan 15, 2001",
-    "Before the HSA",
+    "Before the HSA (established Jun 1, 2000)",
   ]);
   assert.equal(await page.getAttribute(`${line("t4")} .ml-papers a:has-text('EOB')`, "href"), "https://example.test/eob4");
-  // by year, and by where a line stands
+  // headings sort, as every table's do
+  await page.click(".med-head .ml-paid button.sort");
+  assert.deepEqual(await page.$$eval(".med-line[data-txn]", (ls) => ls.map((l) => l.dataset.txn)), [
+    "t2",
+    "t4",
+    "t5",
+    "t1",
+    "t3",
+  ]);
+  assert.equal(await page.getAttribute(".med-head .ml-paid", "aria-sort"), "descending");
+  await page.click(".med-head button.sort:has-text('Date')");
+  // by year, and a card's lines found with the bar's chip
   await page.click(".med-controls .segmented button:has-text('2000')");
-  assert.equal(await page.locator(".med-line[data-txn]").count(), 2);
-  await page.click(".med-controls .segmented button:has-text('All')");
-  await page.selectOption(".med-controls select", "papers");
+  assert.equal(await page.textContent(".med-count"), "2 lines, $360.00"); // leak-guard: allow (made up)
+  await page.click(".med-summary .card:nth-child(2) button:has-text('Show these lines')");
   assert.deepEqual(await page.$$eval(".med-line[data-txn]", (ls) => ls.map((l) => l.dataset.txn)), ["t5", "t3"]);
-  await page.selectOption(".med-controls select", "all");
-  // lines ticked are marked together: one withdrawal pays back many; it needs its day
-  await page.check(`${line("t4")} input[type=checkbox]`);
+  assert.match(await page.textContent(".med-bar .fchip"), /Where it standsneeds papers/);
+  await page.click(".med-bar .fchip button.x");
+  assert.equal(await page.locator(".med-line[data-txn]").count(), 5);
+  // lines ticked are marked together: one withdrawal pays back many. A tick keeps the keyboard's place.
+  await page.focus(`${line("t4")} input[type=checkbox]`);
+  await page.keyboard.press("Space");
   assert.match(await page.textContent(".med-bulk"), /1 line, \$200\.00/); // leak-guard: allow (made up)
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Choose Acme Widgets of 2001-03-10");
   await page.fill(".med-bulk input", "soon");
   await page.click(".med-bulk button:has-text('Paid back from the HSA')");
   assert.match(await page.textContent(".med-bulk"), /Needs the day of the withdrawal/);
   await page.fill(".med-bulk input", "2001-06-01");
   await page.click(".med-bulk button:has-text('Paid back from the HSA')");
-  assert.equal(await page.textContent(`${line("t4")} .ml-status`), "Paid back from the HSA on Jun 1, 2001not saved");
-  // a paper is attached as a file kept in the medical folder, or a link; one is removed, struck until saved
+  // the change shows at once in everything that follows from it, each figure marked as not yet run
+  const unsaved = " (includes a change not saved yet)";
+  assert.equal(await page.textContent(`${line("t4")} .ml-status`), "Paid back from the HSA on Jun 1, 2001" + unsaved);
+  assert.deepEqual(await cards(), ["Could be paid back today $0" + unsaved, "Needs papers $120", "Paid in 2001 $320"]); // leak-guard: allow (made up)
+  assert.equal(await page.locator(".med-guards li").count(), 0); // the lines marked now cover the withdrawal
+  assert.match(await page.textContent(".unrun-key"), /Dotted figures include changes not saved yet/);
+  // a paper is attached as a file kept in the medical folder, or a link; with its EOB the line is ready
   await page.click(`${line("t5")} button:has-text('Papers and status')`);
   assert.equal(await page.inputValue(".med-editor label:has(span:text-is('Add a paper')) select"), "eob"); // it has its bill
   await page.click(".med-editor button:has-text('Attach')");
@@ -3788,13 +3808,17 @@ test("taxes, Medical: lines with their papers and where they stand, marked toget
     buffer: Buffer.from("%PDF-1.7 made up"),
   });
   await page.click(".med-editor button:has-text('Attach')");
-  await page.waitForSelector(`${line("t5")} .ml-papers a:has-text('EOB (new)')`);
+  await page.waitForSelector(`${line("t5")} .ml-papers a:has-text('EOB')`);
   assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.name === "uploadDocument")[0].args[3]), "medical");
+  assert.equal(await page.textContent(`${line("t5")} .ml-status`), "Ready to pay back" + unsaved);
+  assert.deepEqual(await cards(), ["Could be paid back today $60" + unsaved, "Needs papers $40" + unsaved, "Paid in 2001 $320"]); // leak-guard: allow (made up)
+  // one is removed, struck until the run, and put back where it shows
   await page.click(".med-editor .med-paper-list li:has-text('Bill') button:has-text('Remove')");
   assert.equal(await page.locator(`${line("t5")} .ml-papers .struck`).count(), 1);
+  assert.equal(await page.textContent(`${line("t5")} .ml-status`), "Needs a bill" + unsaved);
   await page.click(".med-editor .med-paper-list li:has-text('Bill') button:has-text('Undo')");
   assert.equal(await page.locator(`${line("t5")} .ml-papers .struck`).count(), 0);
-  // where it stands: whose care, its date of service, a plan that was not billed; a bad date is refused
+  // where it stands: whose care, its date of service, a plan that was not billed, a note; a bad date is refused
   await page.click(`${line("t3")} button:has-text('Papers and status')`);
   const field = (label) => `.med-editor label:has(span:text-is('${label}'))`;
   assert.equal(await page.isHidden(field("Paid back on")), true);
@@ -3804,21 +3828,62 @@ test("taxes, Medical: lines with their papers and where they stand, marked toget
   await page.fill(`${field("Date of service")} input`, "2001-01-20");
   await page.fill(`${field("For")} input`, "sam");
   await page.selectOption(`${field("Was the plan billed?")} select`, "none");
+  await page.fill(`${field("Note")} input`, "paid at the desk");
   await page.click(".med-editor button:text-is('Keep')");
   assert.equal(await page.textContent(`${line("t3")} .ml-who`), "sam");
-  // a line already paid back keeps its day when it is changed
+  assert.equal(await page.textContent(`${line("t3")} .ml-status`), "Needs a bill" + unsaved); // no EOB to get
+  // a line already paid back keeps its day when it is changed, and shows what was said of it and when
   await page.click(`${line("t2")} button:has-text('Papers and status')`);
   assert.equal(await page.inputValue(`${field("Paid back on")} input`), "2001-01-15");
+  assert.match(await page.textContent(".med-history"), /Jan 16, 2001paid back from the HSA on 2001-01-15; for alex/);
   await page.selectOption(`${field("Status")} select`, "other");
   await page.click(".med-editor button:text-is('Keep')");
+  // the day the HSA was established is changed where it is used, and the line it ruled out follows
+  await page.click("[data-setting='hsa_established'] button:has-text('Change')");
+  await page.fill("[data-setting='hsa_established'] input", "1999-01-01");
+  await page.click("[data-setting='hsa_established'] button:text-is('Keep')");
+  assert.equal(await page.textContent(`${line("t1")} .ml-status`), "Needs a bill and an EOB" + unsaved);
+  // not medical after all: moved from its own row, it leaves the lines and the sums
+  await page.click(`${line("t1")} button:has-text('Papers and status')`);
+  await page.click(".med-editor .line-list button:has-text('Move')");
+  await page.waitForSelector(".med-editor tr.move-row select option[value='food']", { state: "attached" });
+  await page.selectOption(".med-editor tr.move-row select", "food");
+  await page.click(".med-editor tr.move-row button:has-text('Move it')");
+  assert.equal(await page.textContent(`${line("t1")} .ml-status`), "Moves to Food" + unsaved);
+  assert.deepEqual(await cards(), ["Could be paid back today $60" + unsaved, "Needs papers $40" + unsaved, "Paid in 2001 $320"]); // leak-guard: allow (made up)
   await page.click("#pending-save");
   await page.waitForSelector("#pending-msg.saved");
   const sent = await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]);
   assert.deepEqual(sent, [
     { kind: "medical_line", txn_id: "t4", status: "hsa", person: "sam", reimbursed_on: "2001-06-01" },
     { kind: "medical_document", txn_id: "t5", document: "eob", link: "https://example.test/kept/d1" },
-    { kind: "medical_line", txn_id: "t3", status: "open", service_date: "2001-01-20", person: "sam", insurance: "none" },
+    {
+      kind: "medical_line",
+      txn_id: "t3",
+      status: "open",
+      service_date: "2001-01-20",
+      person: "sam",
+      insurance: "none",
+      note: "paid at the desk",
+    },
     { kind: "medical_line", txn_id: "t2", status: "other", person: "alex" },
+    { kind: "parameter", key: "hsa_established", value: "1999-01-01", was: null },
+    { kind: "line", txn_id: "t1", field: "category", value: "food" },
+  ]);
+  // saved, everything still shows as the next run will have it, marked as waiting for that run
+  const waiting = " (includes a saved change the next run will apply)";
+  assert.equal(await page.textContent(`${line("t5")} .ml-status`), "Ready to pay back" + waiting);
+  assert.deepEqual(await cards(), ["Could be paid back today $60" + waiting, "Needs papers $40" + waiting, "Paid in 2001 $320"]); // leak-guard: allow (made up)
+  assert.match(await page.textContent(".unrun-key"), /Dotted figures include saved changes/);
+  await page.click(`${line("t5")} button:has-text('Papers and status')`);
+  assert.match(await page.textContent(".med-editor .med-paper-list"), /EOB.*added, applies at the next run/);
+  assert.equal(await page.locator(".med-editor .med-paper-list button:has-text('Undo')").count(), 0);
+  // a saved setting changed again replaces the saved value: ingest applies the change sets in order
+  await page.click("[data-setting='hsa_established'] button:has-text('Change')");
+  await page.fill("[data-setting='hsa_established'] input", "1998-01-01");
+  await page.click("[data-setting='hsa_established'] button:text-is('Keep')");
+  assert.deepEqual(await page.evaluate(() => Object.values(staged).map((x) => x.edit)), [
+    { kind: "parameter", key: "hsa_established", value: "1998-01-01", was: { value: "1999-01-01" } },
   ]);
   assert.deepEqual(page.errors, []);
   await page.close();
@@ -3837,6 +3902,9 @@ const TEST_KINDS = [
     says: "EPA: fix a home at 4 pCi/L or more",
     source: "https://example.test/radon https://example.test/more",
     own: false,
+    checked: "2000-12-13",
+    defaultLevel: 4,
+    defaultEvery: 24,
   },
   {
     test: "water_coliform",
@@ -3932,6 +4000,7 @@ test("home: tests show each reading against its level and when it is due, added,
   const page = await open(
     `window.__location = { parameter: { view: 'home', tab: 'tests' } }; window.__answers.getHome = ${JSON.stringify(home)};` +
       "window.__answers.uploadDocument = { id: 'd1', name: 'report.pdf', link: 'https://example.test/kept/d1', madeFolder: false };",
+    { now: "2001-06-10T12:00:00Z" }, // a reading added is due, or not, by the page's day
   );
   const at = "#tests-willow";
   await page.waitForSelector(`${at} .home-test`); // a link opens the part
@@ -3961,7 +4030,21 @@ test("home: tests show each reading against its level and when it is due, added,
     ["Watch 2.4 pCi/L", "Over 5.2 pCi/L"],
   );
   assert.equal(await page.getAttribute(`${radon} .tl-item:has-text('Over') a`, "href"), "https://example.test/report");
-  assert.match(await page.textContent(`${at} .home-test[data-test='bedroom_co2'] .test-says`), /home_test_level:bedroom_co2/);
+  // a kind says when its figures were last read against its source
+  assert.match(await page.textContent(`${radon} .test-says`), /Read against its source Dec 13, 2000\./);
+  // a test of the household's own gets its level here, as a setting, and its readings are judged by it at once
+  const co2 = `${at} .home-test[data-test='bedroom_co2']`;
+  await page.click(`${co2} .test-settings summary:has-text('Give it a level and an interval')`);
+  await page.click(`${co2} [data-setting='home_test_level:bedroom_co2'] button:has-text('Change')`);
+  await page.fill(`${co2} [data-setting='home_test_level:bedroom_co2'] input`, "800");
+  await page.click(`${co2} [data-setting='home_test_level:bedroom_co2'] button:text-is('Keep')`);
+  const unsaved = " (includes a change not saved yet)";
+  assert.equal(await page.textContent(`${co2} .project-head .st`), "Over its level" + unsaved);
+  assert.match(
+    await page.textContent(`${co2} .project-sums`),
+    /Levelact above 800 \(your own\) \(includes a change not saved yet\)/,
+  );
+  assert.match(await page.textContent(`${at} .unrun-key`), /Dotted figures include changes not saved yet/);
   // a kind with no reading yet is offered
   assert.match(await page.textContent(`${at} .untested`), /No reading yetWell water: nitrate: Test once a year Add a reading/);
   const field = (label) => `${at} .improvement-form label:has(span:text-is('${label}'))`;
@@ -3977,14 +4060,22 @@ test("home: tests show each reading against its level and when it is due, added,
   await page.click(`${at} button:has-text('Add reading')`);
   assert.match(await page.textContent(`${at} .improvement-form`), /Needs a result that is a number/);
   await page.fill(`${field("Result")} input`, "< 0.5");
+  await page.fill(`${field("Note")} input`, "after the fan went in");
   await page.setInputFiles(`${at} .improvement-form input[type=file]`, {
     name: "report.pdf",
     mimeType: "application/pdf",
     buffer: Buffer.from("%PDF-1.7 made up"),
   });
   await page.click(`${at} button:has-text('Add reading')`);
-  await page.waitForSelector(`${radon} .tl-item:has-text('new, not saved')`);
+  await page.waitForSelector(`${radon} .tl-item:has-text('Jun 1, 2001')`);
   assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.name === "uploadDocument")[0].args[3]), "home");
+  // it is judged at once by the engine's rule, and the series' status and next day follow, each marked
+  assert.equal(await page.textContent(`${radon} .project-head .st`), "Under its level" + unsaved);
+  assert.match(
+    await page.textContent(`${radon} .project-sums`),
+    /Latest<0\.5 pCi\/L on Jun 1, 2001 \(includes a change not saved yet\)Levelact at 4 pCi\/LDue againJun 1, 2003 \(/,
+  );
+  assert.match(await page.textContent(`${radon} .tl-item:has-text('Jun 1, 2001')`), /OK.*after the fan went in.*Undo/);
   // a kind that is found or not is chosen, not typed
   await page.click(`${at} .untested button:has-text('Add a reading')`);
   await page.selectOption(`${field("Test")} select`, "water_coliform");
@@ -3992,7 +4083,12 @@ test("home: tests show each reading against its level and when it is due, added,
   await page.fill(`${field("Date tested")} input`, "2001-06-02");
   await page.selectOption(`${field("Result")} select`, "present");
   await page.click(`${at} button:has-text('Add reading')`);
-  // a test of the household's own, by its name
+  assert.equal(await page.textContent(`${at} .home-test[data-test='water_coliform'] .project-head .st`), "Found" + unsaved);
+  assert.deepEqual(
+    await page.$$eval(`${at} .home-test`, (cs) => cs.slice(0, 2).map((c) => c.dataset.test)),
+    ["bedroom_co2", "water_coliform"], // what is over its level leads
+  );
+  // a test of the household's own keeps its name as it was written
   await page.click(`${at} .project-actions button:has-text('Add a reading')`);
   await page.selectOption(`${field("Test")} select`, "(another test)");
   await page.fill(`${field("Its name")} input`, "Kitchen PM 2.5");
@@ -4002,9 +4098,9 @@ test("home: tests show each reading against its level and when it is due, added,
   await page.click(`${at} button:has-text('Add reading')`);
   assert.match(
     await page.textContent(`${at} .home-test[data-test='kitchen_pm_2_5'] .project-head`),
-    /Kitchen pm 2 5Newchanges not saved/,
+    /^Kitchen PM 2\.5No level set/,
   );
-  // corrected in place; moved to another day, the old reading goes; removed, struck until saved
+  // corrected in place; removed, struck until the run, and the pending bar's undo puts a reading back here too
   await page.click(`${radon} .tl-item:has-text('Watch') button:has-text('Change')`);
   await page.fill(`${field("Result")} input`, "2.6");
   await page.click(`${at} button:text-is('Keep')`);
@@ -4014,6 +4110,7 @@ test("home: tests show each reading against its level and when it is due, added,
   await page.waitForSelector("#pending-msg.saved");
   const sent = await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]);
   assert.deepEqual(sent, [
+    { kind: "parameter", key: "home_test_level:bedroom_co2", value: "800", was: null },
     {
       kind: "home_test",
       property_id: "willow",
@@ -4021,9 +4118,11 @@ test("home: tests show each reading against its level and when it is due, added,
       date: "2001-06-01",
       result: "<0.5",
       location: "basement",
+      note: "after the fan went in",
       link: "https://example.test/kept/d1",
     },
     { kind: "home_test", property_id: "willow", test: "water_coliform", date: "2001-06-02", result: "present" },
+    { kind: "parameter", key: "home_test_name:kitchen_pm_2_5", value: "Kitchen PM 2.5", was: null },
     { kind: "home_test", property_id: "willow", test: "kitchen_pm_2_5", date: "2001-06-03", result: "12", unit: "ug/m3" },
     { kind: "home_test", property_id: "willow", test: "radon", date: "2001-02-03", result: "2.6", location: "basement" },
     {
@@ -4036,6 +4135,13 @@ test("home: tests show each reading against its level and when it is due, added,
       remove: "yes",
     },
   ]);
+  // saved, everything still shows as the next run will have it, marked as waiting for that run
+  const waiting = " (includes a saved change the next run will apply)";
+  assert.equal(await page.textContent(`${radon} .project-head .st`), "Under its level" + waiting);
+  assert.equal(await page.textContent(`${co2} .project-head .st`), "Over its level" + waiting);
+  assert.match(await page.textContent(`${radon} .tl-item.struck`), /removed at the next run/);
+  assert.equal(await page.locator(`${at} .tl-item button:has-text('Undo')`).count(), 0);
+  assert.match(await page.textContent(`${at} .unrun-key`), /Dotted figures include saved changes/);
   assert.deepEqual(page.errors, []);
   await page.close();
 });
@@ -4097,7 +4203,17 @@ test("home: a project's papers and payments hang on one timeline, added, correct
     taxes: [],
     month: "2001-06",
     notes: [],
-    homes: [{ id: "willow", lines: [{ key: "status", label: "Status", value: "owned", asOf: "", note: "" }] }],
+    homes: [
+      {
+        id: "willow",
+        lines: [
+          { key: "status", label: "Status", value: "owned", asOf: "", note: "" },
+          { key: "capital_improvements", label: "Capital improvements", value: 90, asOf: "", note: "" },
+          { key: "repairs", label: "Repairs (not in basis)", value: 40, asOf: "", note: "" },
+          { key: "basis", label: "Adjusted basis", value: 1090, asOf: "", note: "" },
+        ],
+      },
+    ],
   };
   const line = {
     id: "t8",
@@ -4147,8 +4263,11 @@ test("home: a project's papers and payments hang on one timeline, added, correct
   await page.click(`${deck} .tl-item.pay button:has-text('Change')`);
   await page.selectOption(`${at} .improvement-form select`, "repair");
   await page.click(`${at} button:text-is('Keep')`);
-  assert.match(await page.textContent(`${deck} .tl-item.pay`), /changed, not saved/);
-  assert.match(await page.textContent(`${deck} .project-head`), /changes not saved/);
+  // the change shows at once in everything that follows from it, each figure marked as not yet run
+  assert.match(await page.textContent(`${deck} .tl-item.pay`), /Deposit \(repair\) adds nothing to basis.*not savedUndo/);
+  assert.match(await page.textContent(`${deck} .project-sums`), /Adds to basis\$0 \(includes a change not saved yet\)/); // leak-guard: allow (made up)
+  assert.match(await page.textContent(`${at} .unrun-key`), /Dotted figures include changes not saved yet/);
+  assert.match(await page.textContent(`${at} .project-total`), /\$130 paid, \$0 added to basis/); // leak-guard: allow (made up)
   // removed: struck through until saved, and Undo puts it back
   await page.click(`${deck} .tl-item:has-text('Invoice') button:has-text('Remove')`);
   assert.equal(await page.locator(`${deck} .tl-item.struck:has-text('Invoice')`).count(), 1);
@@ -4167,7 +4286,7 @@ test("home: a project's papers and payments hang on one timeline, added, correct
   await page.fill(`${at} .improvement-form label:has(span:text-is('Project')) input`, "deck");
   await page.fill(`${at} .improvement-form label:has(span:text-is('What was paid for')) input`, "Final payment");
   await page.click(`${at} button:has-text('Add payment')`);
-  assert.match(await page.textContent(`${deck} .tl-item:has-text('Final payment')`), /May 2, 2001Paid.*new, not saved/); // "deck" is Deck
+  assert.match(await page.textContent(`${deck} .tl-item:has-text('Final payment')`), /May 2, 2001Paid.*not savedUndo/); // "deck" is Deck
   // a paper from a file: it goes to Drive, and its edit waits with the rest
   await page.click(`${deck} .project-head button:has-text('Add a document')`);
   assert.equal(await field("Project"), "Deck");
@@ -4188,7 +4307,10 @@ test("home: a project's papers and payments hang on one timeline, added, correct
   await page.waitForSelector(`${deck} .tl-item:has-text('QUILL & INK')`);
   const upload = await page.evaluate(() => window.__calls.filter((c) => c.name === "uploadDocument")[0].args);
   assert.deepEqual(upload, ["second quote.pdf", "application/pdf", Buffer.from("%PDF-1.7 made up").toString("base64")]);
-  assert.match(await page.textContent(`${deck} .tl-item:has-text('QUILL & INK')`), /Feb 10, 2001Quotefrom QUILL & INK\$80Open/); // leak-guard: allow (made up)
+  assert.match(
+    await page.textContent(`${deck} .tl-item:has-text('QUILL & INK')`),
+    /Feb 10, 2001Quotefrom QUILL & INK\$80 \(includes a change not saved yet\)Open/, // leak-guard: allow (made up)
+  ); // leak-guard: allow (made up)
   // a paper by its link starts a project
   await page.click(`${at} .project-actions button:has-text('Add a document')`);
   await page.fill(`${at} .improvement-form label:has(span:text-is('Project')) input`, "Porch");
@@ -4196,7 +4318,10 @@ test("home: a project's papers and payments hang on one timeline, added, correct
   await page.fill(`${at} .improvement-form label:has(span:text-is('Its date')) input`, "2001-06-01");
   await page.fill(`${at} .improvement-form label:has(span:text-is('or its link')) input`, "https://example.test/porch");
   await page.click(`${at} button:has-text('Add document')`);
-  assert.match(await page.textContent(`${at} .project[data-project='Porch'] .project-head`), /PorchNewchanges not saved/);
+  assert.match(
+    await page.textContent(`${at} .project[data-project='Porch'] .project-head`),
+    /PorchPlanned \(includes a change not saved yet\)/,
+  );
   assert.deepEqual((await page.$$eval(`${at} .project h4`, (hs) => hs.map((h) => h.textContent)))[0], "Porch"); // a new one leads
   await page.click("#pending-save");
   await page.waitForSelector("#pending-msg.saved");
@@ -4242,6 +4367,24 @@ test("home: a project's papers and payments hang on one timeline, added, correct
       link: "https://example.test/porch",
     },
   ]);
+  // saved, the changes still show as the next run will have them, marked as waiting for it
+  const saved = "\\(includes a saved change the next run will apply\\)";
+  assert.match(
+    await page.textContent(`${deck} .project-sums`),
+    new RegExp(`Quoted\\$80 to \\$100 ${saved}Invoiced\\$100 ${saved}Paid\\$150 ${saved}Adds to basis\\$60 ${saved}`), // leak-guard: allow (made up)
+  );
+  assert.match(await page.textContent(`${deck} .project-head`), new RegExp(`DeckPaid ${saved}`));
+  assert.match(await page.textContent(`${at} .project[data-project='Gutters'] .tl-item`), /removed at the next run/);
+  assert.equal(await page.locator(`${at} .tl-item button:has-text('Undo')`).count(), 0); // a saved change is discarded on Status
+  assert.match(await page.textContent(`${at} .project-total`), /\$150 paid, \$60 added to basis/); // leak-guard: allow (made up)
+  // and the home's basis follows on its overview
+  await page.click("#home-body .subtabs button:has-text('Overview')");
+  assert.match(await page.textContent("#home-body .unrun-key"), /Dotted figures include saved changes/);
+  // the deposit became a repair, the gutters went, a capital payment came: 90 of capital work is now 60
+  assert.deepEqual(
+    await page.$$eval("#home-body .w-table tr", (rs) => rs.slice(1).map((r) => r.textContent.replace(/ \(includes.*\)/, " *"))),
+    ["Capital improvements$60 *", "Repairs (not in basis)$90 *", "Adjusted basis$1,060 *"], // leak-guard: allow (made up)
+  );
   assert.deepEqual(page.errors, []);
   await page.close();
 });

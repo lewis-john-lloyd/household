@@ -1,0 +1,185 @@
+import { test } from "node:test";
+import * as assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// The page's own code, as it runs there: the modules share one script.
+const read = (name: string) => readFileSync(join(__dirname, "..", "src", name + ".js"), "utf8");
+const page = new Function(
+  ["shape", "budgetview", "edits", "wealth", "medical", "afteredits"].map(read).join("\n") +
+    "\nreturn { homePage, medicalPage, medicalAfter, homeTestsAfter, homeProjectsAfter, monthsOn };",
+)() as {
+  homePage: (tabs: Record<string, unknown[][]>) => HomePage;
+  medicalPage: (tabs: Record<string, unknown[][]>) => MedicalPage;
+  medicalAfter: (page: MedicalPage, edits: EditInHand[]) => MedicalAfter;
+  homeTestsAfter: (tests: HomeTest[], kinds: HomeTestKind[], edits: EditInHand[], today: string) => HomeTestsAfter;
+  homeProjectsAfter: (
+    events: ProjectEvent[],
+    projects: HomeProject[],
+    edits: EditInHand[],
+    property: string,
+  ) => HomeProjectsAfter;
+  monthsOn: (day: string, months: number) => string;
+};
+const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, "..", "..", "..", "tests", "fixtures", name), "utf8"));
+const inHand = (edits: Record<string, string>[], saved: boolean): EditInHand[] => edits.map((edit) => ({ edit, saved }));
+
+test("medical: the page works the lines and sums out after the edits as the engine does, from the fixture both check", () => {
+  // tests/fixtures/medical_after_edits.json: written and checked by tests/test_after_edits.py
+  const doc = fixture("medical_after_edits.json");
+  const before = page.medicalPage(doc.before),
+    want = page.medicalPage(doc.after);
+  const got = page.medicalAfter(before, inHand(doc.edits, false));
+  const line = (l: MedicalLine) => ({
+    txn: l.txn,
+    year: l.year,
+    status: l.status,
+    stands: l.stands,
+    documented: l.documented,
+    person: l.person,
+    insurance: l.insurance,
+    serviceDate: l.serviceDate,
+    reimbursedOn: l.reimbursedOn,
+    paid: l.paid,
+    papers: l.papers.map((p) => p.kind + " " + p.link).sort(),
+  });
+  assert.deepEqual(got.page.lines.filter((l) => got.gone[l.txn] === undefined).map(line), want.lines.map(line));
+  assert.deepEqual(got.gone, { m6: "food" }); // moved to a category that is not medical: it leaves the sums
+  // each year's sums, and the total (a year left with nothing is no row in the engine's table)
+  const any = (y: MedicalYear) => Object.values(y).some((v) => typeof v === "number" && v !== 0);
+  assert.deepEqual(got.page.years.filter(any), want.years.filter(any));
+  assert.deepEqual(got.page.total, want.total);
+  assert.equal(got.page.established, want.established);
+  // every line an edit names is marked, and those it reaches without naming (the HSA's day moved)
+  assert.deepEqual(Object.keys(got.lines).sort(), ["m1", "m10", "m2", "m3", "m4", "m6", "m7", "m9"]);
+  assert.equal(got.unrun, "staged");
+  assert.equal(page.medicalAfter(before, inHand(doc.edits, true)).unrun, "saved");
+  // nothing in hand: the page is the engine's, untouched
+  assert.equal(page.medicalAfter(before, []).page, before);
+});
+
+test("home tests: the page judges the readings after the edits as the engine does, from the fixture both check", () => {
+  // tests/fixtures/home_tests_after_edits.json: written and checked by tests/test_after_edits.py
+  const doc = fixture("home_tests_after_edits.json");
+  const before = page.homePage(doc.before),
+    want = page.homePage(doc.after);
+  const got = page.homeTestsAfter(before.tests, before.testKinds, inHand(doc.edits, false), doc.today);
+  const reading = (t: HomeTest) => ({ ...t, location: t.location.toLowerCase(), note: "" });
+  const strip = (t: HomeTestAfter) => {
+    const { unrun, gone, target, ...rest } = t;
+    (void unrun, gone, target);
+    return reading(rest);
+  };
+  const key = (t: HomeTest) => [t.test, t.location.toLowerCase(), t.date].join("|");
+  const sorted = <T extends HomeTest>(list: T[]) => list.slice().sort((a, b) => (key(a) < key(b) ? -1 : 1));
+  assert.deepEqual(sorted(got.tests.filter((t) => !t.gone)).map(strip), sorted(want.tests).map(reading));
+  assert.deepEqual(
+    got.tests.filter((t) => t.gone).map(key),
+    ["radon|basement|1999-01-10"], // kept to show struck until the run
+  );
+  const kind = (k: HomeTestKind) => ({ ...k });
+  const kinds = (list: HomeTestKind[]) =>
+    list
+      .slice()
+      .sort((a, b) => (a.test < b.test ? -1 : 1))
+      .map(kind);
+  assert.deepEqual(
+    kinds(
+      got.kinds.map((k) => {
+        const { unrun, ...rest } = k;
+        void unrun;
+        return rest;
+      }),
+    ),
+    kinds(want.testKinds),
+  );
+  // the readings an edit reaches are marked: the series it adds to, and every reading of a kind it sets
+  const marked = got.tests.filter((t) => t.unrun).map(key);
+  assert.ok(marked.includes("radon|upstairs|2000-01-10")); // judged by the household's own level now
+  assert.ok(!marked.includes("water_nitrate||2000-05-01")); // nothing reaches it: as the last run left it
+  assert.equal(page.homeTestsAfter(before.tests, before.testKinds, [], doc.today).tests.filter((t) => t.unrun).length, 0);
+});
+
+test("a day so many months on keeps to the month's last day", () => {
+  assert.equal(page.monthsOn("2000-01-31", 1), "2000-02-29");
+  assert.equal(page.monthsOn("2001-01-31", 1), "2001-02-28");
+  assert.equal(page.monthsOn("2000-12-15", 12), "2001-12-15");
+  assert.equal(page.monthsOn("2000-10-31", 2), "2000-12-31");
+  assert.equal(page.monthsOn("2000-03-31", 60), "2005-03-31");
+});
+
+test("home projects: payments and papers in hand move each project's sums, where it stands and the basis", () => {
+  const event = (project: string, date: string, kind: string, what: string, amount: number, link: string): ProjectEvent => ({
+    property: "willow",
+    project,
+    date,
+    event: kind === "capital" || kind === "repair" ? "payment" : "document",
+    kind,
+    description: what,
+    amount,
+    credit: 0,
+    basisAdded: kind === "capital" ? amount : 0,
+    link,
+    note: "",
+  });
+  const events = [
+    event("Deck", "2001-02-01", "quote", "Acme Widgets", 100, "https://example.test/q"),
+    event("Deck", "2001-02-20", "invoice", "Acme Widgets", 100, "https://example.test/i"),
+    event("Deck", "2001-03-01", "capital", "Deposit", 90, "t7"),
+    event("Gutters", "2001-04-01", "repair", "Gutters", 40, ""),
+  ];
+  const deck: HomeProject = {
+    property: "willow",
+    project: "Deck",
+    status: "under way",
+    first: "2001-02-01",
+    last: "2001-03-01",
+    quotedLow: 100,
+    quotedHigh: 100,
+    agreed: null,
+    invoiced: 100,
+    paid: 90,
+    basisAdded: 90,
+  };
+  const nothing = page.homeProjectsAfter(events, [deck], [], "willow");
+  assert.equal(nothing.projects[0].unrun, ""); // the books' sums, worked out again, are the books'
+  assert.deepEqual(nothing.change, { capital: 0, energy: 0, repairs: 0 });
+  const edits = inHand(
+    [
+      {
+        kind: "improvement",
+        property_id: "willow",
+        date: "2001-05-02",
+        description: "Final",
+        work: "capital",
+        cost: "60",
+        project: "deck",
+      },
+      { kind: "improvement", property_id: "willow", date: "2001-04-01", description: "Gutters", work: "removed" },
+      {
+        kind: "project_document",
+        property_id: "willow",
+        project: "Deck",
+        date: "2001-02-10",
+        document: "quote",
+        link: "https://example.test/q2",
+        amount: "80",
+      },
+      { kind: "improvement", property_id: "elm", date: "2001-05-02", description: "Fence", work: "capital", cost: "70" },
+    ],
+    true,
+  );
+  const got = page.homeProjectsAfter(events, [deck], edits, "willow");
+  assert.equal(got.projects.length, 1); // the gutters are gone, and another home's work is not this one's
+  const p = got.projects[0];
+  assert.deepEqual(
+    [p.project, p.status, p.quotedLow, p.quotedHigh, p.invoiced, p.paid, p.basisAdded, p.unrun],
+    ["Deck", "paid", 80, 100, 100, 150, 150, "saved"],
+  );
+  assert.deepEqual(got.change, { capital: 60, energy: 0, repairs: -40 });
+  assert.deepEqual(
+    got.events.filter((e) => e.gone).map((e) => e.description),
+    ["Gutters"],
+  );
+  assert.equal(got.events.filter((e) => e.description === "Final")[0].project, "Deck"); // "deck" is Deck
+});

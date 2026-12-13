@@ -1,0 +1,876 @@
+{
+ "about": "Medical lines before and after the edits, as medical.py works them out (tests/test_after_edits.py).",
+ "edits": [
+  {
+   "kind": "medical_document",
+   "txn_id": "m2",
+   "document": "eob",
+   "link": "https://example.test/m2/eob"
+  },
+  {
+   "kind": "medical_line",
+   "txn_id": "m3",
+   "status": "open",
+   "insurance": "none",
+   "person": "sam",
+   "service_date": "2001-02-25"
+  },
+  {
+   "kind": "medical_document",
+   "txn_id": "m3",
+   "document": "receipt",
+   "link": "https://example.test/m3/receipt"
+  },
+  {
+   "kind": "medical_line",
+   "txn_id": "m1",
+   "status": "hsa",
+   "reimbursed_on": "2001-05-20"
+  },
+  {
+   "kind": "medical_document",
+   "txn_id": "m9",
+   "document": "removed",
+   "link": "https://example.test/m9/eob"
+  },
+  {
+   "kind": "medical_line",
+   "txn_id": "m4",
+   "status": "open"
+  },
+  {
+   "kind": "parameter",
+   "key": "hsa_established",
+   "value": "2000-01-01",
+   "was": {
+    "value": "2000-06-01"
+   }
+  },
+  {
+   "kind": "parameter",
+   "key": "out_of_pocket_max",
+   "value": "300",
+   "was": {
+    "value": "200"
+   }
+  },
+  {
+   "kind": "line",
+   "txn_id": "m6",
+   "field": "category",
+   "value": "food"
+  },
+  {
+   "kind": "medical_line",
+   "txn_id": "m10",
+   "status": "open",
+   "service_date": "2001-01-05"
+  }
+ ],
+ "before": {
+  "medical_lines": [
+   [
+    "txn_id",
+    "date",
+    "service_date",
+    "year",
+    "account_id",
+    "payee",
+    "category",
+    "paid",
+    "status",
+    "stands",
+    "person",
+    "insurance",
+    "papers",
+    "documented",
+    "reimbursed_on",
+    "note",
+    "split"
+   ],
+   [
+    "m7",
+    "2000-03-20",
+    "",
+    "2000",
+    "checking",
+    "QUILL & INK",
+    "medical",
+    70.0,
+    "open",
+    "before the HSA was established",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+   ],
+   [
+    "m10",
+    "2000-08-05",
+    "",
+    "2000",
+    "checking",
+    "QUILL & INK",
+    "medical",
+    90.0,
+    "open",
+    "its year's return deducted medical expenses",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+   ],
+   [
+    "m1",
+    "2001-02-01",
+    "",
+    "2001",
+    "checking",
+    "QUILL & INK",
+    "medical",
+    80.0,
+    "open",
+    "documented",
+    "",
+    "",
+    "bill, eob",
+    "yes",
+    "",
+    "",
+    ""
+   ],
+   [
+    "m2",
+    "2001-02-10",
+    "",
+    "2001",
+    "checking",
+    "WILLOW ST",
+    "medical",
+    60.0,
+    "open",
+    "needs papers",
+    "",
+    "",
+    "bill",
+    "",
+    "",
+    "",
+    ""
+   ],
+   [
+    "m3",
+    "2001-03-01",
+    "",
+    "2001",
+    "checking",
+    "QUILL & INK",
+    "dental",
+    50.0,
+    "open",
+    "needs papers",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+   ],
+   [
+    "m4",
+    "2001-03-05",
+    "",
+    "2001",
+    "checking",
+    "QUILL & INK",
+    "vision",
+    40.0,
+    "fsa",
+    "claimed from the FSA",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+   ],
+   [
+    "m6",
+    "2001-04-01",
+    "",
+    "2001",
+    "checking",
+    "QUILL & INK",
+    "medical",
+    20.0,
+    "hsa",
+    "paid back from the HSA",
+    "alex",
+    "",
+    "",
+    "",
+    "2002-01-15",
+    "",
+    ""
+   ],
+   [
+    "m9",
+    "2001-05-02",
+    "",
+    "2001",
+    "checking",
+    "QUILL & INK",
+    "medical",
+    10.0,
+    "open",
+    "documented",
+    "",
+    "",
+    "bill, eob",
+    "yes",
+    "",
+    "",
+    "yes"
+   ]
+  ],
+  "medical_documents": [
+   [
+    "txn_id",
+    "kind",
+    "link",
+    "date",
+    "note"
+   ],
+   [
+    "m1",
+    "bill",
+    "https://example.test/m1/bill",
+    "",
+    ""
+   ],
+   [
+    "m1",
+    "eob",
+    "https://example.test/m1/eob",
+    "",
+    ""
+   ],
+   [
+    "m2",
+    "bill",
+    "https://example.test/m2/bill",
+    "",
+    ""
+   ],
+   [
+    "m9",
+    "bill",
+    "https://example.test/m9/bill",
+    "",
+    ""
+   ],
+   [
+    "m9",
+    "eob",
+    "https://example.test/m9/eob",
+    "",
+    ""
+   ]
+  ],
+  "medical_years": [
+   [
+    "year",
+    "paid",
+    "refunds",
+    "fsa_reimbursed",
+    "fsa_marked",
+    "fsa_unmatched",
+    "hsa_marked",
+    "hsa_withdrawn",
+    "other",
+    "out",
+    "needs_papers",
+    "documented",
+    "withdrawable",
+    "oop_paid",
+    "oop_max"
+   ],
+   [
+    "2000",
+    160.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    160.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   [
+    "2001",
+    260.0,
+    10.0,
+    30.0,
+    40.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    110.0,
+    90.0,
+    0.0,
+    160.0,
+    200.0
+   ],
+   [
+    "2002",
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    20.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   [
+    "all",
+    420.0,
+    10.0,
+    30.0,
+    40.0,
+    0.0,
+    20.0,
+    0.0,
+    0.0,
+    160.0,
+    110.0,
+    90.0,
+    80.0,
+    160.0,
+    200.0
+   ]
+  ],
+  "medical_money_back": [
+   [
+    "txn_id",
+    "date",
+    "year",
+    "payee",
+    "amount",
+    "kind"
+   ],
+   [
+    "m5",
+    "2001-03-09",
+    "2001",
+    "ACME BENEFITS",
+    30.0,
+    "fsa"
+   ],
+   [
+    "m8",
+    "2001-05-01",
+    "2001",
+    "QUILL & INK",
+    10.0,
+    "refund"
+   ]
+  ],
+  "medical_history": [
+   [
+    "txn_id",
+    "recorded_at",
+    "what"
+   ],
+   [
+    "m4",
+    "",
+    "claimed from the FSA"
+   ],
+   [
+    "m6",
+    "",
+    "paid back from the HSA on 2002-01-15; for alex"
+   ],
+   [
+    "m1",
+    "",
+    "bill attached"
+   ],
+   [
+    "m1",
+    "",
+    "eob attached"
+   ],
+   [
+    "m2",
+    "",
+    "bill attached"
+   ],
+   [
+    "m9",
+    "",
+    "bill attached"
+   ],
+   [
+    "m9",
+    "",
+    "eob attached"
+   ]
+  ],
+  "medical_facts": [
+   [
+    "key",
+    "value"
+   ],
+   [
+    "established",
+    "2000-06-01"
+   ],
+   [
+    "deducted_years",
+    "2000"
+   ],
+   [
+    "categories",
+    "dental, medical, vision"
+   ],
+   [
+    "out_of_pocket_categories",
+    "medical"
+   ],
+   [
+    "year",
+    "2001"
+   ]
+  ]
+ },
+ "after": {
+  "medical_lines": [
+   [
+    "txn_id",
+    "date",
+    "service_date",
+    "year",
+    "account_id",
+    "payee",
+    "category",
+    "paid",
+    "status",
+    "stands",
+    "person",
+    "insurance",
+    "papers",
+    "documented",
+    "reimbursed_on",
+    "note",
+    "split"
+   ],
+   [
+    "m7",
+    "2000-03-20",
+    "",
+    "2000",
+    "checking",
+    "QUILL & INK",
+    "medical",
+    70.0,
+    "open",
+    "its year's return deducted medical expenses",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+   ],
+   [
+    "m10",
+    "2000-08-05",
+    "2001-01-05",
+    "2001",
+    "checking",
+    "QUILL & INK",
+    "medical",
+    90.0,
+    "open",
+    "needs papers",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "from the views 2001-06-01",
+    ""
+   ],
+   [
+    "m1",
+    "2001-02-01",
+    "",
+    "2001",
+    "checking",
+    "QUILL & INK",
+    "medical",
+    80.0,
+    "hsa",
+    "paid back from the HSA",
+    "",
+    "",
+    "bill, eob",
+    "yes",
+    "2001-05-20",
+    "from the views 2001-06-01",
+    ""
+   ],
+   [
+    "m2",
+    "2001-02-10",
+    "",
+    "2001",
+    "checking",
+    "WILLOW ST",
+    "medical",
+    60.0,
+    "open",
+    "documented",
+    "",
+    "",
+    "bill, eob",
+    "yes",
+    "",
+    "",
+    ""
+   ],
+   [
+    "m3",
+    "2001-03-01",
+    "2001-02-25",
+    "2001",
+    "checking",
+    "QUILL & INK",
+    "dental",
+    50.0,
+    "open",
+    "documented",
+    "sam",
+    "none",
+    "receipt",
+    "yes",
+    "",
+    "from the views 2001-06-01",
+    ""
+   ],
+   [
+    "m4",
+    "2001-03-05",
+    "",
+    "2001",
+    "checking",
+    "QUILL & INK",
+    "vision",
+    40.0,
+    "open",
+    "needs papers",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "from the views 2001-06-01",
+    ""
+   ],
+   [
+    "m9",
+    "2001-05-02",
+    "",
+    "2001",
+    "checking",
+    "QUILL & INK",
+    "medical",
+    10.0,
+    "open",
+    "needs papers",
+    "",
+    "",
+    "bill",
+    "",
+    "",
+    "",
+    "yes"
+   ]
+  ],
+  "medical_documents": [
+   [
+    "txn_id",
+    "kind",
+    "link",
+    "date",
+    "note"
+   ],
+   [
+    "m1",
+    "bill",
+    "https://example.test/m1/bill",
+    "",
+    ""
+   ],
+   [
+    "m1",
+    "eob",
+    "https://example.test/m1/eob",
+    "",
+    ""
+   ],
+   [
+    "m2",
+    "bill",
+    "https://example.test/m2/bill",
+    "",
+    ""
+   ],
+   [
+    "m9",
+    "bill",
+    "https://example.test/m9/bill",
+    "",
+    ""
+   ],
+   [
+    "m2",
+    "eob",
+    "https://example.test/m2/eob",
+    "",
+    "from the views 2001-06-01"
+   ],
+   [
+    "m3",
+    "receipt",
+    "https://example.test/m3/receipt",
+    "",
+    "from the views 2001-06-01"
+   ]
+  ],
+  "medical_years": [
+   [
+    "year",
+    "paid",
+    "refunds",
+    "fsa_reimbursed",
+    "fsa_marked",
+    "fsa_unmatched",
+    "hsa_marked",
+    "hsa_withdrawn",
+    "other",
+    "out",
+    "needs_papers",
+    "documented",
+    "withdrawable",
+    "oop_paid",
+    "oop_max"
+   ],
+   [
+    "2000",
+    70.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    70.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   [
+    "2001",
+    330.0,
+    10.0,
+    30.0,
+    0.0,
+    30.0,
+    80.0,
+    0.0,
+    0.0,
+    0.0,
+    140.0,
+    110.0,
+    0.0,
+    140.0,
+    300.0
+   ],
+   [
+    "all",
+    400.0,
+    10.0,
+    30.0,
+    0.0,
+    30.0,
+    80.0,
+    0.0,
+    0.0,
+    70.0,
+    140.0,
+    110.0,
+    70.0,
+    140.0,
+    300.0
+   ]
+  ],
+  "medical_money_back": [
+   [
+    "txn_id",
+    "date",
+    "year",
+    "payee",
+    "amount",
+    "kind"
+   ],
+   [
+    "m5",
+    "2001-03-09",
+    "2001",
+    "ACME BENEFITS",
+    30.0,
+    "fsa"
+   ],
+   [
+    "m8",
+    "2001-05-01",
+    "2001",
+    "QUILL & INK",
+    10.0,
+    "refund"
+   ]
+  ],
+  "medical_history": [
+   [
+    "txn_id",
+    "recorded_at",
+    "what"
+   ],
+   [
+    "m4",
+    "",
+    "claimed from the FSA"
+   ],
+   [
+    "m6",
+    "",
+    "paid back from the HSA on 2002-01-15; for alex"
+   ],
+   [
+    "m1",
+    "",
+    "bill attached"
+   ],
+   [
+    "m1",
+    "",
+    "eob attached"
+   ],
+   [
+    "m2",
+    "",
+    "bill attached"
+   ],
+   [
+    "m9",
+    "",
+    "bill attached"
+   ],
+   [
+    "m9",
+    "",
+    "eob attached"
+   ],
+   [
+    "m3",
+    "2001-06-01T12:00:00.000Z",
+    "kept for the HSA; for sam; date of service 2001-02-25; no plan billed"
+   ],
+   [
+    "m1",
+    "2001-06-01T12:00:00.000Z",
+    "paid back from the HSA on 2001-05-20"
+   ],
+   [
+    "m4",
+    "2001-06-01T12:00:00.000Z",
+    "kept for the HSA"
+   ],
+   [
+    "m10",
+    "2001-06-01T12:00:00.000Z",
+    "kept for the HSA; date of service 2001-01-05"
+   ],
+   [
+    "m2",
+    "2001-06-01T12:00:00.000Z",
+    "eob attached"
+   ],
+   [
+    "m3",
+    "2001-06-01T12:00:00.000Z",
+    "receipt attached"
+   ],
+   [
+    "m9",
+    "2001-06-01T12:00:00.000Z",
+    "eob removed"
+   ]
+  ],
+  "medical_facts": [
+   [
+    "key",
+    "value"
+   ],
+   [
+    "established",
+    "2000-01-01"
+   ],
+   [
+    "deducted_years",
+    "2000"
+   ],
+   [
+    "categories",
+    "dental, medical, vision"
+   ],
+   [
+    "out_of_pocket_categories",
+    "medical"
+   ],
+   [
+    "year",
+    "2001"
+   ]
+  ]
+ }
+}

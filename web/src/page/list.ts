@@ -71,7 +71,7 @@ interface ListFilter {
 var listScrolls: Record<string, number> = {};
 
 // what each part's bar holds, kept across its redraws (an answer redraws the part)
-var listQueries: Record<string, { filters: ListFilter[]; groupBy: string; draft: string; typed: string }> = {};
+var listQueries: Record<string, ListQuery> = {};
 
 /** Whether an item passes a list's filters. */
 function listMatches<T>(item: T, filters: ListFilter[], fields: ListField<T>[]): boolean {
@@ -102,6 +102,150 @@ function listMatches<T>(item: T, filters: ListFilter[], fields: ListField<T>[]):
     if (f.kind === "choice") return v === f.value;
     return test(f.value, v);
   });
+}
+
+/** A list's field by its key. */
+function listField<T>(fields: ListField<T>[], key: string): ListField<T> | null {
+  return (
+    fields.filter(function (f) {
+      return f.key === key;
+    })[0] || null
+  );
+}
+
+/** A field whose values are categories or groups, shown as the pages name them. */
+function listNamed(f: SearchBarField) {
+  return f.key === "guess" || f.key === "category" || f.key === "group";
+}
+
+/** What a list's bar holds: its filters, the field it is grouped by, and what is being typed. */
+interface ListQuery {
+  filters: ListFilter[];
+  groupBy: string;
+  draft: string;
+  typed: string;
+}
+
+// The bar a long list is found by, as Search's: fields typed or chosen, each a chip, one of them to group by.
+// items: the list's items, for the values it offers; counting: an item count in words; refilter: shows the
+// list again by q, which this changes as chips come and go.
+function listBar<T>(
+  parent: HTMLElement,
+  fields: ListField<T>[],
+  q: ListQuery,
+  items: () => T[],
+  counting: (n: number) => string,
+  refilter: () => void,
+) {
+  var bar = queryBar(parent, {
+    menuId: "list-menu",
+    ariaLabel: "Find in the list",
+    empty: "Find: a word, or a field such as " + fields[0].label.toLowerCase(),
+    fields: fields,
+    named: fields.filter(listNamed).map(function (f) {
+      return f.key;
+    }),
+    state: q,
+    suggest: function (text, draft) {
+      return suggest(text, draft, {
+        fields: fields,
+        values: function (field, typed, most) {
+          var f = listField(fields, field);
+          if (!f) return [];
+          var n: Record<string, number> = {};
+          var t = typed.trim().toLowerCase();
+          items().forEach(function (item) {
+            var v = f!.of(item);
+            if (v && (!t || v.toLowerCase().indexOf(t) >= 0)) n[v] = (n[v] || 0) + 1;
+          });
+          return Object.keys(n)
+            .sort(function (a, b) {
+              return n[b] - n[a] || (a < b ? -1 : 1);
+            })
+            .slice(0, most)
+            .map(function (v) {
+              return [v, n[v], counting(n[v])] as [string, number, string];
+            });
+        },
+        anyIn: fields
+          .filter(function (f) {
+            return f.kind === "text";
+          })
+          .map(function (f) {
+            return f.label;
+          })
+          .join(", "),
+        valueFields: fields
+          .filter(function (f) {
+            return f.kind === "text";
+          })
+          .map(function (f) {
+            return f.key;
+          }),
+      });
+    },
+    chips: function () {
+      var shown: BarChip[] = q.filters.map(function (f, i) {
+        return {
+          text: f.text,
+          value: f.shown,
+          cls: "",
+          remove: function () {
+            q.filters.splice(i, 1);
+            changed();
+          },
+        };
+      });
+      if (q.groupBy)
+        shown.push({
+          text: "Grouped by " + (listField(fields, q.groupBy) || { label: q.groupBy }).label.toLowerCase(),
+          value: "",
+          cls: "group",
+          remove: function () {
+            q.groupBy = "";
+            changed();
+          },
+        });
+      return shown;
+    },
+    choose: function (o, group) {
+      if (o.kind === "group" || (o.kind === "field" && group)) q.groupBy = o.field;
+      else {
+        var f = listField(fields, o.field);
+        var name = o.kind === "any" ? "Any text" : f ? f.label : o.field;
+        var shown =
+          o.kind === "amount"
+            ? o.label.slice(name.length + 1)
+            : o.kind === "choice"
+              ? o.label.slice(name.length + 2)
+              : o.kind === "value"
+                ? f && listNamed(f)
+                  ? pretty(o.label.replace(/^.* is /, ""))
+                  : o.label.replace(/^.* is /, "")
+                : o.value;
+        q.filters = q.filters
+          .filter(function (x) {
+            return x.field !== o.field || o.kind === "any";
+          })
+          .concat([{ field: o.field, kind: o.kind, value: o.value, min: o.min, max: o.max, text: name, shown: shown }]);
+      }
+      changed();
+    },
+    dropLast: function () {
+      if (q.groupBy) q.groupBy = "";
+      else if (q.filters.length) q.filters.pop();
+      else return false;
+      changed();
+      return true;
+    },
+  });
+  var changed = function () {
+    refilter();
+    bar.drawChips();
+    bar.drawMenu();
+  };
+  bar.drawChips();
+  return bar;
 }
 
 function masterDetail<T>(body: HTMLElement, opts: MasterDetail<T>) {
@@ -220,15 +364,9 @@ function masterDetail<T>(body: HTMLElement, opts: MasterDetail<T>) {
     });
   }
   function fieldOfList(key: string) {
-    return (
-      fields!.filter(function (f) {
-        return f.key === key;
-      })[0] || null
-    );
+    return listField(fields!, key);
   }
-  function isNamed(f: ListField<T>) {
-    return f.key === "guess" || f.key === "category" || f.key === "group";
-  }
+  var isNamed = listNamed;
   function counted() {
     var shown = rows.filter(function (r) {
       return !r.li.hidden;
@@ -251,117 +389,19 @@ function masterDetail<T>(body: HTMLElement, opts: MasterDetail<T>) {
     layout();
     counted();
   };
-  if (fields && query && (opts.items.length > 8 || query.filters.length || query.groupBy)) {
-    var q = query;
-    var bar = queryBar(head, {
-      menuId: "list-menu",
-      ariaLabel: "Find in the list",
-      empty: "Find: a word, or a field such as " + fields[0].label.toLowerCase(),
-      fields: fields,
-      named: fields.filter(isNamed).map(function (f) {
-        return f.key;
-      }),
-      state: q,
-      suggest: function (text, draft) {
-        return suggest(text, draft, {
-          fields: fields!,
-          values: function (field, typed, most) {
-            var f = fieldOfList(field);
-            if (!f) return [];
-            var n: Record<string, number> = {};
-            var t = typed.trim().toLowerCase();
-            rows.forEach(function (r) {
-              var v = f!.of(r.item);
-              if (v && (!t || v.toLowerCase().indexOf(t) >= 0)) n[v] = (n[v] || 0) + 1;
-            });
-            return Object.keys(n)
-              .sort(function (a, b) {
-                return n[b] - n[a] || (a < b ? -1 : 1);
-              })
-              .slice(0, most)
-              .map(function (v) {
-                return [v, n[v], counting(n[v])] as [string, number, string];
-              });
-          },
-          anyIn: fields!
-            .filter(function (f) {
-              return f.kind === "text";
-            })
-            .map(function (f) {
-              return f.label;
-            })
-            .join(", "),
-          valueFields: fields!
-            .filter(function (f) {
-              return f.kind === "text";
-            })
-            .map(function (f) {
-              return f.key;
-            }),
+  if (fields && query && (opts.items.length > 8 || query.filters.length || query.groupBy))
+    listBar(
+      head,
+      fields,
+      query,
+      function () {
+        return rows.map(function (r) {
+          return r.item;
         });
       },
-      chips: function () {
-        var shown: BarChip[] = q.filters.map(function (f, i) {
-          return {
-            text: f.text,
-            value: f.shown,
-            cls: "",
-            remove: function () {
-              q.filters.splice(i, 1);
-              changed();
-            },
-          };
-        });
-        if (q.groupBy)
-          shown.push({
-            text: "Grouped by " + (fieldOfList(q.groupBy) || { label: q.groupBy }).label.toLowerCase(),
-            value: "",
-            cls: "group",
-            remove: function () {
-              q.groupBy = "";
-              changed();
-            },
-          });
-        return shown;
-      },
-      choose: function (o, group) {
-        if (o.kind === "group" || (o.kind === "field" && group)) q.groupBy = o.field;
-        else {
-          var f = fieldOfList(o.field);
-          var name = o.kind === "any" ? "Any text" : f ? f.label : o.field;
-          var shown =
-            o.kind === "amount"
-              ? o.label.slice(name.length + 1)
-              : o.kind === "choice"
-                ? o.label.slice(name.length + 2)
-                : o.kind === "value"
-                  ? f && isNamed(f)
-                    ? pretty(o.label.replace(/^.* is /, ""))
-                    : o.label.replace(/^.* is /, "")
-                  : o.value;
-          q.filters = q.filters
-            .filter(function (x) {
-              return x.field !== o.field || o.kind === "any";
-            })
-            .concat([{ field: o.field, kind: o.kind, value: o.value, min: o.min, max: o.max, text: name, shown: shown }]);
-        }
-        changed();
-      },
-      dropLast: function () {
-        if (q.groupBy) q.groupBy = "";
-        else if (q.filters.length) q.filters.pop();
-        else return false;
-        changed();
-        return true;
-      },
-    });
-    var changed = function () {
-      refilter();
-      bar.drawChips();
-      bar.drawMenu();
-    };
-    bar.drawChips();
-  }
+      counting,
+      refilter,
+    );
   refilter();
   function mark() {
     rows.forEach(function (r) {

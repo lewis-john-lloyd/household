@@ -1,5 +1,5 @@
 // Copies what tsc does not compile into dist/, the folder clasp pushes, and inlines the browser's code into the
-// page where index.html marks it: the compiled budgetview.js and edits.js, and the page's own modules (src/page, compiled
+// page where index.html marks it: the compiled budgetview.js, edits.js and afteredits.js, and the page's own modules (src/page, compiled
 // to build/page by tsconfig.page.json) in the order below, so the page and the tests run the same code.
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -58,7 +58,7 @@ let page = readFileSync("src/index.html", "utf8");
 page = inline(
   page,
   "/* budgetview.js, edits.js */",
-  ["budgetview.js", "edits.js"].map((f) => readFileSync(`dist/${f}`, "utf8")).join("\n"),
+  ["budgetview.js", "edits.js", "afteredits.js"].map((f) => readFileSync(`dist/${f}`, "utf8")).join("\n"),
 );
 // The page's modules share one script, so a name two of them declare at the top level is one name, and the later
 // silently replaces the earlier (TypeScript allows a var declared twice). Refuse to build that.

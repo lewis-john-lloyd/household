@@ -45,9 +45,24 @@ test("the medical lines carry their papers, newest first, beside each year's sum
       ["2002", 0, 0, 0, 0, 0, 50, 50, 0, 0, 0, 0, 0, 0, 0],
       ["all", 130, 0, 0, 0, 0, 50, 50, 0, 0, 0, 80, 80, 80, 200],
     ],
-    editor_parameters: [
-      ["key", "value"],
-      ["hsa_established", "2001-01-01"],
+    medical_facts: [
+      ["key", "value", "run_id"],
+      ["established", "2001-01-01", "r"],
+      ["deducted_years", "1999, 2000", "r"],
+      ["categories", "dental, medical, vision", "r"],
+      ["out_of_pocket_categories", "medical", "r"],
+      ["year", "2002", "r"],
+    ],
+    medical_money_back: [
+      ["txn_id", "date", "year", "payee", "amount", "kind", "run_id"],
+      ["t8", "2001-05-01", "2001", "QUILL & INK", 10, "refund", "r"],
+      ["t9", "2001-06-01", "2001", "Acme Widgets", 30, "fsa", "r"],
+    ],
+    medical_history: [
+      ["txn_id", "recorded_at", "what", "run_id"],
+      ["t2", "2002-01-16T10:00:00Z", "paid back from the HSA on 2002-01-15", "r"],
+      ["t1", "2001-02-02T10:00:00Z", "bill attached", "r"],
+      ["t1", "2001-02-09T10:00:00Z", "eob attached", "r"],
     ],
   });
   assert.deepEqual(
@@ -68,6 +83,22 @@ test("the medical lines carry their papers, newest first, beside each year's sum
   assert.equal(got.total!.withdrawable, 80);
   assert.equal(got.established, "2001-01-01");
   assert.deepEqual(got.people, ["alex"]);
+  // what the page works a line's standing out from as it is changed, and the money that came back, newest first
+  assert.deepEqual(
+    [got.deducted, got.categories, got.oopCategories, got.year],
+    [["1999", "2000"], ["dental", "medical", "vision"], ["medical"], "2002"],
+  );
+  assert.deepEqual(
+    got.back.map((b) => [b.txn, b.kind, b.amount]),
+    [
+      ["t9", "fsa", 30],
+      ["t8", "refund", 10],
+    ],
+  );
+  assert.deepEqual(
+    got.history.t1.map((h) => h.what),
+    ["bill attached", "eob attached"],
+  );
 });
 
 test("nothing published yet is an empty page, not an error", () => {

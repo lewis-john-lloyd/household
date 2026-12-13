@@ -15,8 +15,9 @@ function parameterForm(given: Row | null, done: () => void) {
         kind: "parameter",
         key: key ? key.value.trim() : p.key,
         value: value.value.trim(),
-        was: isNew || unset ? null : { value: p.value },
+        was: null as { value: string } | null,
       };
+      e.was = parameterWas(e.key, isNew || unset ? null : { value: p.value });
       if (!/^[a-z][a-z0-9_]*(:[a-z0-9_]+)?$/.test(e.key)) {
         error.textContent = "A setting is lower case letters, digits, _ and one ':'.";
         return;

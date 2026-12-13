@@ -217,3 +217,28 @@ log has what it said). A skipped part's tables carry the id of the run that made
 A fingerprint is only as good as the list of what it covers: an input left out of it would keep stale
 work, so each is built from the values the part is handed, and a test changes one and checks the part
 runs again.
+
+## 16. A change in hand shows in everything that follows from it, marked as not yet run
+
+**Decided.** A change that is staged, or saved and waiting for a run, is shown as if the run had applied
+it: in the thing it names and in every figure that follows from it (a status, a sum, a total, a due date).
+Each such figure carries a quiet mark, a dotted underline with its meaning in words for a pointer and a
+screen reader, and one line on the page says what the mark means. The figure is worked out by the engine's
+own rule, held in the views as a pure function (`web/src/afteredits.ts`) and checked against a fixture the
+engine writes and checks too (`tests/test_after_edits.py`). What no edit reaches stays exactly as the last
+run left it.
+
+**Why.** An edit takes effect only when someone runs ingest and compute, so without this a page says one
+thing about what was just changed and another about everything it changes: a line with its papers attached
+still reads as needing them, a total does not move, and after Save the change vanishes until the run. The
+earlier form, a sentence beside the old number ("after the next run, about"), made the reader do the
+subtraction and covered only the figures someone had thought to preview.
+
+**Cost.** Each rule has a second home in the views, kept honest only by its fixture: a rule changed in the
+engine without its fixture written again fails both sides' tests, which is the point, but a rule with no
+fixture would drift unseen, so none is added without one. The page can only carry a change through what it
+holds: a setting that changes which lines exist at all (the medical categories) is still changed under
+Status, Settings, and shows at the next run. A second edit of a saved setting says it replaces the saved
+value, not the ledger's, since ingest applies change sets in order (`parameterWas`); a saved change set
+discarded after that makes the second one stale, and ingest refuses it with the reason.
+

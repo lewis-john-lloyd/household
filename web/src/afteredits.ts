@@ -1,0 +1,575 @@
+/**
+ * What the reports would say once the changes in hand have run, by the engine's own rules: the views show a
+ * change that is staged, or saved and waiting for a run, in every figure that follows from it, each marked as
+ * resting on facts no run has applied. Pure functions, inlined into the page and tested under Node against the
+ * same fixtures as the engine (tests/fixtures/medical_after_edits.json, home_tests_after_edits.json).
+ *
+ * Each rule here has one home in the engine: medical.stand and medical.build's sums, hometests.verdict,
+ * hometests.readings and hometests.kinds. Change one and its fixture says so here.
+ */
+
+/** A figure resting on changes no run has applied: "staged" (not saved yet) or "saved" (waiting for a run). */
+type Unrun = "" | "staged" | "saved";
+
+/** An edit in hand: staged, or saved and waiting for a run. In the order they apply, the later winning. */
+interface EditInHand {
+  edit: Record<string, string>;
+  saved: boolean;
+}
+
+function unrunWith(was: Unrun, saved: boolean): Unrun {
+  return !saved || was === "staged" ? "staged" : "saved";
+}
+
+/** The mark for a figure the edits changed without naming it: staged if any of them is. */
+function unrunOf(edits: EditInHand[]): Unrun {
+  return !edits.length ? "" : edits.some((e) => !e.saved) ? "staged" : "saved";
+}
+
+const AFTER_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const AFTER_NUMBER = /^([<>]?)\s*(\d+(?:\.\d+)?)$/;
+const AFTER_FOUND: Record<string, boolean> = {
+  present: true,
+  detected: true,
+  positive: true,
+  absent: false,
+  "not detected": false,
+  negative: false,
+};
+const AFTER_TEST = /^[a-z][a-z0-9_]{0,40}$/;
+
+// ---- home tests ----
+
+interface HomeTestAfter extends HomeTest {
+  unrun: Unrun;
+  gone: boolean; // removed by an edit in hand: shown struck until the run
+  target: string; // its home_test edit's target
+}
+interface HomeTestKindAfter extends HomeTestKind {
+  unrun: Unrun;
+}
+interface HomeTestsAfter {
+  tests: HomeTestAfter[];
+  kinds: HomeTestKindAfter[];
+}
+
+/** hometests.name_of: a household kind's name from its key. */
+function homeTestName(test: string): string {
+  const words = test.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
+}
+
+/** hometests.verdict. */
+function homeTestVerdict(kind: HomeTestKind, result: string): string {
+  const text = String(result).trim().toLowerCase();
+  if (kind.found) return !(text in AFTER_FOUND) ? "unread" : AFTER_FOUND[text] ? "act" : "ok";
+  const m = AFTER_NUMBER.exec(text);
+  if (!m) return "unread";
+  const value = Number(m[2]),
+    below = m[1] === "<";
+  if (kind.level === null) return "no level";
+  const over = kind.inclusive ? value >= kind.level : value > kind.level;
+  if (over && !(below && value <= kind.level)) return "act";
+  if (kind.watch !== null && value >= kind.watch && !below) return "watch";
+  return "ok";
+}
+
+/** hometests.found_any. */
+function homeTestFoundAny(kind: HomeTestKind, result: string): boolean {
+  const m = AFTER_NUMBER.exec(String(result).trim().toLowerCase());
+  return !!m && !kind.found && m[1] !== "<" && Number(m[2]) > 0;
+}
+
+/** A day so many months on, the month's last day when it has no such day (hometests._months_on). */
+function monthsOn(day: string, months: number): string {
+  const y = Number(day.slice(0, 4)),
+    m = Number(day.slice(5, 7)),
+    d = Number(day.slice(8, 10));
+  const total = m - 1 + months;
+  const year = y + Math.floor(total / 12),
+    month = (total % 12) + 1;
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${String(year).padStart(4, "0")}-${two(month)}-${two(Math.min(d, last))}`;
+}
+
+function homeTestKey(property: string, test: string, date: string, location: string): string {
+  const place = String(location || "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return `home_test|${property}|${String(test).trim().toLowerCase()}|${date}|${place}`;
+}
+
+/**
+ * A home's readings and kinds after the edits in hand: readings added, corrected and removed (home_test), and
+ * a kind's level, interval and name set (the home_test_level, home_test_every and home_test_name settings).
+ * Every reading is judged again, and the newest of each test and place says when it is due.
+ */
+function homeTestsAfter(tests: HomeTest[], kinds: HomeTestKind[], edits: EditInHand[], today: string): HomeTestsAfter {
+  const kindOf = new Map<string, HomeTestKindAfter>();
+  kinds.forEach((k) => kindOf.set(k.test, { ...k, unrun: "" }));
+  const kindFor = (test: string, saved: boolean | null): HomeTestKindAfter => {
+    let k = kindOf.get(test);
+    if (!k) {
+      k = {
+        test,
+        name: homeTestName(test),
+        unit: "",
+        found: false,
+        level: null,
+        inclusive: false,
+        watch: null,
+        every: null,
+        says: "",
+        source: "",
+        own: true,
+        ownLevel: false,
+        everyFound: null,
+        checked: "",
+        defaultLevel: null,
+        defaultEvery: null,
+        unrun: saved === null ? "" : unrunWith("", saved),
+      };
+      kindOf.set(test, k);
+    }
+    return k;
+  };
+  for (const { edit: e, saved } of edits) {
+    if (e.kind !== "parameter") continue;
+    const at = String(e.key || "").indexOf(":");
+    if (at < 0) continue;
+    const base = e.key.slice(0, at),
+      test = e.key
+        .slice(at + 1)
+        .trim()
+        .toLowerCase(),
+      value = String(e.value ?? "").trim();
+    if (["home_test_level", "home_test_every", "home_test_name"].indexOf(base) < 0 || !AFTER_TEST.test(test)) continue;
+    const k = kindFor(test, saved);
+    if (base === "home_test_level") {
+      if (value === "") {
+        k.level = k.defaultLevel;
+        k.ownLevel = false;
+      } else if (!isNaN(Number(value))) {
+        k.level = Number(value);
+        k.ownLevel = true;
+      }
+    } else if (base === "home_test_every") k.every = /^\d+$/.test(value) && Number(value) > 0 ? Number(value) : k.defaultEvery;
+    else if (k.own) k.name = value || homeTestName(test);
+    k.unrun = unrunWith(k.unrun, saved);
+  }
+  const rows = new Map<string, HomeTestAfter>();
+  const engine = new Map<string, HomeTest>();
+  tests.forEach((t) => {
+    const key = homeTestKey(t.property, t.test, t.date, t.location);
+    engine.set(key, t);
+    rows.set(key, { ...t, unrun: "", gone: false, target: key });
+  });
+  for (const { edit: e, saved } of edits) {
+    if (e.kind !== "home_test") continue;
+    const key = homeTestKey(e.property_id, e.test, e.date, e.location || "");
+    const was = rows.get(key);
+    if (e.remove === "yes") {
+      if (was) {
+        was.gone = true;
+        was.unrun = unrunWith(was.unrun, saved);
+      }
+      continue;
+    }
+    rows.set(key, {
+      property: e.property_id,
+      test: String(e.test).trim().toLowerCase(),
+      name: "",
+      location: String(e.location || "")
+        .split(/\s+/)
+        .filter(Boolean)
+        .join(" "),
+      date: e.date,
+      result: String(e.result).trim(),
+      unit: String(e.unit || "").trim(),
+      verdict: "",
+      level: null,
+      by: String(e.by || "").trim(),
+      link: String(e.link || "").trim(),
+      note: String(e.note || "").trim(),
+      latest: false,
+      nextDue: "",
+      due: false,
+      unrun: unrunWith(was ? was.unrun : "", saved),
+      gone: false,
+      target: key,
+    });
+  }
+  const out = Array.from(rows.values());
+  const series = (r: { property: string; test: string; location: string }) =>
+    [r.property, r.test, r.location.toLowerCase()].join("|");
+  // only what an edit in hand reaches is worked out again: a series it adds to or takes from, and every reading
+  // of a kind whose level, interval or name it sets. The rest stays as the last run left it, its day included.
+  const reached = new Set<string>();
+  out.forEach((r) => {
+    if (r.unrun) reached.add(series(r));
+  });
+  const again = (r: HomeTestAfter) => reached.has(series(r)) || !!(kindOf.get(r.test) && kindOf.get(r.test)!.unrun);
+  const standing = out.filter((r) => !r.gone && again(r));
+  standing.forEach((r) => {
+    const kind = kindFor(r.test, null);
+    r.name = kind.name;
+    r.unit = kind.unit || r.unit;
+    r.verdict = homeTestVerdict(kind, r.result);
+    r.level = kind.level;
+    r.latest = false;
+    r.nextDue = "";
+    r.due = false;
+  });
+  const order = (a: HomeTestAfter, b: HomeTestAfter) =>
+    series(a) < series(b) ? -1 : series(a) > series(b) ? 1 : a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+  standing.sort(order);
+  standing.forEach((r, i) => {
+    const next = standing[i + 1];
+    if (next && series(next) === series(r)) return;
+    r.latest = true;
+    const kind = kindFor(r.test, null);
+    let every = kind.every;
+    if (kind.everyFound && homeTestFoundAny(kind, r.result)) every = Math.min(every || kind.everyFound, kind.everyFound);
+    if (!every || !AFTER_DAY.test(r.date)) return;
+    r.nextDue = monthsOn(r.date, every);
+    r.due = r.nextDue <= today.slice(0, 10);
+  });
+  // a reading no edit names still changes when its kind does, or a newer reading takes its place as the latest
+  const any = unrunOf(edits.filter((e) => e.edit.kind === "home_test" || e.edit.kind === "parameter"));
+  standing.forEach((r) => {
+    const was = engine.get(r.target);
+    if (r.unrun || !was) return;
+    if (
+      was.verdict !== r.verdict ||
+      was.latest !== r.latest ||
+      was.nextDue !== r.nextDue ||
+      was.due !== r.due ||
+      was.name !== r.name
+    )
+      r.unrun = any;
+  });
+  out.sort(order);
+  return { tests: out, kinds: Array.from(kindOf.values()) };
+}
+
+// ---- medical ----
+
+interface MedicalAfter {
+  page: MedicalPage;
+  lines: Record<string, Unrun>; // by transaction: the lines an edit in hand changed
+  gone: Record<string, string>; // by transaction: the category a line moves to, out of the medical ones
+  unrun: Unrun; // whether any figure rests on an edit in hand
+}
+
+/** medical.stand. */
+function medicalStand(status: string, when: string, documented: boolean, established: string, deducted: string[]): string {
+  if (status === "fsa") return "claimed from the FSA";
+  if (status === "hsa") return "paid back from the HSA";
+  if (status === "other") return "paid back another way";
+  if (established && when < established) return "before the HSA was established";
+  if (deducted.indexOf(when.slice(0, 4)) >= 0) return "its year's return deducted medical expenses";
+  return documented ? "documented" : "needs papers";
+}
+
+/** Whether a line's papers are enough: a bill or a receipt and, unless no plan was billed, an EOB. */
+function medicalDocumented(papers: MedicalPaper[], insurance: string): boolean {
+  const have = (kind: string) => papers.some((p) => p.kind === kind);
+  return (have("bill") || have("receipt")) && (have("eob") || insurance === "none");
+}
+
+function medicalYearOf(year: string): MedicalYear {
+  return {
+    year,
+    paid: 0,
+    refunds: 0,
+    fsaReimbursed: 0,
+    fsaMarked: 0,
+    fsaUnmatched: 0,
+    hsaMarked: 0,
+    hsaWithdrawn: 0,
+    other: 0,
+    out: 0,
+    needsPapers: 0,
+    documented: 0,
+    withdrawable: 0,
+    oopPaid: 0,
+    oopMax: 0,
+  };
+}
+
+/**
+ * The Medical part after the edits in hand: where each line stands (medical_line), its papers
+ * (medical_document), and the day the HSA was established and the plan's maximum (the hsa_established and
+ * out_of_pocket_max settings); then every line's standing and every year's sums again, as medical.build has them.
+ */
+function medicalAfter(page: MedicalPage, edits: EditInHand[]): MedicalAfter {
+  const mine = edits.filter(
+    (e) =>
+      e.edit.kind === "medical_line" ||
+      e.edit.kind === "medical_document" ||
+      (e.edit.kind === "line" && e.edit.field === "category" && page.categories.length > 0) ||
+      (e.edit.kind === "parameter" && (e.edit.key === "hsa_established" || e.edit.key === "out_of_pocket_max")),
+  );
+  if (!mine.length) return { page, lines: {}, gone: {}, unrun: "" };
+  const lines = page.lines.map((l) => ({ ...l, papers: l.papers.slice() }));
+  const byTxn = new Map(lines.map((l) => [l.txn, l]));
+  const marks: Record<string, Unrun> = {};
+  const gone: Record<string, string> = {};
+  let established = page.established,
+    oopMax = page.total ? page.total.oopMax : 0;
+  for (const { edit: e, saved } of mine) {
+    if (e.kind === "parameter") {
+      const value = String(e.value ?? "").trim();
+      if (e.key === "hsa_established") established = AFTER_DAY.test(value) ? value : "";
+      else oopMax = value !== "" && !isNaN(Number(value)) ? Number(value) : 0;
+      continue;
+    }
+    const l = byTxn.get(e.txn_id);
+    if (!l) continue;
+    marks[l.txn] = unrunWith(marks[l.txn] || "", saved);
+    if (e.kind === "line") {
+      // moved to a category that is not medical, the line leaves; moved among them, it stays as it is
+      const to = String(e.value).trim().toLowerCase();
+      if (page.categories.indexOf(to) < 0) gone[l.txn] = to;
+      else delete gone[l.txn];
+      continue;
+    }
+    if (e.kind === "medical_line") {
+      l.status = ["open", "fsa", "hsa", "other"].indexOf(e.status) >= 0 ? e.status : "open";
+      l.serviceDate = String(e.service_date || "").trim();
+      l.person = String(e.person || "").trim();
+      l.insurance = String(e.insurance || "").trim();
+      l.reimbursedOn = l.status === "hsa" ? String(e.reimbursed_on || "").trim() : "";
+      if (e.note) l.note = e.note;
+    } else {
+      const link = String(e.link).trim();
+      l.papers = l.papers.filter((p) => p.link !== link);
+      if (e.document !== "removed") l.papers.push({ kind: e.document, link, date: String(e.date || "") });
+    }
+  }
+  const cents = (n: number) => Math.round(n * 100) / 100;
+  const years = new Map<string, MedicalYear>();
+  const yearOf = (y: string) => {
+    if (!years.has(y)) years.set(y, medicalYearOf(y));
+    return years.get(y)!;
+  };
+  // what the books alone decide stays as the engine has it: money back, the HSA's withdrawals, the year so far
+  page.years.forEach((y) => {
+    const mineY = yearOf(y.year);
+    mineY.refunds = y.refunds;
+    mineY.fsaReimbursed = y.fsaReimbursed;
+    mineY.hsaWithdrawn = y.hsaWithdrawn;
+    mineY.oopPaid = y.oopPaid;
+    mineY.oopMax = y.year === page.year ? oopMax : y.oopMax;
+  });
+  let oopLeft = 0; // this year's payments that leave the categories the plan's maximum counts
+  lines.forEach((l) => {
+    const when = AFTER_DAY.test(l.serviceDate) ? l.serviceDate : l.date;
+    l.year = when.slice(0, 4);
+    l.documented = medicalDocumented(l.papers, l.insurance);
+    l.stands = medicalStand(l.status, when, l.documented, established, page.deducted);
+    if (gone[l.txn] !== undefined) {
+      const counted = l.category.split(", ").some((c) => page.oopCategories.indexOf(c) >= 0);
+      if (counted && l.date.slice(0, 4) === page.year && page.oopCategories.indexOf(gone[l.txn]) < 0) oopLeft += l.paid;
+      return;
+    }
+    const y = yearOf(l.year);
+    y.paid += l.paid;
+    if (l.status === "hsa") yearOf((l.reimbursedOn || when).slice(0, 4)).hsaMarked += l.paid;
+    else if (l.status === "fsa") y.fsaMarked += l.paid;
+    else if (l.status === "other") y.other += l.paid;
+    else if (l.stands === "documented") y.documented += l.paid;
+    else if (l.stands === "needs papers") y.needsPapers += l.paid;
+    else y.out += l.paid;
+  });
+  const total = medicalYearOf("all");
+  const fields = Object.keys(total).filter((k) => k !== "year") as (keyof Omit<MedicalYear, "year">)[];
+  const list = Array.from(years.values()).sort((a, b) => (a.year < b.year ? 1 : -1));
+  list.forEach((y) => {
+    y.fsaUnmatched = Math.max(y.fsaReimbursed - y.fsaMarked, 0);
+    fields.forEach((k) => {
+      y[k] = cents(y[k]);
+      total[k] = cents(total[k] + y[k]);
+    });
+  });
+  total.withdrawable = cents(Math.max(total.documented - total.refunds - total.fsaUnmatched, 0));
+  total.oopPaid = cents((page.total ? page.total.oopPaid : 0) - oopLeft);
+  total.oopMax = oopMax;
+  if (years.has(page.year)) years.get(page.year)!.oopPaid = cents(years.get(page.year)!.oopPaid - oopLeft);
+  lines.sort((a, b) => b.date.localeCompare(a.date) || a.txn.localeCompare(b.txn));
+  // a line no edit names still changes when the day the HSA was established does
+  const any = unrunOf(mine);
+  const was = new Map(page.lines.map((l) => [l.txn, l]));
+  lines.forEach((l) => {
+    if (!marks[l.txn] && was.get(l.txn)!.stands !== l.stands) marks[l.txn] = any;
+  });
+  return { page: { ...page, lines, years: list, total, established }, lines: marks, gone, unrun: any };
+}
+
+// ---- home projects ----
+
+interface ProjectEventAfter extends ProjectEvent {
+  unrun: Unrun;
+  gone: boolean; // removed by an edit in hand: shown struck until the run
+  target: string; // its edit's target
+}
+interface HomeProjectAfter extends HomeProject {
+  unrun: Unrun;
+}
+interface HomeProjectsAfter {
+  events: ProjectEventAfter[];
+  projects: HomeProjectAfter[];
+  /** What the edits in hand add to the books' sums: capital work, energy work less its credits, repairs' cost. */
+  change: { capital: number; energy: number; repairs: number };
+  unrun: Unrun;
+}
+
+/** house._project_key. */
+function projectKeyOf(name: string): string {
+  return String(name).split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+}
+
+/**
+ * A home's projects after the edits in hand: payments added, corrected and removed (improvement) and papers
+ * (project_document), then each project's sums and where it stands again, as house.project_events and
+ * house.projects have them.
+ */
+function homeProjectsAfter(
+  events: ProjectEvent[],
+  projects: HomeProject[],
+  edits: EditInHand[],
+  property: string,
+): HomeProjectsAfter {
+  const mine = edits.filter(
+    (e) => (e.edit.kind === "improvement" || e.edit.kind === "project_document") && e.edit.property_id === property,
+  );
+  const targetOf = (e: ProjectEvent) =>
+    e.event === "payment"
+      ? editTarget({ kind: "improvement", property_id: property, date: e.date, description: e.description } as Edit)
+      : editTarget({ kind: "project_document", property_id: property, link: e.link } as Edit);
+  const books = events.filter((e) => e.property === property);
+  const rows = new Map<string, ProjectEventAfter>();
+  books.forEach((e) => rows.set(targetOf(e), { ...e, unrun: "", gone: false, target: targetOf(e) }));
+  const cents = (n: number) => Math.round(n * 100) / 100;
+  const num = (text: string | undefined) =>
+    text === undefined || String(text).trim() === "" || isNaN(Number(text)) ? null : Number(text);
+  for (const { edit: e, saved } of mine) {
+    const target = editTarget(e as unknown as Edit);
+    const was = rows.get(target);
+    const unrun = unrunWith(was ? was.unrun : "", saved);
+    if (e.work === "removed" || e.document === "removed") {
+      if (was) {
+        was.gone = true;
+        was.unrun = unrun;
+      }
+      continue;
+    }
+    if (e.kind === "improvement") {
+      const cost = num(e.cost) || 0,
+        credit = num(e.credit) || 0;
+      rows.set(target, {
+        property,
+        project: String(e.project || "").trim() || e.description,
+        date: e.date,
+        event: "payment",
+        kind: String(e.work).trim(),
+        description: e.description,
+        amount: cents(cost),
+        credit: cents(credit),
+        basisAdded: cents(e.work === "capital" ? cost : e.work === "energy_credit" ? cost - credit : 0),
+        link: String(e.receipt || ""),
+        note: String(e.note || ""),
+        unrun,
+        gone: false,
+        target,
+      });
+    } else {
+      const amount = num(e.amount);
+      rows.set(target, {
+        property,
+        project: String(e.project).trim(),
+        date: e.date,
+        event: "document",
+        kind: String(e.document).trim(),
+        description: String(e.vendor || "").trim(),
+        amount: amount === null ? null : cents(amount),
+        credit: 0,
+        basisAdded: 0,
+        link: String(e.link).trim(),
+        note: String(e.note || ""),
+        unrun,
+        gone: false,
+        target,
+      });
+    }
+  }
+  const out = Array.from(rows.values());
+  const order = (a: ProjectEvent, b: ProjectEvent) =>
+    a.date < b.date ? -1 : a.date > b.date ? 1 : a.event === b.event ? 0 : a.event === "document" ? -1 : 1;
+  out.sort(order);
+  // a project's name is the one first written, whatever the capitals and spacing of the others
+  const names = new Map<string, string>();
+  out.forEach((r) => {
+    if (r.gone) return;
+    const key = projectKeyOf(r.project);
+    if (!names.has(key)) names.set(key, String(r.project).split(/\s+/).filter(Boolean).join(" "));
+    r.project = names.get(key)!;
+  });
+  const any = unrunOf(mine);
+  const summed: HomeProjectAfter[] = [];
+  const was = new Map(projects.filter((p) => p.property === property).map((p) => [projectKeyOf(p.project), p]));
+  names.forEach((name, key) => {
+    const g = out.filter((r) => !r.gone && projectKeyOf(r.project) === key);
+    const amounts = (kind: string) =>
+      g.filter((r) => r.event === "document" && r.kind === kind && r.amount !== null).map((r) => r.amount as number);
+    const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+    const quotes = amounts("quote"),
+      agreed = sum(amounts("contract")),
+      invoiced = sum(amounts("invoice"));
+    const paid = g.filter((r) => r.event === "payment");
+    const spent = sum(paid.map((r) => r.amount || 0));
+    const owed = invoiced || agreed;
+    const p: HomeProjectAfter = {
+      property,
+      project: name,
+      status: !paid.length ? "planned" : owed && spent < owed - 0.005 ? "under way" : "paid",
+      first: g.reduce((m, r) => (r.date < m ? r.date : m), g[0].date),
+      last: g.reduce((m, r) => (r.date > m ? r.date : m), g[0].date),
+      quotedLow: quotes.length ? cents(Math.min(...quotes)) : null,
+      quotedHigh: quotes.length ? cents(Math.max(...quotes)) : null,
+      agreed: agreed ? cents(agreed) : null,
+      invoiced: invoiced ? cents(invoiced) : null,
+      paid: cents(spent),
+      basisAdded: cents(sum(paid.map((r) => r.basisAdded))),
+      unrun: "",
+    };
+    const old = was.get(key);
+    const same =
+      old &&
+      old.status === p.status &&
+      old.quotedLow === p.quotedLow &&
+      old.quotedHigh === p.quotedHigh &&
+      old.agreed === p.agreed &&
+      old.invoiced === p.invoiced &&
+      old.paid === p.paid &&
+      old.basisAdded === p.basisAdded;
+    if (!same) p.unrun = any;
+    summed.push(p);
+  });
+  const basis = (list: ProjectEvent[], kind: string, cost: boolean) =>
+    list.filter((r) => r.event === "payment" && r.kind === kind).reduce((a, r) => a + (cost ? r.amount || 0 : r.basisAdded), 0);
+  const standing = out.filter((r) => !r.gone);
+  return {
+    events: out,
+    projects: summed,
+    change: {
+      capital: cents(basis(standing, "capital", false) - basis(books, "capital", false)),
+      energy: cents(basis(standing, "energy_credit", false) - basis(books, "energy_credit", false)),
+      repairs: cents(basis(standing, "repair", true) - basis(books, "repair", true)),
+    },
+    unrun: any,
+  };
+}

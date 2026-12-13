@@ -275,6 +275,11 @@ interface HomeTestKind {
   says: string;
   source: string;
   own: boolean; // a kind of the household's own
+  ownLevel: boolean; // its level is the household's (a home_test_level setting)
+  everyFound: number | null; // months until it is due again once a reading has found any
+  checked: string; // the day its figures were last read against its source
+  defaultLevel: number | null; // the kind's own level and interval, which a setting emptied goes back to
+  defaultEvery: number | null;
 }
 interface HomePage {
   loans: LoanDetail[];
@@ -634,6 +639,11 @@ function homePage(tabs: Record<string, unknown[][]>, month: string): HomePage {
     says: r.says,
     source: r.source,
     own: r.own === "yes",
+    ownLevel: r.own_level === "yes",
+    everyFound: numOrNull(r.every_found),
+    checked: r.checked || "",
+    defaultLevel: numOrNull(r.default_level),
+    defaultEvery: numOrNull(r.default_every),
   }));
   const schedule = wealthRows(tabs.mortgage || [])
     .map((r) => ({

@@ -245,7 +245,7 @@ function settingControl(key: string, shown: string | null, after?: () => void): 
                     kind: "parameter",
                     key: key,
                     value: v,
-                    was: known && known.source !== "not set" ? { value: known.value } : null,
+                    was: parameterWas(key, known && known.source !== "not set" ? { value: known.value } : null),
                   },
                   "setting " + key + " = " + (v || "(blank)"),
                 );

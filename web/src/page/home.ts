@@ -98,12 +98,33 @@ function drawOneHome(body: HTMLElement, d: HomePage, h: Home, line: Record<strin
     drawHomeTests(body, d, h);
     return;
   }
+  // the basis follows the projects' changes in hand: a payment added or removed moves it here too
+  var work = homeProjectsAfter(d.projectEvents || [], d.projects || [], editsInHand(), h.id);
+  var moved: Record<string, number> = {
+    capital_improvements: work.change.capital,
+    energy_improvements: work.change.energy,
+    repairs: work.change.repairs,
+    basis: work.change.capital + work.change.energy,
+    sale_gain: -(work.change.capital + work.change.energy),
+  };
+  var unrunLines: Record<string, boolean> = {};
+  Object.keys(moved).forEach(function (k) {
+    if (!moved[k] || !line[k] || typeof line[k].value !== "number") return;
+    line[k] = Object.assign({}, line[k], { value: (line[k].value as number) + moved[k] });
+    unrunLines[k] = true;
+  });
+  h = Object.assign({}, h, {
+    lines: h.lines.map(function (l) {
+      return unrunLines[l.key] ? line[l.key] : l;
+    }),
+  });
   var owed = loans.reduce(function (s, l) {
     return s + Number(l.value || 0);
   }, 0);
   var val = function (k: string) {
     return line[k] ? Number(line[k].value) : null;
   };
+  if (Object.keys(unrunLines).length) body.appendChild(unrunKey(work.unrun));
   figures(body, [
     val("equity") !== null ? [val("equity") as number, "equity at the value counted"] : null,
     [owed, "owed"],
@@ -120,7 +141,11 @@ function drawOneHome(body: HTMLElement, d: HomePage, h: Home, line: Record<strin
     var label = el("div", l.label);
     var more = [l.note, l.key.indexOf("estimate:") === 0 && l.asOf ? longDate(l.asOf) : ""].filter(Boolean).join(", ");
     if (more) label.appendChild(el("div", more, "support"));
-    vt.row([label, money.format(l.value).replace("-", "−")], ["basis", "equity", "sale_net"].indexOf(l.key) >= 0 ? "group" : "");
+    vt.row(
+      [label, unrunMark(el("span", money.format(l.value).replace("-", "−")), unrunLines[l.key] ? work.unrun : "")],
+      ["basis", "equity", "sale_net"].indexOf(l.key) >= 0 ? "group" : "",
+      [l.label, l.value],
+    );
   });
 
   // the two settings these figures rest on, changed here (evidence.ts)
@@ -609,7 +634,7 @@ function documentForm(h: Home, names: string[], start: Record<string, string>, e
   return form;
 }
 
-// One line of a project's timeline as the page holds it: from the books, or new and not saved.
+// One line of a project's timeline as the page holds it: as the next run will have it.
 type TimelineItem = {
   project: string;
   date: string;
@@ -621,7 +646,8 @@ type TimelineItem = {
   basisAdded: number;
   link: string;
   target: string; // its edit's target
-  fresh: boolean;
+  unrun: Unrun; // changed by an edit in hand
+  gone: boolean; // removed by one
 };
 
 function drawImprovements(body: HTMLElement, d: HomePage, h: Home) {
@@ -641,64 +667,25 @@ function drawImprovements(body: HTMLElement, d: HomePage, h: Home) {
     var at = document.getElementById("improvements-" + h.id);
     if (at) at.scrollIntoView({ block: "nearest" });
   };
-  // the timeline: what the books hold, then what is staged here and not in them yet
-  var items: TimelineItem[] = (d.projectEvents || [])
-    .filter(function (e) {
-      return e.property === h.id;
-    })
-    .map(function (e) {
-      return {
-        project: e.project,
-        date: e.date,
-        event: e.event,
-        kind: e.kind,
-        description: e.description,
-        amount: e.amount,
-        credit: e.credit,
-        basisAdded: e.basisAdded,
-        link: e.link,
-        target: e.event === "payment" ? improvementTarget(h.id, e.date, e.description) : documentTarget(h.id, e.link),
-        fresh: false,
-      };
-    });
-  var known: Record<string, boolean> = {};
-  items.forEach(function (x) {
-    known[x.target] = true;
-  });
-  Object.keys(staged).forEach(function (t) {
-    var e = staged[t].edit as Record<string, string>;
-    if (e.property_id !== h.id || known[t]) return;
-    if (e.kind === "improvement" && e.work !== "removed") {
-      var cost = Number(e.cost) || 0,
-        credit = Number(e.credit) || 0;
-      items.push({
-        project: e.project || e.description,
-        date: e.date,
-        event: "payment",
-        kind: e.work,
-        description: e.description,
-        amount: cost,
-        credit: credit,
-        basisAdded: e.work === "capital" ? cost : e.work === "energy_credit" ? cost - credit : 0,
-        link: e.receipt || "",
-        target: t,
-        fresh: true,
-      });
-    } else if (e.kind === "project_document" && e.document !== "removed") {
-      items.push({
-        project: e.project,
-        date: e.date,
-        event: "document",
-        kind: e.document,
-        description: e.vendor || "",
-        amount: e.amount ? Number(e.amount) : null,
-        credit: 0,
-        basisAdded: 0,
-        link: e.link,
-        target: t,
-        fresh: true,
-      });
-    }
+  // the timeline as the next run will have it: the books', with the changes in hand applied by the engine's
+  // rule (homeProjectsAfter), each marked as not yet run
+  var after = homeProjectsAfter(d.projectEvents || [], d.projects || [], editsInHand(), h.id);
+  if (after.unrun) im.appendChild(unrunKey(after.unrun));
+  var items: TimelineItem[] = after.events.map(function (e) {
+    return {
+      project: e.project,
+      date: e.date,
+      event: e.event,
+      kind: e.kind,
+      description: e.description,
+      amount: e.amount,
+      credit: e.credit,
+      basisAdded: e.basisAdded,
+      link: e.link,
+      target: e.target,
+      unrun: e.unrun,
+      gone: e.gone,
+    };
   });
   // projects by name, whatever its capitals: the books' first, a new one after
   var order: string[] = [];
@@ -762,15 +749,19 @@ function drawImprovements(body: HTMLElement, d: HomePage, h: Home) {
     body.appendChild(im);
     return;
   }
-  var summaries: Record<string, HomeProject> = {};
+  var summaries: Record<string, HomeProjectAfter> = {};
+  after.projects.forEach(function (p) {
+    summaries[projectKey(p.project)] = p;
+  });
+  var inBooks: Record<string, boolean> = {};
   (d.projects || []).forEach(function (p) {
-    if (p.property === h.id) summaries[projectKey(p.project)] = p;
+    if (p.property === h.id) inBooks[projectKey(p.project)] = true;
   });
   // the newest activity first; a project not in the books yet leads
   order.sort(function (a, b) {
     var last = function (k: string) {
       return (
-        (summaries[k] ? "0" : "1") +
+        (inBooks[k] ? "0" : "1") +
         of[k].reduce(function (m, x) {
           return x.date > m ? x.date : m;
         }, "")
@@ -785,11 +776,9 @@ function drawImprovements(body: HTMLElement, d: HomePage, h: Home) {
     card.dataset.project = named[k];
     var head = el("div", null, "project-head");
     head.appendChild(el("h4", named[k]));
-    var pending = of[k].some(function (x) {
-      return x.fresh || !!staged[x.target];
-    });
-    head.appendChild(el("span", p ? PROJECT_STATUS[p.status] || p.status : "New", "tag"));
-    if (pending) head.appendChild(el("span", "changes not saved", "tag warn"));
+    head.appendChild(
+      unrunMark(el("span", p ? PROJECT_STATUS[p.status] || p.status : "Removed", "tag"), p ? p.unrun : after.unrun),
+    );
     var acts = el("span", null, "row-acts");
     acts.appendChild(
       button(
@@ -815,10 +804,11 @@ function drawImprovements(body: HTMLElement, d: HomePage, h: Home) {
       total.paid += p.paid;
       total.added += p.basisAdded;
       var sums = el("dl", null, "project-sums");
+      var mark = p.unrun;
       var sum = function (label: string, value: string) {
         var box = el("div");
         box.appendChild(el("dt", label));
-        box.appendChild(el("dd", value));
+        box.appendChild(unrunMark(el("dd", value), mark));
         sums.appendChild(box);
       };
       if (p.quotedLow !== null)
@@ -833,7 +823,6 @@ function drawImprovements(body: HTMLElement, d: HomePage, h: Home) {
       sum("Paid", money.format(p.paid));
       sum("Adds to basis", money.format(p.basisAdded));
       card.appendChild(sums);
-      if (pending) card.appendChild(el("p", "The sums are the books': they follow the changes here at the next run.", "support"));
     }
     var line = el("ol", null, "timeline");
     of[k]
@@ -842,8 +831,7 @@ function drawImprovements(body: HTMLElement, d: HomePage, h: Home) {
         return a.date < b.date ? -1 : a.date > b.date ? 1 : a.event === b.event ? 0 : a.event === "document" ? -1 : 1;
       })
       .forEach(function (x) {
-        var change = !x.fresh && staged[x.target] ? (staged[x.target].edit as Record<string, string>) : null;
-        var gone = !!change && (change.work === "removed" || change.document === "removed");
+        var gone = x.gone;
         var li = el("li", null, "tl-item " + (x.event === "payment" ? "pay" : "doc") + (gone ? " struck" : ""));
         li.appendChild(el("time", longDate(x.date), "tl-date"));
         li.appendChild(
@@ -872,15 +860,17 @@ function drawImprovements(body: HTMLElement, d: HomePage, h: Home) {
             ),
           );
         li.appendChild(what);
-        li.appendChild(el("span", x.amount === null ? "" : money.format(x.amount), "tl-amount"));
+        li.appendChild(unrunMark(el("span", x.amount === null ? "" : money.format(x.amount), "tl-amount"), gone ? "" : x.unrun));
         var open = el("span", null, "tl-link");
         var linked = receiptLink(x.link, x.event === "document" ? "Open" : "Receipt");
         if (typeof linked === "string") open.textContent = linked;
         else open.appendChild(linked);
         li.appendChild(open);
         var row = el("span", null, "row-acts");
-        if (x.fresh || change) {
-          row.appendChild(el("span", x.fresh ? "new, not saved" : gone ? "removed, not saved" : "changed, not saved", "support"));
+        if (!staged[x.target] && gone) row.appendChild(el("span", "removed at the next run", "support"));
+        else if (staged[x.target]) {
+          // a change of this sitting is taken back where it shows
+          row.appendChild(el("span", gone ? "removed, not saved" : "not saved", "support"));
           row.appendChild(
             button(
               "Undo",
@@ -961,8 +951,8 @@ function drawImprovements(body: HTMLElement, d: HomePage, h: Home) {
   im.appendChild(
     el(
       "p",
-      "All projects, as recorded: " + money.format(total.paid) + " paid, " + money.format(total.added) + " added to basis.",
-      "project-total",
+      "All projects: " + money.format(total.paid) + " paid, " + money.format(total.added) + " added to basis.",
+      "project-total" + (after.change.capital || after.change.energy || after.change.repairs ? " unrun" : ""),
     ),
   );
   body.appendChild(im);

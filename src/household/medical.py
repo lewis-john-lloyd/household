@@ -54,7 +54,17 @@ LINE_COLUMNS = [
     "documented",
     "reimbursed_on",
     "note",
+    "split",
 ]
+BACK_COLUMNS = ["txn_id", "date", "year", "payee", "amount", "kind"]  # kind: refund, or fsa (a reimbursement)
+HISTORY_COLUMNS = ["txn_id", "recorded_at", "what"]
+FACT_COLUMNS = ["key", "value"]
+STATUS_WORDS = {
+    "open": "kept for the HSA",
+    "fsa": "claimed from the FSA",
+    "hsa": "paid back from the HSA",
+    "other": "paid back another way",
+}
 DOCUMENT_COLUMNS = ["txn_id", "kind", "link", "date", "note"]
 YEAR_COLUMNS = [
     "year",
@@ -103,6 +113,105 @@ def standing(rows):
     return {str(r["txn_id"]).strip(): r for r in rows.to_dict("records")}
 
 
+def stand(status, when, documented, established, deducted):
+    """Where a line stands, in words: its status when it is no longer open, else the first thing that rules
+    it out, else whether its papers are there. when: its date of service, else the day it was paid. The views
+    hold the same rule (afteredits.ts), checked against one fixture (tests/fixtures/medical_after_edits.json)."""
+    if status in ("fsa", "hsa", "other"):
+        return STATUS_WORDS[status]
+    if established and when < established:
+        return "before the HSA was established"
+    if when[:4] in deducted:
+        return "its year's return deducted medical expenses"
+    return "documented" if documented else "needs papers"
+
+
+def _medical_rows(categorized, params):
+    """The books' rows in the medical categories, a split's part as its own row, amounts as numbers."""
+    if categorized is None or categorized.empty:
+        return None
+    wanted = categories(params)
+    rows = categorize.actual_rows(categorized)
+    rows = rows[rows["category"].astype(str).str.strip().str.lower().isin(wanted)].copy()
+    if rows.empty:
+        return None
+    rows["amount"] = pd.to_numeric(rows["amount"], errors="coerce").fillna(0.0)
+    return rows.sort_values(["date", "txn_id"], kind="stable")
+
+
+def _from_fsa(r, pattern):
+    return bool(pattern) and bool(re.search(pattern, str(r.get("payee_raw", "")), re.IGNORECASE))
+
+
+def money_back(categorized, params):
+    """BACK_COLUMNS: the money that came back in the medical categories, which what could be paid back is
+    less: each refund, and each FSA reimbursement (a deposit from fsa_payee_pattern)."""
+    rows = _medical_rows(categorized, params)
+    if rows is None:
+        return pd.DataFrame(columns=BACK_COLUMNS)
+    pattern = settings.value(params, "fsa_payee_pattern")
+    out = [
+        {
+            "txn_id": str(r["txn_id"]),
+            "date": str(r["date"])[:10],
+            "year": str(r["date"])[:4],
+            "payee": r.get("payee_text", "") or r.get("payee_raw", ""),
+            "amount": round(float(r["amount"]), 2),
+            "kind": "fsa" if _from_fsa(r, pattern) else "refund",
+        }
+        for r in rows.to_dict("records")
+        if float(r["amount"]) > 0
+    ]
+    return pd.DataFrame(out, columns=BACK_COLUMNS)
+
+
+def history(line_rows, document_rows):
+    """HISTORY_COLUMNS: what was said of each line and when, oldest first: every medical_lines row in words,
+    and every paper attached or removed. The ledger keeps every row; this is how the views show them."""
+    out = []
+    if line_rows is not None and not line_rows.empty:
+        for r in line_rows.to_dict("records"):
+            status = str(r.get("status", "") or "open").strip() or "open"
+            said = [STATUS_WORDS.get(status, status)]
+            if status == "hsa" and str(r.get("reimbursed_on", "") or "").strip():
+                said[0] += f" on {str(r['reimbursed_on']).strip()}"
+            if str(r.get("person", "") or "").strip():
+                said.append(f"for {str(r['person']).strip()}")
+            if str(r.get("service_date", "") or "").strip():
+                said.append(f"date of service {str(r['service_date']).strip()}")
+            if str(r.get("insurance", "") or "").strip() == "none":
+                said.append("no plan billed")
+            note = str(r.get("note", "") or "").strip()
+            if note and not note.startswith("from the views "):
+                said.append(f"note: {note}")
+            out.append((str(r["txn_id"]).strip(), str(r.get("recorded_at", "") or ""), "; ".join(said)))
+    if document_rows is not None and not document_rows.empty:
+        was = {}
+        for r in document_rows.to_dict("records"):
+            key = (str(r["txn_id"]).strip(), str(r["link"]).strip())
+            kind = str(r["kind"]).strip()
+            said = f"{was.get(key, 'paper')} removed" if kind == "removed" else f"{kind} attached"
+            was[key] = kind if kind != "removed" else was.get(key, "paper")
+            out.append((key[0], str(r.get("recorded_at", "") or ""), said))
+    out.sort(key=lambda x: x[1])  # stable: rows recorded together keep the ledger's order
+    return pd.DataFrame(out, columns=HISTORY_COLUMNS)
+
+
+def page_facts(params, facts, today):
+    """FACT_COLUMNS: what the views need to work a line's standing out again as it is changed (stand)."""
+    established = settings.value(params, "hsa_established")
+    rows = {
+        "established": established if DAY.fullmatch(established) else "",
+        "deducted_years": ", ".join(sorted(_deducted_years(facts))),
+        "categories": ", ".join(sorted(categories(params))),
+        "out_of_pocket_categories": ", ".join(
+            sorted(settings.names(params, "out_of_pocket_categories") or {"medical"})
+        ),
+        "year": str(today)[:4],
+    }
+    return pd.DataFrame(list(rows.items()), columns=FACT_COLUMNS)
+
+
 def _deducted_years(facts):
     """The years whose filed return deducted medical expenses (return_facts key medical_deduction over 0)."""
     if facts is None or facts.empty:
@@ -130,14 +239,9 @@ def build(categorized, line_rows, document_rows, params, today, facts=None, acti
     back today. today is an ISO day."""
     papers = documents(document_rows)
     empty = pd.DataFrame(columns=LINE_COLUMNS), papers, pd.DataFrame(columns=YEAR_COLUMNS)
-    if categorized is None or categorized.empty:
+    rows = _medical_rows(categorized, params)
+    if rows is None:
         return empty
-    wanted = categories(params)
-    rows = categorize.actual_rows(categorized)
-    rows = rows[rows["category"].astype(str).str.strip().str.lower().isin(wanted)].copy()
-    if rows.empty:
-        return empty
-    rows["amount"] = pd.to_numeric(rows["amount"], errors="coerce").fillna(0.0)
     stands = standing(line_rows)
     kinds = {}
     for p in papers.to_dict("records"):
@@ -153,12 +257,12 @@ def build(categorized, line_rows, document_rows, params, today, facts=None, acti
     def year_of(y):
         return sums.setdefault(y, dict.fromkeys(YEAR_COLUMNS[1:], 0.0))
 
-    out = []
-    for r in rows.sort_values(["date", "txn_id"], kind="stable").to_dict("records"):
+    out = {}
+    for r in rows.to_dict("records"):
         txn, amount, day = str(r["txn_id"]), float(r["amount"]), str(r["date"])[:10]
         category = str(r["category"]).strip().lower()
         if amount > 0:  # money back: an FSA reimbursement, or a refund
-            from_fsa = bool(pattern) and bool(re.search(pattern, str(r.get("payee_raw", "")), re.IGNORECASE))
+            from_fsa = _from_fsa(r, pattern)
             year_of(day[:4])["fsa_reimbursed" if from_fsa else "refunds"] += amount
             if not from_fsa and category in oop and day[:4] == this_year:
                 year_of(this_year)["oop_paid"] -= amount
@@ -178,47 +282,40 @@ def build(categorized, line_rows, document_rows, params, today, facts=None, acti
         insurance = str(mine.get("insurance", "") or "").strip()
         documented = bool({"bill", "receipt"} & set(have)) and ("eob" in have or insurance == "none")
         reimbursed_on = str(mine.get("reimbursed_on", "") or "").strip()
-        if status == "fsa":
-            stand = "claimed from the FSA"
-            year["fsa_marked"] += paid
-        elif status == "hsa":
-            stand = "paid back from the HSA"
+        status = status if status in STATUSES else "open"
+        said = stand(status, when, documented, established, deducted)
+        if status == "hsa":
             year_of((reimbursed_on or when)[:4])["hsa_marked"] += paid
-        elif status == "other":
-            stand = "paid back another way"
-            year["other"] += paid
-        elif established and when < established:
-            stand = "before the HSA was established"
-            year["out"] += paid
-        elif when[:4] in deducted:
-            stand = "its year's return deducted medical expenses"
-            year["out"] += paid
-        elif documented:
-            stand = "documented"
-            year["documented"] += paid
         else:
-            stand = "needs papers"
-            year["needs_papers"] += paid
-        out.append(
-            {
-                "txn_id": txn,
-                "date": day,
-                "service_date": service,
-                "year": when[:4],
-                "account_id": r.get("account_id", ""),
-                "payee": r.get("payee_text", "") or r.get("payee_raw", ""),
-                "category": category,
-                "paid": round(paid, 2),
-                "status": status,
-                "stands": stand,
-                "person": str(mine.get("person", "") or "").strip(),
-                "insurance": insurance,
-                "papers": ", ".join(have),
-                "documented": "yes" if documented else "",
-                "reimbursed_on": reimbursed_on,
-                "note": str(mine.get("note", "") or "").strip(),
-            }
-        )
+            sums_key = {"fsa": "fsa_marked", "other": "other"}.get(status) or {
+                "documented": "documented",
+                "needs papers": "needs_papers",
+            }.get(said, "out")
+            year[sums_key] += paid
+        if txn in out:  # a split with two medical parts is one payment, with one set of papers
+            out[txn]["paid"] = round(out[txn]["paid"] + paid, 2)
+            if category not in out[txn]["category"].split(", "):
+                out[txn]["category"] += ", " + category
+            continue
+        out[txn] = {
+            "txn_id": txn,
+            "date": day,
+            "service_date": service,
+            "year": when[:4],
+            "account_id": r.get("account_id", ""),
+            "payee": r.get("payee_text", "") or r.get("payee_raw", ""),
+            "category": category,
+            "paid": round(paid, 2),
+            "status": status,
+            "stands": said,
+            "person": str(mine.get("person", "") or "").strip(),
+            "insurance": insurance,
+            "papers": ", ".join(have),
+            "documented": "yes" if documented else "",
+            "reimbursed_on": reimbursed_on,
+            "note": str(mine.get("note", "") or "").strip(),
+            "split": "yes" if str(r.get("splits", "") or "") else "",
+        }
     for y, dollars in _hsa_withdrawals(activity, accounts).items():
         year_of(y)["hsa_withdrawn"] = dollars
     top = settings.number(params, "out_of_pocket_max", 0)
@@ -234,7 +331,7 @@ def build(categorized, line_rows, document_rows, params, today, facts=None, acti
     total["withdrawable"] = max(total["documented"] - total["refunds"] - total["fsa_unmatched"], 0.0)
     total["oop_paid"], total["oop_max"] = sums.get(this_year, {}).get("oop_paid", 0.0), top
     table.append({"year": "all"} | {k: round(v, 2) for k, v in total.items()})
-    return pd.DataFrame(out, columns=LINE_COLUMNS), papers, pd.DataFrame(table, columns=YEAR_COLUMNS)
+    return pd.DataFrame(list(out.values()), columns=LINE_COLUMNS), papers, pd.DataFrame(table, columns=YEAR_COLUMNS)
 
 
 def missing_papers(lines, today):

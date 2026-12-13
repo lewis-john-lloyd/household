@@ -301,10 +301,10 @@
         font-variant-numeric: tabular-nums; }
       th:first-child, td:first-child { text-align: left; padding-left: 4px; }
       td.text { text-align: left; }
-      th button.sort { all: unset; cursor: pointer; }
-      th button.sort:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-      th button.sort[data-dir="asc"]::after { content: " \2191"; }
-      th button.sort[data-dir="desc"]::after { content: " \2193"; }
+      th button.sort, [role="columnheader"] button.sort { all: unset; cursor: pointer; }
+      th button.sort:focus-visible, [role="columnheader"] button.sort:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+      th button.sort[data-dir="asc"]::after, [role="columnheader"] button.sort[data-dir="asc"]::after { content: " \2191"; }
+      th button.sort[data-dir="desc"]::after, [role="columnheader"] button.sort[data-dir="desc"]::after { content: " \2193"; }
       tr.line { cursor: pointer; }
       tr.line:hover td { background: var(--surface-container); }
       tr.subscription td { font-size: 13px; color: var(--muted); padding-top: 2px; padding-bottom: 2px; }
@@ -639,31 +639,48 @@
       .tl-amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .tl-item .row-acts { display: inline-flex; gap: 4px; align-items: center; justify-self: end; white-space: nowrap; }
       .tl-item.struck > :not(.row-acts) { text-decoration: line-through; color: var(--on-surface-variant); }
-      .med-rule { max-width: 80ch; }
-      .med-summary { margin: 12px 0; }
+      .med-rule { max-width: 80ch; margin: 0 0 4px; }
+      .med-summary { margin: 12px 0 4px; }
       .med-summary .card.total:not(.refund) { background: var(--surface-container); }
+      .card .card-link { display: block; padding-left: 0; margin-top: 4px; min-height: 32px; text-align: left; }
+      .med-working { margin: 4px 0 12px; }
+      .med-working summary, .med-history-more summary { cursor: pointer; color: var(--primary); width: fit-content; min-height: 36px; display: flex; align-items: center; }
+      .med-sum { border-collapse: collapse; margin: 4px 0 8px; }
+      .med-sum td { padding: 4px 24px 4px 0; }
+      .med-sum td.num { text-align: right; font-variant-numeric: tabular-nums; padding-right: 0; }
+      .med-sum tr.total td { border-top: 1px solid var(--outline); font-weight: 500; }
+      .med-working h4 { margin: 12px 0 2px; font-size: 14px; font-weight: 500; }
+      .med-back, .med-history { list-style: none; margin: 4px 0 0; padding: 0; }
+      .med-back li { display: grid; grid-template-columns: 7.5em minmax(0, 24em) 6em; gap: 12px; align-items: center; }
+      .med-back .mb-amount { text-align: right; font-variant-numeric: tabular-nums; }
+      .med-history li { display: grid; grid-template-columns: 7.5em 1fr; gap: 12px; padding: 2px 0; }
+      .med-rests { margin: 8px 0 12px; }
+      .med-setting { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 2px 0; }
       .med-guards { margin: 0 0 12px; padding-left: 20px; max-width: 80ch; font-size: 14px; color: var(--on-surface-variant); }
       .med-guards li { margin: 4px 0; }
       .med-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 8px; }
+      .med-bar:not(:empty) { margin-bottom: 8px; }
       .med-bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; margin-bottom: 8px;
         border-radius: 8px; background: var(--secondary-container); color: var(--on-secondary-container); }
       .med-bulk input { width: 9em; }
-      .med-list { list-style: none; margin: 0; padding: 0; }
+      .med-list { margin: 0; padding: 0; }
       .med-line { display: grid; align-items: center; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--outline-variant);
-        grid-template-columns: 24px 7.5em minmax(8em, 1.4fr) minmax(3em, 0.6fr) 6em minmax(6em, 1fr) minmax(12em, 1.8fr) 10em;
+        grid-template-columns: 24px 7.5em minmax(8em, 1.4fr) minmax(3em, 0.6fr) 6em minmax(7em, 1fr) minmax(12em, 1.8fr) 10em;
         grid-template-areas: "box when payee who paid papers status act"; }
-      .med-line.changed { background: var(--secondary-container); }
+      .med-line.leaving > :not(.ml-status):not(.ml-act):not(.ml-box) { text-decoration: line-through; color: var(--on-surface-variant); }
       .med-head { font-size: 13px; font-weight: 500; color: var(--on-surface-variant); }
       .ml-box { grid-area: box; } .ml-when { grid-area: when; } .ml-payee { grid-area: payee; min-width: 0; }
       .ml-who { grid-area: who; } .ml-paid { grid-area: paid; text-align: right; font-variant-numeric: tabular-nums; }
       .ml-papers { grid-area: papers; } .ml-status { grid-area: status; } .ml-act { grid-area: act; justify-self: end; }
-      .med-line .med-payee { text-align: left; padding-left: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .ml-papers span { margin-right: 8px; white-space: nowrap; }
+      .med-line .med-payee, .med-back .med-payee { text-align: left; padding-left: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ml-papers > span { margin-right: 8px; white-space: nowrap; display: inline-block; }
       .ml-papers .struck, .med-paper-list .struck > a { text-decoration: line-through; color: var(--on-surface-variant); }
       .med-editor { background: var(--surface-container); padding: 12px 16px; border-bottom: 1px solid var(--outline-variant); }
       .med-edit .improvement-form { grid-template-columns: repeat(auto-fill, minmax(13em, 1fr)); }
       @media (max-width: 760px) {
-        .med-head > :not(.ml-box):not(.ml-payee):not(.ml-paid) { display: none; }
+        .med-head { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+        .med-head > .ml-papers { display: none; }
+        .med-head button.sort { min-height: 32px; display: inline-flex; align-items: center; }
         .med-line { grid-template-columns: 24px minmax(0, 1fr) auto;
           grid-template-areas: "box payee paid" ". when who" ". papers papers" ". status status" ". act act"; }
         .ml-who { text-align: right; color: var(--on-surface-variant); }
@@ -671,15 +688,25 @@
         .ml-act { justify-self: start; }
         .ml-act button { padding-left: 0; }
         .ml-papers:empty { display: none; }
+        .med-back li { grid-template-columns: 1fr auto; }
+        .med-back .mb-date { grid-column: 1 / -1; font-size: 13px; color: var(--on-surface-variant); }
       }
       .med-edit h4 { margin: 8px 0 4px; font-size: 14px; font-weight: 500; }
       .med-paper-list { list-style: none; margin: 0 0 8px; padding: 0; }
       .med-paper-list li { display: flex; gap: 8px; align-items: center; }
       .med-years { margin-top: 16px; }
+      .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      .unrun { text-decoration: underline dotted; text-decoration-thickness: 1.5px; text-underline-offset: 4px;
+        text-decoration-color: var(--on-surface-variant); }
+      .unrun-key { margin: 4px 0 8px; font-size: 13px; }
       .home-test .st { margin-left: 4px; }
       .tl-item.over::before { background: var(--error); border-color: var(--error); }
       .tl-item .tag.over { background: var(--error-container); color: var(--on-error-container); }
       .test-says { margin: 4px 0 0; max-width: 70ch; }
+      .test-checked { color: var(--on-surface-variant); }
+      .test-settings { margin: 6px 0 0; font-size: 14px; }
+      .test-settings summary { cursor: pointer; color: var(--primary); width: fit-content; min-height: 32px; display: flex; align-items: center; }
+      .test-setting { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 4px 0; }
       .untested-list { list-style: none; margin: 8px 0 0; padding: 0; }
       .untested-list li { padding: 4px 0; }
       .project-total { border-top: 1px solid var(--outline-variant); padding-top: 10px; margin: 6px 0 0; font-weight: 500; }

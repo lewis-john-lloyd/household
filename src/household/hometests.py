@@ -18,7 +18,7 @@ The weekly email gets a reading over its level until a newer one replaces it, an
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 import pandas as pd
@@ -43,6 +43,12 @@ class Kind:
     every: int | None = None  # months between tests
     says: str = ""  # what the level is and who says so
     source: str = ""
+    every_found: int | None = None  # months between tests once a reading has found any of it
+    own_level: bool = False  # the level is the household's (a home_test_level setting), not the kind's own
+    checked: str = ""  # the day the figures were last read against the source
+
+
+CHECKED = "2026-12-13"  # every kind below, against the pages its source names
 
 
 KINDS = {
@@ -56,6 +62,7 @@ KINDS = {
         says="EPA: fix a home at 4 pCi/L or more, and consider it from 2; test again every two years, and "
         "after remodeling (CDC)",
         source=f"{EPA_RADON} {CDC_RADON}",
+        checked=CHECKED,
     ),
     "water_coliform": Kind(
         "Well water: coliform bacteria",
@@ -63,6 +70,7 @@ KINDS = {
         every=12,
         says="Wisconsin DNR: test a private well for bacteria once a year; none should be found",
         source=DNR_WELLS,
+        checked=CHECKED,
     ),
     "water_ecoli": Kind(
         "Well water: E. coli",
@@ -70,6 +78,7 @@ KINDS = {
         every=12,
         says="Tested with coliform bacteria; none should be found",
         source=DNR_WELLS,
+        checked=CHECKED,
     ),
     "water_nitrate": Kind(
         "Well water: nitrate",
@@ -78,14 +87,18 @@ KINDS = {
         every=12,
         says="Wisconsin DNR: test once a year; the drinking water limit is 10 mg/L as nitrogen (EPA)",
         source=f"{DNR_WELLS} {EPA_WATER}",
+        checked=CHECKED,
     ),
     "water_arsenic": Kind(
         "Well water: arsenic",
         "ug/L",
         level=10.0,
         every=60,
-        says="Wisconsin DNR: test every five years; the limit is 10 ug/L (parts per billion)",
+        says="Wisconsin DNR: test every five years, and every year once a sample has found any; the limit is "
+        "10 ug/L (parts per billion)",
         source=f"{DNR_WELLS} {DNR_TESTS}",
+        every_found=12,
+        checked=CHECKED,
     ),
 }
 
@@ -93,7 +106,7 @@ TEST = re.compile(r"[a-z][a-z0-9_]{0,40}")
 NUMBER = re.compile(r"([<>]?)\s*(\d+(?:\.\d+)?)")
 FOUND = {"present": True, "detected": True, "positive": True, "absent": False, "not detected": False}
 FOUND |= {"negative": False}
-LEVEL_PREFIX, EVERY_PREFIX = "home_test_level:", "home_test_every:"
+LEVEL_PREFIX, EVERY_PREFIX, NAME_PREFIX = "home_test_level:", "home_test_every:", "home_test_name:"
 COLUMNS = [
     "property_id",
     "test",
@@ -111,7 +124,24 @@ COLUMNS = [
     "next_due",
     "due",
 ]
-KIND_COLUMNS = ["test", "name", "unit", "found", "level", "inclusive", "watch", "every", "says", "source", "own"]
+KIND_COLUMNS = [
+    "test",
+    "name",
+    "unit",
+    "found",
+    "level",
+    "inclusive",
+    "watch",
+    "every",
+    "says",
+    "source",
+    "own",
+    "every_found",
+    "checked",
+    "default_level",  # the kind's own level and interval, which a setting emptied goes back to
+    "default_every",
+    "own_level",
+]
 
 
 def result_problem(result, found=False):
@@ -134,22 +164,23 @@ def kinds(params, seen=()):
     """{test: Kind}: the kinds above and every kind of the household's own (one a setting or a reading
     names), each with the household's level and schedule where it set them."""
     household = settings.household(params) if params is not None and len(params) else {}
-    named = {k.partition(":")[2].strip().lower() for k in household if k.startswith((LEVEL_PREFIX, EVERY_PREFIX))}
+    prefixes = (LEVEL_PREFIX, EVERY_PREFIX, NAME_PREFIX)
+    named = {k.partition(":")[2].strip().lower() for k in household if k.startswith(prefixes)}
     out = {}
     for test in list(KINDS) + sorted((named | {str(s).strip().lower() for s in seen}) - set(KINDS)):
         if not TEST.fullmatch(test):
             continue
-        kind = KINDS.get(test, Kind(name_of(test)))
-        level, every, says = kind.level, kind.every, kind.says
+        kind = KINDS.get(test, Kind(str(household.get(NAME_PREFIX + test, "")).strip() or name_of(test)))
+        level, every, own_level = kind.level, kind.every, False
         try:
             if str(household.get(LEVEL_PREFIX + test, "")).strip():
-                level, says = float(household[LEVEL_PREFIX + test]), "your own level"
+                level, own_level = float(household[LEVEL_PREFIX + test]), True
         except ValueError:
             pass  # settings.check says so
         given = str(household.get(EVERY_PREFIX + test, "")).strip()
         if given.isdigit() and int(given) > 0:
             every = int(given)
-        out[test] = Kind(kind.name, kind.unit, kind.found, level, kind.inclusive, kind.watch, every, says, kind.source)
+        out[test] = replace(kind, level=level, every=every, own_level=own_level)
     return out
 
 
@@ -170,6 +201,13 @@ def verdict(kind, result):
     if kind.watch is not None and value >= kind.watch and not below:
         return "watch"
     return "ok"
+
+
+def found_any(kind, result):
+    """Whether a reading found any of what it tests for: a number over nothing that the lab did not give as
+    below what it can detect. A kind with every_found is tested that often from then on."""
+    m = NUMBER.fullmatch(str(result).strip().lower())
+    return bool(m) and not kind.found and m.group(1) != "<" and float(m.group(2)) > 0
 
 
 def _months_on(day, months):
@@ -225,7 +263,10 @@ def readings(rows, params, today):
         if same:
             continue
         r["latest"] = "yes"
-        every = known[r["test"]].every if r["test"] in known else None
+        kind = known.get(r["test"])
+        every = kind.every if kind else None
+        if kind and kind.every_found and found_any(kind, r["result"]):
+            every = min(every or kind.every_found, kind.every_found)
         try:
             day = date.fromisoformat(r["date"])
         except ValueError:
@@ -246,6 +287,11 @@ def readings(rows, params, today):
             "says": k.says,
             "source": k.source,
             "own": "" if t in KINDS else "yes",
+            "every_found": k.every_found or "",
+            "checked": k.checked,
+            "default_level": "" if t not in KINDS or KINDS[t].level is None else KINDS[t].level,
+            "default_every": (KINDS[t].every or "") if t in KINDS else "",
+            "own_level": "yes" if k.own_level else "",
         }
         for t, k in known.items()
     ]

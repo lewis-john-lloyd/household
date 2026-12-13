@@ -1091,7 +1091,18 @@ def _medical(c: Compute, books, categorized, facts):
         read_ledger(ledger, "investment_activity"),
         books["accounts"],
     )
-    for name, table in (("medical_lines", lines), ("medical_documents", papers), ("medical_years", years)):
+    tables = (
+        ("medical_lines", lines),
+        ("medical_documents", papers),
+        ("medical_years", years),
+        ("medical_money_back", medical.money_back(categorized, books["parameters"])),
+        (
+            "medical_history",
+            medical.history(read_ledger(ledger, "medical_lines"), read_ledger(ledger, "medical_documents")),
+        ),
+        ("medical_facts", medical.page_facts(books["parameters"], facts, c.today)),
+    )
+    for name, table in tables:
         sheets.replace_table(c.reports, schema.table(schema.REPORTS, name), table.assign(run_id=c.run_id))
     if len(years):
         total = years.iloc[-1]

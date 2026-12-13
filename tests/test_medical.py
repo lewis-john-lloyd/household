@@ -146,3 +146,56 @@ def test_lines_without_papers_are_worth_an_email_only_while_the_papers_can_still
     # other categories, when the household names its own
     lines, _, _ = build(medical_categories="vision")
     assert sorted(lines["txn_id"]) == ["t4"]
+
+
+def test_a_split_with_two_medical_parts_is_one_line_and_money_back_is_listed_with_what_it_is():
+    books = pd.concat(
+        [BOOKS, pd.DataFrame([line("t12", "2001-05-09", -100, "food", splits="medical -60; dental -30; food -10")])]
+    )
+    args = (pd.DataFrame(STANDS, columns=LINES), pd.DataFrame(PAPER, columns=PAPERS), params(**SET), "2001-06-01")
+    lines, _, years = medical.build(books, *args)
+    mine = lines.set_index("txn_id").loc["t12"]
+    assert (mine["paid"], mine["category"], mine["split"]) == (90.0, "medical, dental", "yes")  # one set of papers
+    assert lines.set_index("txn_id").at["t1", "split"] == ""
+    assert years.set_index("year").at["2001", "paid"] == 260 + 90
+    back = medical.money_back(books, params(**SET)).set_index("txn_id")
+    assert back.loc["t5", ["kind", "amount", "year"]].tolist() == ["fsa", 30.0, "2001"]  # the administrator's deposit
+    assert back.loc["t8", "kind"] == "refund"
+    assert medical.money_back(None, params(**SET)).empty
+
+
+def test_what_was_said_of_a_line_is_kept_in_words_oldest_first():
+    rows = [
+        stands("t2", note="first thought", recorded_at="2001-02-11T09:00:00Z"),
+        stands("t2", "hsa", reimbursed_on="2001-06-01", person="alex", recorded_at="2001-06-02T09:00:00Z"),
+        stands("t3", insurance="none", service_date="2001-02-25", note="from the views 2001-03-02", recorded_at="a"),
+    ]
+    papers = [
+        paper("t2", "bill", recorded_at="2001-02-12T09:00:00Z"),
+        paper("t2", "removed", link="https://example.com/t2/bill", recorded_at="2001-03-01T09:00:00Z"),
+    ]
+    said = medical.history(pd.DataFrame(rows, columns=LINES), pd.DataFrame(papers, columns=PAPERS))
+    assert said[said["txn_id"] == "t2"]["what"].tolist() == [
+        "kept for the HSA; note: first thought",
+        "bill attached",
+        "bill removed",
+        "paid back from the HSA on 2001-06-01; for alex",
+    ]
+    # a note the views wrote for themselves is not the person's
+    assert said[said["txn_id"] == "t3"]["what"].tolist() == [
+        "kept for the HSA; date of service 2001-02-25; no plan billed"
+    ]
+    assert medical.history(None, None).empty
+
+
+def test_the_views_get_what_a_lines_standing_rests_on():
+    facts = pd.DataFrame([{"year": "2000", "kind": "input", "key": "medical_deduction", "person": "", "value": "12"}])
+    got = dict(medical.page_facts(params(**SET, medical_categories="medical, therapy"), facts, "2001-06-01").values)
+    assert got == {
+        "established": "2001-01-01",
+        "deducted_years": "2000",
+        "categories": "medical, therapy",
+        "out_of_pocket_categories": "medical",
+        "year": "2001",
+    }
+    assert dict(medical.page_facts(params(hsa_established="soon"), None, "2001-06-01").values)["established"] == ""

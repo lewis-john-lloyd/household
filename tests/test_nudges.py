@@ -402,7 +402,7 @@ def test_a_home_test_over_its_level_or_due_again_and_medical_lines_without_paper
         for d, t, r, w in (
             ("2026-03-01", "radon", "5.5", "basement"),
             ("2025-09-10", "water_nitrate", "2", ""),
-            ("2026-01-05", "water_arsenic", "1", ""),
+            ("2026-01-05", "water_arsenic", "<1", ""),
         )
     ]
     tests, _ = hometests.readings(pd.DataFrame(rows, columns=columns), params(), "2026-11-06")
@@ -421,7 +421,7 @@ def test_a_home_test_over_its_level_or_due_again_and_medical_lines_without_paper
     assert home[["item", "detail", "show_from"]].values.tolist() == [
         ["Radon, basement: 5.5 pCi/L on 2026-03-01", "over the level to act at; test again once it is dealt with"]
         + ["2026-03-01"],
-        ["Well water: arsenic: 1 ug/L on 2026-01-05", "due again from 2031-01-05", "2031-01-05"],
+        ["Well water: arsenic: <1 ug/L on 2026-01-05", "due again from 2031-01-05", "2031-01-05"],
         ["Well water: nitrate: 2 mg/L on 2025-09-10", "due again from 2026-09-10", "2026-09-10"],
     ]
     papers = got[got["key"] == "medical_papers"].iloc[0]

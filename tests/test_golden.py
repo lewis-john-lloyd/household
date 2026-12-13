@@ -6,7 +6,7 @@ in them can look like a household value to the push guard. A change that is mean
 the digests: run `HOUSEHOLD_GOLDEN=update pytest tests/test_golden.py`, then say in the commit what changed.
 
 Tables are compared as text: numbers rounded to the cent, rows sorted, and the columns that record when or how
-fast a run went (run ids, timings, times of day) left out.
+fast a run went (run ids, timings, times of day) left out, with the classifier's confidence, a library's float.
 """
 
 import hashlib
@@ -43,6 +43,9 @@ VOLATILE = {
     "drive_link",
     "doc_id",
     "sha256",
+    # the classifier's probability: its last digit moves with the scikit-learn release, while what it decides
+    # (the category, who decided and the status, which the threshold sets) stays pinned
+    "confidence",
 }
 
 

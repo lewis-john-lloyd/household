@@ -29,11 +29,12 @@
 const STALE_DAYS = 30;  // as nudges.py: a thing is worth an email once it has been stale this long
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FOLDER_MIME = "application/vnd.google-apps.folder";
-const SECTION_ORDER = ["Taxes and benefits", "Books upkeep", "Spending", "System"];  // as nudges.py
+const SECTION_ORDER = ["Taxes and benefits", "Books upkeep", "Spending", "Home", "System"];  // as nudges.py
 const GROUP_ORDER = [  // the actions in a section in order; nudges.py names the ones that come from Reports
   "Fix a setting",
   "Claim FSA reimbursements",
   "Change before the year's last paychecks",
+  "Attach medical papers",
   "Fix or remove in the inbox",
   "Run ingest, then compute",
   "Run compute",

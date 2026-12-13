@@ -973,6 +973,83 @@ def test_a_projects_paper_needs_a_home_a_name_a_kind_and_an_https_link():
             changes.parse(doc(base | wrong))
 
 
+def test_a_home_test_and_a_medical_lines_standing_and_papers_become_their_rows():
+    reader = ledger_reader(**(LEDGER | {"properties": table("properties", {"property_id": "home"})}))
+    reading = {
+        "kind": "home_test",
+        "property_id": "home",
+        "test": "Radon",
+        "date": "2026-02-03",
+        "result": "3.1",
+        "location": "the  basement",
+        "by": "Acme Widgets",
+        "link": "https://example.com/report",
+    }
+    got = changes.parse(
+        doc(
+            reading,
+            reading | {"test": "water_coliform", "result": "Absent", "location": ""},
+            reading | {"date": "2026-01-01", "result": "9", "remove": "yes"},
+            {"kind": "medical_line", "txn_id": "t1", "status": "hsa", "reimbursed_on": "2026-03-01", "person": "alex"},
+            {
+                "kind": "medical_line",
+                "txn_id": "t2",
+                "status": "open",
+                "insurance": "none",
+                "reimbursed_on": "2026-03-01",
+            },
+            {"kind": "medical_document", "txn_id": "t1", "document": "eob", "link": "https://example.com/eob"},
+        )
+    )
+    got.check(reader)
+    assert "home test home radon, the basement 2026-02-03: 3.1" in got.notes
+    assert "medical line t1: hsa on 2026-03-01" in got.notes and "medical line t1: eob attached" in got.notes
+    tests = got.tables["home_tests"]
+    assert tests[["date", "test", "location", "result", "removed"]].values.tolist() == [
+        ["2026-02-03", "radon", "the basement", "3.1", ""],
+        ["2026-02-03", "water_coliform", "", "absent", ""],
+        ["2026-01-01", "radon", "the basement", "9", "yes"],
+    ]
+    lines = got.tables["medical_lines"]
+    assert lines[["txn_id", "status", "insurance", "reimbursed_on"]].values.tolist() == [
+        ["t1", "hsa", "", "2026-03-01"],
+        ["t2", "open", "none", ""],  # a day paid back means nothing on a line that wasn't
+    ]
+    assert got.tables["medical_documents"][["txn_id", "kind", "link"]].values.tolist() == [
+        ["t1", "eob", "https://example.com/eob"]
+    ]
+
+
+def test_a_home_test_and_a_medical_edit_are_checked_alone_and_against_the_ledger():
+    reader = ledger_reader(**(LEDGER | {"properties": table("properties", {"property_id": "home"})}))
+    reading = {"kind": "home_test", "property_id": "home", "test": "radon", "date": "2026-02-03", "result": "3"}
+    for wrong, said in (
+        ({"result": "high"}, "result must be a number"),
+        ({"test": "water_coliform"}, "result must be present or absent"),
+        ({"test": "Radon gas!"}, "test must be a name"),
+        ({"date": "February"}, "is not a date"),
+        ({"link": "http://example.com/r"}, "link must be an https link"),
+        ({"remove": "no"}, "remove must be yes"),
+    ):
+        with pytest.raises(changes.ParseError, match=said):
+            changes.parse(doc(reading | wrong))
+    assert "no home cabin" in refused(doc(reading | {"property_id": "cabin"}), reader)
+    line = {"kind": "medical_line", "txn_id": "t1", "status": "open"}
+    for wrong, said in (
+        ({"status": "paid"}, "status must be one of"),
+        ({"status": "hsa"}, "needs reimbursed_on"),
+        ({"service_date": "spring"}, "is not a date"),
+        ({"insurance": "maybe"}, "insurance must be billed or none"),
+    ):
+        with pytest.raises(changes.ParseError, match=said):
+            changes.parse(doc(line | wrong))
+    paper = {"kind": "medical_document", "txn_id": "t1", "document": "bill", "link": "https://example.com/b"}
+    with pytest.raises(changes.ParseError, match="document must be one of"):
+        changes.parse(doc(paper | {"document": "invoice"}))
+    assert "no such transaction" in refused(doc(line | {"txn_id": "t99"}), reader)
+    assert "no such transaction" in refused(doc(paper | {"txn_id": "t99"}), reader)
+
+
 def test_work_on_a_home_names_a_home_the_ledger_has_and_a_receipt_it_can_open():
     reader = ledger_reader(**(LEDGER | {"properties": table("properties", {"property_id": "home"})}))
     base = {

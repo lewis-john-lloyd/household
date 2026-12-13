@@ -305,6 +305,24 @@ LEDGER = (
         ("date", "property_id", "project", "kind", "vendor", "amount", "link", "note", "recorded_at"),
         {"kind": ("quote", "contract", "invoice", "receipt", "permit", "other", "removed")},
     ),
+    # a home's tests (hometests.py): a dated reading of radon, well water or indoor air, its lab report a link.
+    # A reading is its home, test, day and place; the latest row for it stands, one marked removed takes it out.
+    Table(
+        "home_tests",
+        ("date", "property_id", "test", "location", "result", "unit", "by", "link", "note", "removed", "recorded_at"),
+    ),
+    # medical care paid out of pocket (medical.py): where each line stands (the latest row per transaction)
+    # and its papers (a paper is its transaction and its link; the latest row stands, removed takes it out)
+    Table(
+        "medical_lines",
+        ("txn_id", "status", "service_date", "person", "insurance", "reimbursed_on", "note", "recorded_at"),
+        {"status": ("open", "fsa", "hsa", "other")},
+    ),
+    Table(
+        "medical_documents",
+        ("txn_id", "kind", "link", "date", "note", "recorded_at"),
+        {"kind": ("bill", "eob", "receipt", "other", "removed")},
+    ),
     # the Social Security statement (parsers/ssa_statement.py): whose it is and their birth date, the monthly
     # benefit it estimates at each claiming age (today's dollars), and the earnings record; each statement's
     # rows are kept under its date (as_of) and the latest is used
@@ -755,6 +773,79 @@ REPORTS = (
             "basis_added",
             "link",
             "note",
+            "run_id",
+        ),
+    ),
+    # a home's tests (hometests.py): each reading in force with its verdict, the newest of a home, test and
+    # place marked with the day it falls due again; and the kinds of test with their levels and sources
+    Table(
+        "home_tests",
+        (
+            "property_id",
+            "test",
+            "name",
+            "location",
+            "date",
+            "result",
+            "unit",
+            "verdict",
+            "level",
+            "by",
+            "link",
+            "note",
+            "latest",
+            "next_due",
+            "due",
+            "run_id",
+        ),
+    ),
+    Table(
+        "home_test_kinds",
+        ("test", "name", "unit", "found", "level", "inclusive", "watch", "every", "says", "source", "own", "run_id"),
+    ),
+    # medical care paid out of pocket (medical.py): each payment and where it stands, the papers in force, and
+    # each year's sums with a last row, year "all", whose withdrawable is what the HSA could pay back
+    Table(
+        "medical_lines",
+        (
+            "txn_id",
+            "date",
+            "service_date",
+            "year",
+            "account_id",
+            "payee",
+            "category",
+            "paid",
+            "status",
+            "stands",
+            "person",
+            "insurance",
+            "papers",
+            "documented",
+            "reimbursed_on",
+            "note",
+            "run_id",
+        ),
+    ),
+    Table("medical_documents", ("txn_id", "kind", "link", "date", "note", "run_id")),
+    Table(
+        "medical_years",
+        (
+            "year",
+            "paid",
+            "refunds",
+            "fsa_reimbursed",
+            "fsa_marked",
+            "fsa_unmatched",
+            "hsa_marked",
+            "hsa_withdrawn",
+            "other",
+            "out",
+            "needs_papers",
+            "documented",
+            "withdrawable",
+            "oop_paid",
+            "oop_max",
             "run_id",
         ),
     ),

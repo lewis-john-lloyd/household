@@ -444,6 +444,19 @@ test("a project's paper is kept in the papers' folder under a clean name, and it
   assert.equal(s.files[1].name, "document.pdf");
 });
 
+test("a medical paper is kept in a folder of its own, and no other place takes a document", () => {
+  const s = server();
+  const pdf = Buffer.from("%PDF-1.7 a made-up bill").toString("base64");
+  const r = s.context.uploadDocument("bill.pdf", "application/pdf", pdf, "medical");
+  assert.equal(r.madeFolder, true);
+  assert.equal(s.props.DOCUMENTS_FOLDER_ID_MEDICAL, "folder");
+  assert.equal(s.props.DOCUMENTS_FOLDER_ID, undefined); // the home papers' folder is another
+  assert.equal(s.context.uploadDocument("eob.pdf", "application/pdf", pdf, "medical").madeFolder, false);
+  for (const place of ["attic", "__proto__", "constructor"])
+    assert.throws(() => s.context.uploadDocument("a.pdf", "application/pdf", pdf, place), /No such place for a document/);
+  assert.equal(s.files.length, 2);
+});
+
 test("only a PDF or an image is kept, the bytes its type says, and none over 10 MB", () => {
   const s = server();
   const pdf = Buffer.from("%PDF-1.7 a made-up quote").toString("base64");

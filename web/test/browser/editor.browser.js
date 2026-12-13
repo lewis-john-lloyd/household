@@ -1668,6 +1668,7 @@ test("each editor part lives on the page it is about, in that page's submenu", a
     "This year",
     "History",
     "Form 8949",
+    "Medical",
     "Withholding",
   ]);
   await page.click("#view-budget");
@@ -2128,6 +2129,7 @@ test("taxes, Form 8949: each year's sales by part, a wash sale's code and adjust
     "This year",
     "History",
     "Form 8949",
+    "Medical",
     "Withholding",
   ]);
   assert.deepEqual(page.errors, []);
@@ -3632,6 +3634,408 @@ test("equity: the tax on this year's vests at the rate vests are withheld at, th
   await page.click("#view-equity");
   assert.equal(await page.inputValue("#equity-body .equity-tax input"), "22");
   assert.equal(await page.$("#equity-body .equity-tax button:has-text('Keep')"), null);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+const medLine = (txn, date, payee, paid, stands, more) =>
+  Object.assign(
+    {
+      txn,
+      date,
+      serviceDate: "",
+      year: date.slice(0, 4),
+      account: "checking",
+      payee,
+      category: "medical",
+      paid,
+      status: "open",
+      stands,
+      person: "",
+      insurance: "",
+      documented: stands === "documented",
+      reimbursedOn: "",
+      note: "",
+      papers: [],
+    },
+    more || {},
+  );
+const medYear = (year, more) =>
+  Object.assign(
+    {
+      year,
+      paid: 0,
+      refunds: 0,
+      fsaReimbursed: 0,
+      fsaMarked: 0,
+      fsaUnmatched: 0,
+      hsaMarked: 0,
+      hsaWithdrawn: 0,
+      other: 0,
+      out: 0,
+      needsPapers: 0,
+      documented: 0,
+      withdrawable: 0,
+      oopPaid: 0,
+      oopMax: 0,
+    },
+    more || {},
+  );
+const MEDICAL = {
+  lines: [
+    medLine("t5", "2001-05-02", "WILLOW ST", 80, "needs papers", {
+      person: "alex",
+      papers: [{ kind: "bill", link: "https://example.test/bill5", date: "2001-05-03" }],
+    }),
+    medLine("t4", "2001-03-10", "Acme Widgets", 200, "documented", {
+      person: "sam",
+      papers: [
+        { kind: "bill", link: "https://example.test/bill4", date: "" },
+        { kind: "eob", link: "https://example.test/eob4", date: "" },
+      ],
+    }),
+    medLine("t3", "2001-02-01", "QUILL & INK", 40, "needs papers"),
+    medLine("t2", "2000-09-09", "WILLOW ST", 300, "paid back from the HSA", {
+      status: "hsa",
+      reimbursedOn: "2001-01-15",
+      person: "alex",
+      papers: [{ kind: "receipt", link: "https://example.test/r2", date: "" }],
+    }),
+    medLine("t1", "2000-01-05", "Acme Widgets", 60, "before the HSA was established"),
+  ],
+  years: [
+    medYear("2001", {
+      paid: 320,
+      needsPapers: 120,
+      documented: 200,
+      hsaMarked: 300,
+      hsaWithdrawn: 400,
+      oopPaid: 320,
+      oopMax: 1000,
+    }),
+    medYear("2000", { paid: 360, out: 60, refunds: 20 }),
+  ],
+  total: medYear("all", {
+    paid: 680,
+    needsPapers: 120,
+    documented: 200,
+    hsaMarked: 300,
+    hsaWithdrawn: 400,
+    out: 60,
+    refunds: 20,
+    withdrawable: 180,
+    oopPaid: 320,
+    oopMax: 1000,
+  }),
+  established: "2000-06-01",
+  people: ["alex", "sam"],
+};
+
+test("taxes, Medical: lines with their papers and where they stand, marked together, papers attached and removed in place", async () => {
+  const page = await open(`window.__answers.getMedical = ${JSON.stringify(MEDICAL)};
+    window.__answers.getTaxes = { history: [], filed: {}, years: [], totals: [], plan: [], accounts: [], notes: [] };
+    window.__answers.uploadDocument = { id: 'd1', name: 'eob.pdf', link: 'https://example.test/kept/d1', madeFolder: false };
+    window.__location = { parameter: { view: 'taxes', tab: 'medical' } };`);
+  await page.waitForSelector(".med-list"); // a link opens the part
+  // what could be paid back, what needs papers, and the year against the plan's maximum
+  assert.deepEqual(
+    await page.$$eval(".med-summary .card", (cs) =>
+      cs.map((c) => c.querySelector(".support").textContent + " " + c.querySelector(".big").textContent),
+    ),
+    ["Could be paid back today $180", "Needs papers $120", "Paid this year $320"], // leak-guard: allow (made up)
+  );
+  assert.match(await page.textContent(".med-summary .card:nth-child(3)"), /\$680 to the \$1,000 out-of-pocket maximum/); // leak-guard: allow (made up)
+  assert.equal(await page.getAttribute(".med-rule a", "href"), "https://www.irs.gov/pub/irs-drop/n-04-50.pdf");
+  // what holds the total down: refunds, and an HSA withdrawal no line accounts for
+  assert.deepEqual(await page.$$eval(".med-guards li", (ls) => ls.map((l) => l.textContent.slice(0, 32))), [
+    "$20.00 of refunds in the medical", // leak-guard: allow (made up)
+    "In 2001 the HSA paid out $400.00", // leak-guard: allow (made up)
+  ]);
+  const line = (txn) => `.med-line[data-txn=${txn}]`;
+  // each line says where it stands and what it lacks
+  assert.deepEqual(await page.$$eval(".med-line[data-txn] .ml-status", (ss) => ss.map((s) => s.textContent)), [
+    "Needs an EOB",
+    "Ready to pay back",
+    "Needs a bill and an EOB",
+    "Paid back from the HSA on Jan 15, 2001",
+    "Before the HSA",
+  ]);
+  assert.equal(await page.getAttribute(`${line("t4")} .ml-papers a:has-text('EOB')`, "href"), "https://example.test/eob4");
+  // by year, and by where a line stands
+  await page.click(".med-controls .segmented button:has-text('2000')");
+  assert.equal(await page.locator(".med-line[data-txn]").count(), 2);
+  await page.click(".med-controls .segmented button:has-text('All')");
+  await page.selectOption(".med-controls select", "papers");
+  assert.deepEqual(await page.$$eval(".med-line[data-txn]", (ls) => ls.map((l) => l.dataset.txn)), ["t5", "t3"]);
+  await page.selectOption(".med-controls select", "all");
+  // lines ticked are marked together: one withdrawal pays back many; it needs its day
+  await page.check(`${line("t4")} input[type=checkbox]`);
+  assert.match(await page.textContent(".med-bulk"), /1 line, \$200\.00/); // leak-guard: allow (made up)
+  await page.fill(".med-bulk input", "soon");
+  await page.click(".med-bulk button:has-text('Paid back from the HSA')");
+  assert.match(await page.textContent(".med-bulk"), /Needs the day of the withdrawal/);
+  await page.fill(".med-bulk input", "2001-06-01");
+  await page.click(".med-bulk button:has-text('Paid back from the HSA')");
+  assert.equal(await page.textContent(`${line("t4")} .ml-status`), "Paid back from the HSA on Jun 1, 2001not saved");
+  // a paper is attached as a file kept in the medical folder, or a link; one is removed, struck until saved
+  await page.click(`${line("t5")} button:has-text('Papers and status')`);
+  assert.equal(await page.inputValue(".med-editor label:has(span:text-is('Add a paper')) select"), "eob"); // it has its bill
+  await page.click(".med-editor button:has-text('Attach')");
+  assert.match(await page.textContent(".med-editor"), /Needs a file \(a PDF or an image, up to 10 MB\), or an https link/);
+  await page.setInputFiles(".med-editor input[type=file]", {
+    name: "eob.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7 made up"),
+  });
+  await page.click(".med-editor button:has-text('Attach')");
+  await page.waitForSelector(`${line("t5")} .ml-papers a:has-text('EOB (new)')`);
+  assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.name === "uploadDocument")[0].args[3]), "medical");
+  await page.click(".med-editor .med-paper-list li:has-text('Bill') button:has-text('Remove')");
+  assert.equal(await page.locator(`${line("t5")} .ml-papers .struck`).count(), 1);
+  await page.click(".med-editor .med-paper-list li:has-text('Bill') button:has-text('Undo')");
+  assert.equal(await page.locator(`${line("t5")} .ml-papers .struck`).count(), 0);
+  // where it stands: whose care, its date of service, a plan that was not billed; a bad date is refused
+  await page.click(`${line("t3")} button:has-text('Papers and status')`);
+  const field = (label) => `.med-editor label:has(span:text-is('${label}'))`;
+  assert.equal(await page.isHidden(field("Paid back on")), true);
+  await page.fill(`${field("Date of service")} input`, "January");
+  await page.click(".med-editor button:text-is('Keep')");
+  assert.match(await page.textContent(".med-editor"), /Needs a date of service as YYYY-MM-DD/);
+  await page.fill(`${field("Date of service")} input`, "2001-01-20");
+  await page.fill(`${field("For")} input`, "sam");
+  await page.selectOption(`${field("Was the plan billed?")} select`, "none");
+  await page.click(".med-editor button:text-is('Keep')");
+  assert.equal(await page.textContent(`${line("t3")} .ml-who`), "sam");
+  // a line already paid back keeps its day when it is changed
+  await page.click(`${line("t2")} button:has-text('Papers and status')`);
+  assert.equal(await page.inputValue(`${field("Paid back on")} input`), "2001-01-15");
+  await page.selectOption(`${field("Status")} select`, "other");
+  await page.click(".med-editor button:text-is('Keep')");
+  await page.click("#pending-save");
+  await page.waitForSelector("#pending-msg.saved");
+  const sent = await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]);
+  assert.deepEqual(sent, [
+    { kind: "medical_line", txn_id: "t4", status: "hsa", person: "sam", reimbursed_on: "2001-06-01" },
+    { kind: "medical_document", txn_id: "t5", document: "eob", link: "https://example.test/kept/d1" },
+    { kind: "medical_line", txn_id: "t3", status: "open", service_date: "2001-01-20", person: "sam", insurance: "none" },
+    { kind: "medical_line", txn_id: "t2", status: "other", person: "alex" },
+  ]);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+const TEST_KINDS = [
+  {
+    test: "radon",
+    name: "Radon",
+    unit: "pCi/L",
+    found: false,
+    level: 4,
+    inclusive: true,
+    watch: 2,
+    every: 24,
+    says: "EPA: fix a home at 4 pCi/L or more",
+    source: "https://example.test/radon https://example.test/more",
+    own: false,
+  },
+  {
+    test: "water_coliform",
+    name: "Well water: coliform bacteria",
+    unit: "",
+    found: true,
+    level: null,
+    inclusive: false,
+    watch: null,
+    every: 12,
+    says: "Test once a year; none should be found",
+    source: "https://example.test/wells",
+    own: false,
+  },
+  {
+    test: "water_nitrate",
+    name: "Well water: nitrate",
+    unit: "mg/L",
+    found: false,
+    level: 10,
+    inclusive: false,
+    watch: null,
+    every: 12,
+    says: "Test once a year",
+    source: "",
+    own: false,
+  },
+  {
+    test: "bedroom_co2",
+    name: "Bedroom co2",
+    unit: "",
+    found: false,
+    level: null,
+    inclusive: false,
+    watch: null,
+    every: null,
+    says: "",
+    source: "",
+    own: true,
+  },
+];
+const homeTest = (test, name, location, date, result, unit, verdict, more) =>
+  Object.assign(
+    {
+      property: "willow",
+      test,
+      name,
+      location,
+      date,
+      result,
+      unit,
+      verdict,
+      level: null,
+      by: "",
+      link: "",
+      note: "",
+      latest: false,
+      nextDue: "",
+      due: false,
+    },
+    more || {},
+  );
+
+test("home: tests show each reading against its level and when it is due, added, corrected and removed in place", async () => {
+  const home = {
+    loans: [],
+    estimates: [],
+    improvements: [],
+    projects: [],
+    projectEvents: [],
+    testKinds: TEST_KINDS,
+    tests: [
+      homeTest("radon", "Radon", "basement", "2000-01-10", "5.2", "pCi/L", "act", {
+        by: "Acme Widgets",
+        link: "https://example.test/report",
+      }),
+      homeTest("radon", "Radon", "basement", "2001-02-03", "2.4", "pCi/L", "watch", { latest: true, nextDue: "2003-02-03" }),
+      homeTest("water_coliform", "Well water: coliform bacteria", "", "2000-05-01", "absent", "", "ok", {
+        latest: true,
+        nextDue: "2001-05-01",
+        due: true,
+      }),
+      homeTest("bedroom_co2", "Bedroom co2", "", "2001-05-20", "900", "ppm", "no level", { latest: true }),
+    ],
+    schedule: [],
+    parts: [],
+    years: [],
+    taxes: [],
+    month: "2001-06",
+    notes: [],
+    homes: [{ id: "willow", lines: [{ key: "status", label: "Status", value: "owned", asOf: "", note: "" }] }],
+  };
+  const page = await open(
+    `window.__location = { parameter: { view: 'home', tab: 'tests' } }; window.__answers.getHome = ${JSON.stringify(home)};` +
+      "window.__answers.uploadDocument = { id: 'd1', name: 'report.pdf', link: 'https://example.test/kept/d1', madeFolder: false };",
+  );
+  const at = "#tests-willow";
+  await page.waitForSelector(`${at} .home-test`); // a link opens the part
+  // what is due leads, then what is worth watching, then the rest; each with its status in words
+  assert.deepEqual(
+    await page.$$eval(`${at} .home-test`, (cs) =>
+      cs.map((c) => c.querySelector("h4").textContent + ": " + c.querySelector(".st").textContent),
+    ),
+    [
+      "Well water: coliform bacteria: Due again since May 1, 2001",
+      "Radon, basement: Worth watching",
+      "Bedroom co2: No level set",
+    ],
+  );
+  const radon = `${at} .home-test[data-test='radon']`;
+  assert.match(
+    await page.textContent(`${radon} .project-sums`),
+    /Latest2\.4 pCi\/L on Feb 3, 2001Levelact at 4 pCi\/LDue againFeb 3, 2003/,
+  );
+  assert.match(await page.textContent(`${radon} .test-says`), /EPA: fix a home at 4 pCi\/L or more\. Source More/);
+  assert.equal(await page.getAttribute(`${radon} .test-says a`, "href"), "https://example.test/radon");
+  // the readings newest first, the one over its level marked, its report a link
+  assert.deepEqual(
+    await page.$$eval(`${radon} .tl-item`, (ls) =>
+      ls.map((l) => l.querySelector(".tag").textContent + " " + l.querySelector(".tl-amount").textContent),
+    ),
+    ["Watch 2.4 pCi/L", "Over 5.2 pCi/L"],
+  );
+  assert.equal(await page.getAttribute(`${radon} .tl-item:has-text('Over') a`, "href"), "https://example.test/report");
+  assert.match(await page.textContent(`${at} .home-test[data-test='bedroom_co2'] .test-says`), /home_test_level:bedroom_co2/);
+  // a kind with no reading yet is offered
+  assert.match(await page.textContent(`${at} .untested`), /No reading yetWell water: nitrate: Test once a year Add a reading/);
+  const field = (label) => `${at} .improvement-form label:has(span:text-is('${label}'))`;
+  // a new reading of a series: its test and place carried over; a result that is no number is refused
+  await page.click(`${radon} .project-head button:has-text('Add a reading')`);
+  assert.deepEqual(
+    [await page.inputValue(`${field("Test")} select`), await page.inputValue(`${field("Where")} input`)],
+    ["radon", "basement"],
+  );
+  assert.equal(await page.isHidden(`${field("Unit")}`), true); // a kind's unit is its own
+  await page.fill(`${field("Date tested")} input`, "2001-06-01");
+  await page.fill(`${field("Result")} input`, "low");
+  await page.click(`${at} button:has-text('Add reading')`);
+  assert.match(await page.textContent(`${at} .improvement-form`), /Needs a result that is a number/);
+  await page.fill(`${field("Result")} input`, "< 0.5");
+  await page.setInputFiles(`${at} .improvement-form input[type=file]`, {
+    name: "report.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7 made up"),
+  });
+  await page.click(`${at} button:has-text('Add reading')`);
+  await page.waitForSelector(`${radon} .tl-item:has-text('new, not saved')`);
+  assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.name === "uploadDocument")[0].args[3]), "home");
+  // a kind that is found or not is chosen, not typed
+  await page.click(`${at} .untested button:has-text('Add a reading')`);
+  await page.selectOption(`${field("Test")} select`, "water_coliform");
+  assert.equal(await page.isHidden(`${field("Result")} input`), true);
+  await page.fill(`${field("Date tested")} input`, "2001-06-02");
+  await page.selectOption(`${field("Result")} select`, "present");
+  await page.click(`${at} button:has-text('Add reading')`);
+  // a test of the household's own, by its name
+  await page.click(`${at} .project-actions button:has-text('Add a reading')`);
+  await page.selectOption(`${field("Test")} select`, "(another test)");
+  await page.fill(`${field("Its name")} input`, "Kitchen PM 2.5");
+  await page.fill(`${field("Date tested")} input`, "2001-06-03");
+  await page.fill(`${field("Result")} input`, "12");
+  await page.fill(`${field("Unit")} input`, "ug/m3");
+  await page.click(`${at} button:has-text('Add reading')`);
+  assert.match(
+    await page.textContent(`${at} .home-test[data-test='kitchen_pm_2_5'] .project-head`),
+    /Kitchen pm 2 5Newchanges not saved/,
+  );
+  // corrected in place; moved to another day, the old reading goes; removed, struck until saved
+  await page.click(`${radon} .tl-item:has-text('Watch') button:has-text('Change')`);
+  await page.fill(`${field("Result")} input`, "2.6");
+  await page.click(`${at} button:text-is('Keep')`);
+  await page.click(`${radon} .tl-item:has-text('Over') button:has-text('Remove')`);
+  assert.equal(await page.locator(`${radon} .tl-item.struck`).count(), 1);
+  await page.click("#pending-save");
+  await page.waitForSelector("#pending-msg.saved");
+  const sent = await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]);
+  assert.deepEqual(sent, [
+    {
+      kind: "home_test",
+      property_id: "willow",
+      test: "radon",
+      date: "2001-06-01",
+      result: "<0.5",
+      location: "basement",
+      link: "https://example.test/kept/d1",
+    },
+    { kind: "home_test", property_id: "willow", test: "water_coliform", date: "2001-06-02", result: "present" },
+    { kind: "home_test", property_id: "willow", test: "kitchen_pm_2_5", date: "2001-06-03", result: "12", unit: "ug/m3" },
+    { kind: "home_test", property_id: "willow", test: "radon", date: "2001-02-03", result: "2.6", location: "basement" },
+    {
+      kind: "home_test",
+      property_id: "willow",
+      test: "radon",
+      date: "2000-01-10",
+      result: "5.2",
+      location: "basement",
+      remove: "yes",
+    },
+  ]);
   assert.deepEqual(page.errors, []);
   await page.close();
 });

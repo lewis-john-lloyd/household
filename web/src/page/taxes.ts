@@ -460,6 +460,10 @@ function drawTaxes() {
     drawForm8949(body);
     return;
   }
+  if (taxView === "medical") {
+    drawMedical(body);
+    return;
+  }
   if (!taxes!.years.length) {
     empty(body, "No projection yet: the next compute with this year's pay stubs fills this page in.");
     return;

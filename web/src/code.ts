@@ -278,13 +278,15 @@ function drive_(): GoogleAppsScript.Drive {
   return Drive;
 }
 
-// --- a home project's papers ----------------------------------------------------------------------------------
-// A quote, a contract or an invoice chosen on the Home page is kept in a folder of the views' own
-// (home_documents, made in My Drive on the first upload and found by its id wherever it is moved), and the
-// page stages a project_document edit with its link. The file is the paper itself: nothing reads it, ingest
-// included. Only a PDF or an image is taken, checked by its first bytes, and at most DOCUMENT_LIMIT.
+// --- papers kept from the views --------------------------------------------------------------------------------
+// A paper chosen on a page (a home project's quote or invoice, a home test's lab report, a medical line's bill
+// or explanation of benefits) is kept in a folder of the views' own: home_documents for a home's, and
+// medical_documents for medical ones, each made in My Drive on its first upload and found by its id wherever
+// it is moved. The page then stages an edit with the paper's link. The file is the paper itself: nothing
+// reads it, ingest included. Only a PDF or an image is taken, checked by its first bytes, and at most
+// DOCUMENT_LIMIT.
 
-const DOCUMENTS_FOLDER_NAME = "home_documents";
+const DOCUMENTS_FOLDERS: Record<string, string> = { home: "home_documents", medical: "medical_documents" };
 const DOCUMENT_LIMIT = 10 * 1024 * 1024;
 const DOCUMENT_TYPES: Record<string, string> = {
   "application/pdf": "pdf",
@@ -321,10 +323,12 @@ function documentName_(name: string, kind: string): string {
   return (clean || "document") + "." + kind;
 }
 
-/** The folder the papers are kept in: made on the first upload, then the same one wherever it is moved. */
-function documentsFolder_(): { id: string; made: boolean } {
+/** The folder a kind of paper is kept in: made on the first upload, then the same one wherever it is moved. */
+function documentsFolder_(kind: string): { id: string; made: boolean } {
+  const DOCUMENTS_FOLDER_NAME = DOCUMENTS_FOLDERS[kind];
+  const key = kind === "home" ? "DOCUMENTS_FOLDER_ID" : "DOCUMENTS_FOLDER_ID_" + kind.toUpperCase();
   const props = PropertiesService.getUserProperties();
-  const id = props.getProperty("DOCUMENTS_FOLDER_ID");
+  const id = props.getProperty(key);
   if (id) {
     let found: { trashed?: boolean };
     try {
@@ -336,7 +340,7 @@ function documentsFolder_(): { id: string; made: boolean } {
     return { id, made: false };
   }
   const made = drive_().Files.create({ name: DOCUMENTS_FOLDER_NAME, mimeType: FOLDER_MIME_TYPE });
-  props.setProperty("DOCUMENTS_FOLDER_ID", String(made.id));
+  props.setProperty(key, String(made.id));
   console.log(`made the folder ${DOCUMENTS_FOLDER_NAME} in My Drive (${made.id})`);
   return { id: String(made.id), made: true };
 }
@@ -346,8 +350,10 @@ function documentsFolder_(): { id: string; made: boolean } {
  * Returns its link, which the page stages in a project_document edit. Refused: a type that is not a PDF or an
  * image, bytes that are not that type, and a file over DOCUMENT_LIMIT.
  */
-function uploadDocument(name: string, type: string, data: string): UploadResult {
+function uploadDocument(name: string, type: string, data: string, where?: string): UploadResult {
   allow_();
+  const place = where === undefined || where === "" ? "home" : String(where);
+  if (!Object.prototype.hasOwnProperty.call(DOCUMENTS_FOLDERS, place)) throw new Error("No such place for a document.");
   const kind = DOCUMENT_TYPES[String(type)];
   if (!kind) throw new Error("A document is a PDF or an image (PNG, JPEG, WebP or HEIC).");
   const text = String(data || "");
@@ -358,7 +364,7 @@ function uploadDocument(name: string, type: string, data: string): UploadResult 
   const bytes = Utilities.base64Decode(text);
   if (!looksLike_(kind, bytes)) throw new Error("The file isn't the " + (kind === "pdf" ? "PDF" : "image") + " its type says.");
   const kept = documentName_(name, kind);
-  const folder = documentsFolder_();
+  const folder = documentsFolder_(place);
   const made = drive_().Files.create(
     { name: kept, mimeType: String(type), parents: [folder.id] },
     Utilities.newBlob(bytes, String(type), kept),
@@ -767,6 +773,8 @@ function getHome(): HomePage {
     "home_improvements",
     "home_projects",
     "home_project_events",
+    "home_tests",
+    "home_test_kinds",
     "home_taxes",
     "mortgage",
     "mortgage_parts",
@@ -775,6 +783,12 @@ function getHome(): HomePage {
     "run_notes",
   ]);
   return homePage(tabs, Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM"));
+}
+
+/** Everything the Taxes page's Medical part shows (medical.ts): the lines paid out of pocket and their papers. */
+function getMedical(): MedicalPage {
+  allow_();
+  return medicalPage(readTabsIfAny_(["medical_lines", "medical_documents", "medical_years", "editor_parameters"]));
 }
 
 /** Everything the Equity page shows (equity.ts): the grants, their vesting, and the shares held. */

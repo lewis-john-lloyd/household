@@ -61,6 +61,19 @@ row a person would otherwise have typed:
                    permit, other) by its https link,      stands)
                    with its vendor and amount, or
                    removed
+  home_test        a home's test reading (test: radon, -> home_tests (the latest row for
+                   water_nitrate, or a kind of the        a home, test, date and
+                   household's own), its result and       location stands)
+                   where, with the lab report's link,
+                   or remove: yes
+  medical_line     where a medical line stands (status: -> medical_lines (the latest row
+                   open, fsa, hsa with reimbursed_on,     per transaction stands)
+                   other), its date of service, whose
+                   care, insurance: none when no plan
+                   was billed
+  medical_document a medical line's paper (document:   -> medical_documents (the latest
+                   bill, eob, receipt, other) by its      row for a transaction and
+                   https link, or removed                 link stands)
   job              a pay change: a raise, a new job,   -> comp_events
                    a change of hours (FTE); a row for
                    the same date, person and employer
@@ -87,7 +100,7 @@ from datetime import date, datetime, timedelta, timezone
 import pandas as pd
 
 from .common import ParseError, Result
-from .. import allocation, budget_checks, categorize, compute, giving, schema, settings, tax
+from .. import allocation, budget_checks, categorize, compute, giving, hometests, medical, schema, settings, tax
 from .. import decisions
 
 NAME = "changes"
@@ -136,6 +149,9 @@ KINDS = {
     "estimate": ({"year", "key", "value"}, {"person", "note", "was"}),
     "improvement": ({"property_id", "date", "description", "work"}, {"cost", "credit", "receipt", "note", "project"}),
     "project_document": ({"property_id", "project", "date", "document", "link"}, {"vendor", "amount", "note"}),
+    "home_test": ({"property_id", "test", "date", "result"}, {"location", "unit", "by", "link", "note", "remove"}),
+    "medical_line": ({"txn_id", "status"}, {"service_date", "person", "insurance", "reimbursed_on", "note"}),
+    "medical_document": ({"txn_id", "document", "link"}, {"date", "note"}),
 }
 IMPROVEMENT_KINDS = ("capital", "repair", "energy_credit", "removed")
 DOCUMENT_KINDS = ("quote", "contract", "invoice", "receipt", "permit", "other", "removed")
@@ -395,6 +411,42 @@ def _values(kind, e):
             out.append(f"amount {e['amount']!r} is not a number")
         if len(e.get("vendor", "")) > 120 or "\n" in e.get("vendor", ""):
             out.append("vendor must be at most 120 characters on one line")
+    if kind == "home_test":
+        test = e["test"].strip().lower()
+        if not _date(e["date"]):
+            out.append(f"date {e['date']!r} is not a date (YYYY-MM-DD)")
+        if not hometests.TEST.fullmatch(test):
+            out.append("test must be a name in lower case letters, digits and _ (radon, water_nitrate)")
+        if e.get("remove", "") not in ("", "yes"):
+            out.append("remove must be yes")
+        found = test in hometests.KINDS and hometests.KINDS[test].found
+        if e.get("remove", "") != "yes" and hometests.result_problem(e["result"], found):
+            out.append("result " + hometests.result_problem(e["result"], found))
+        link = e.get("link", "").strip()
+        if link and not re.fullmatch(r"https://\S{1,500}", link):
+            out.append("link must be an https link")
+        for field, most in (("location", 60), ("unit", 20), ("by", 120)):
+            if len(e.get(field, "")) > most or "\n" in e.get(field, ""):
+                out.append(f"{field} must be at most {most} characters on one line")
+    if kind == "medical_line":
+        if e["status"] not in medical.STATUSES:
+            out.append(f"status must be one of {', '.join(medical.STATUSES)}")
+        for field in ("service_date", "reimbursed_on"):
+            if e.get(field, "") and not _date(e[field]):
+                out.append(f"{field} {e[field]!r} is not a date (YYYY-MM-DD)")
+        if e["status"] == "hsa" and not e.get("reimbursed_on", ""):
+            out.append("a line paid back from the HSA needs reimbursed_on, the day of the withdrawal")
+        if e.get("insurance", "") not in medical.INSURANCE:
+            out.append("insurance must be billed or none")
+        if len(e.get("person", "")) > 60 or "\n" in e.get("person", ""):
+            out.append("person must be at most 60 characters on one line")
+    if kind == "medical_document":
+        if e["document"] not in medical.DOCUMENTS:
+            out.append(f"document must be one of {', '.join(medical.DOCUMENTS)}")
+        if not re.fullmatch(r"https://\S{1,500}", e["link"].strip()):
+            out.append("link must be an https link")
+        if e.get("date", "") and not _date(e["date"]):
+            out.append(f"date {e['date']!r} is not a date (YYYY-MM-DD)")
     if kind == "job":
         if not _date(e["effective"]):
             out.append(f"effective {e['effective']!r} is not a date (YYYY-MM-DD)")
@@ -444,6 +496,13 @@ def _target(e):
         return ("improvement", e["property_id"], e["date"], e["description"].strip().lower())
     if kind == "project_document":  # one paper: its home and its link (house.documents)
         return ("project_document", e["property_id"], e["link"].strip())
+    if kind == "home_test":  # one reading: its home, test, day and place (hometests.in_force)
+        place = " ".join(e.get("location", "").split()).lower()
+        return ("home_test", e["property_id"], e["test"].strip().lower(), e["date"], place)
+    if kind == "medical_line":
+        return ("medical_line", e["txn_id"])
+    if kind == "medical_document":  # one paper: its transaction and its link (medical.documents)
+        return ("medical_document", e["txn_id"], e["link"].strip())
     key = {
         "payee_rule": "pattern",
         "category": "category",
@@ -590,6 +649,16 @@ def _describe(e):
     if kind == "project_document":
         what = "removed" if e["document"] == "removed" else f"{e['document']} {e.get('amount', '')}".strip()
         return f"project {e['property_id']} {' '.join(e['project'].split())}: {what} of {e['date']}"
+    if kind == "home_test":
+        where = f", {' '.join(e['location'].split())}" if e.get("location", "").strip() else ""
+        what = "removed" if e.get("remove", "") == "yes" else e["result"].strip()
+        return f"home test {e['property_id']} {e['test'].strip().lower()}{where} {e['date']}: {what}"
+    if kind == "medical_line":
+        on = f" on {e['reimbursed_on']}" if e.get("reimbursed_on", "") else ""
+        return f"medical line {e['txn_id']}: {e['status']}{on}"
+    if kind == "medical_document":
+        what = "a paper removed" if e["document"] == "removed" else f"{e['document']} attached"
+        return f"medical line {e['txn_id']}: {what}"
     if kind == "job":
         pay = f" at {e['salary']}" if e.get("salary") else ""
         fte = f", {e['fte']} FTE" if e.get("fte") else ""
@@ -802,6 +871,49 @@ def _rows(edits, at):
                     "recorded_at": at,
                 },
             )
+        elif kind == "home_test":
+            add(
+                "home_tests",
+                {
+                    "date": e["date"],
+                    "property_id": e["property_id"],
+                    "test": e["test"].strip().lower(),
+                    "location": " ".join(e.get("location", "").split()),
+                    "result": e["result"].strip().lower(),
+                    "unit": e.get("unit", "").strip(),
+                    "by": e.get("by", "").strip(),
+                    "link": e.get("link", "").strip(),
+                    "note": e.get("note", "") or f"from the views {at[:10]}",
+                    "removed": e.get("remove", ""),
+                    "recorded_at": at,
+                },
+            )
+        elif kind == "medical_line":
+            add(
+                "medical_lines",
+                {
+                    "txn_id": e["txn_id"],
+                    "status": e["status"],
+                    "service_date": e.get("service_date", ""),
+                    "person": e.get("person", "").strip(),
+                    "insurance": e.get("insurance", ""),
+                    "reimbursed_on": e.get("reimbursed_on", "") if e["status"] == "hsa" else "",
+                    "note": e.get("note", "") or f"from the views {at[:10]}",
+                    "recorded_at": at,
+                },
+            )
+        elif kind == "medical_document":
+            add(
+                "medical_documents",
+                {
+                    "txn_id": e["txn_id"],
+                    "kind": e["document"],
+                    "link": e["link"].strip(),
+                    "date": e.get("date", ""),
+                    "note": e.get("note", "") or f"from the views {at[:10]}",
+                    "recorded_at": at,
+                },
+            )
         elif kind == "item":
             add(
                 "item_categories",
@@ -963,10 +1075,13 @@ def check(edits, read):
             receipt = e.get("receipt", "").strip()
             if receipt and not receipt.startswith("https://") and receipt not in amounts:
                 wrong.append(f"receipt {receipt!r} is neither a transaction nor an https link")
-        elif kind == "project_document":
+        elif kind in ("project_document", "home_test"):
             homes = read("properties")
             if e["property_id"] not in (set(homes["property_id"].astype(str)) if len(homes) else set()):
                 wrong.append(f"no home {e['property_id']}")
+        elif kind in ("medical_line", "medical_document"):
+            if e["txn_id"] not in amounts:
+                wrong.append("no such transaction")
         elif kind == "job":
             jobs = read("comp_events")
             people = set(stubs["person"].astype(str)) if len(stubs) else set()

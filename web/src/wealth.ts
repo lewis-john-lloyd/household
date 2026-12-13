@@ -245,6 +245,37 @@ interface LoanDetail {
   note: string;
 }
 
+// a home's test reading (home_tests, from hometests.py) and a kind of test with its level and schedule
+interface HomeTest {
+  property: string;
+  test: string;
+  name: string;
+  location: string;
+  date: string;
+  result: string;
+  unit: string;
+  verdict: string; // act, watch, ok, "no level" or unread
+  level: number | null;
+  by: string;
+  link: string;
+  note: string;
+  latest: boolean;
+  nextDue: string;
+  due: boolean;
+}
+interface HomeTestKind {
+  test: string;
+  name: string;
+  unit: string;
+  found: boolean; // judged by whether it was found at all
+  level: number | null;
+  inclusive: boolean;
+  watch: number | null;
+  every: number | null; // months until it is due again
+  says: string;
+  source: string;
+  own: boolean; // a kind of the household's own
+}
 interface HomePage {
   loans: LoanDetail[];
   homes: Home[];
@@ -252,6 +283,8 @@ interface HomePage {
   improvements: Improvement[];
   projects: HomeProject[];
   projectEvents: ProjectEvent[];
+  tests: HomeTest[];
+  testKinds: HomeTestKind[];
   schedule: Payment[];
   parts: PaymentPart[];
   years: LoanYear[];
@@ -572,6 +605,36 @@ function homePage(tabs: Record<string, unknown[][]>, month: string): HomePage {
     link: r.link,
     note: r.note,
   }));
+  const tests = wealthRows(tabs.home_tests || []).map((r) => ({
+    property: r.property_id,
+    test: r.test,
+    name: r.name || r.test,
+    location: r.location,
+    date: r.date,
+    result: r.result,
+    unit: r.unit,
+    verdict: r.verdict,
+    level: numOrNull(r.level),
+    by: r.by,
+    link: r.link,
+    note: r.note,
+    latest: r.latest === "yes",
+    nextDue: r.next_due,
+    due: r.due === "yes",
+  }));
+  const testKinds = wealthRows(tabs.home_test_kinds || []).map((r) => ({
+    test: r.test,
+    name: r.name || r.test,
+    unit: r.unit,
+    found: r.found === "yes",
+    level: numOrNull(r.level),
+    inclusive: r.inclusive === "yes",
+    watch: numOrNull(r.watch),
+    every: numOrNull(r.every),
+    says: r.says,
+    source: r.source,
+    own: r.own === "yes",
+  }));
   const schedule = wealthRows(tabs.mortgage || [])
     .map((r) => ({
       month: r.month,
@@ -654,6 +717,8 @@ function homePage(tabs: Record<string, unknown[][]>, month: string): HomePage {
     improvements,
     projects,
     projectEvents,
+    tests,
+    testKinds,
     schedule,
     parts,
     years: Array.from(years.values()),

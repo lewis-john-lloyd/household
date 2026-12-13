@@ -353,6 +353,8 @@ def test_every_alert_is_a_line_item_with_a_key_even_when_nothing_is_due():
         "review",
         "recurring",
         "budget_checks",
+        "medical_papers",
+        "home_tests",
         "inbox",
         "compute",
         "email",
@@ -389,3 +391,47 @@ def test_each_alert_goes_to_the_people_alert_to_names_or_to_no_one():
         "alert_recipient:partner": "is not one email address",
         "alert_to:budget_checks": "names partner, who has no alert_recipient address",
     }
+
+
+def test_a_home_test_over_its_level_or_due_again_and_medical_lines_without_papers_are_alerts():
+    from household import hometests, medical, schema
+
+    columns = list(schema.table(schema.LEDGER, "home_tests").columns)
+    rows = [
+        dict.fromkeys(columns, "") | {"date": d, "property_id": "willow", "test": t, "result": r, "location": w}
+        for d, t, r, w in (
+            ("2026-03-01", "radon", "5.5", "basement"),
+            ("2025-09-10", "water_nitrate", "2", ""),
+            ("2026-01-05", "water_arsenic", "1", ""),
+        )
+    ]
+    tests, _ = hometests.readings(pd.DataFrame(rows, columns=columns), params(), "2026-11-06")
+    lines = pd.DataFrame(
+        [
+            {"txn_id": "t1", "date": "2026-08-01", "paid": 40.0, "stands": "needs papers"},
+            {"txn_id": "t2", "date": "2026-09-15", "paid": 20.0, "stands": "needs papers"},
+            {"txn_id": "t3", "date": "2026-09-16", "paid": 90.0, "stands": "documented"},
+            {"txn_id": "t4", "date": "2021-01-01", "paid": 70.0, "stands": "needs papers"},
+        ],
+        columns=medical.LINE_COLUMNS,
+    )
+    got = nudges.build(date(2026, 11, 6), params(), tests=tests, medical_lines=lines, everything=True)
+    home = got[got["key"] == "home_tests"]
+    assert set(home["section"]) == {"Home"} and set(home["group"]) == {"Home tests"}
+    assert home[["item", "detail", "show_from"]].values.tolist() == [
+        ["Radon, basement: 5.5 pCi/L on 2026-03-01", "over the level to act at; test again once it is dealt with"]
+        + ["2026-03-01"],
+        ["Well water: arsenic: 1 ug/L on 2026-01-05", "due again from 2031-01-05", "2031-01-05"],
+        ["Well water: nitrate: 2 mg/L on 2025-09-10", "due again from 2026-09-10", "2026-09-10"],
+    ]
+    papers = got[got["key"] == "medical_papers"].iloc[0]
+    assert (papers["section"], papers["item"]) == (
+        "Taxes and benefits",
+        "2 lines with no bill or explanation of benefits",
+    )
+    assert papers["show_from"] == "2026-09-30"  # 60 days after the oldest; the 2021 line is past chasing
+    assert "60 paid out of pocket since 2026-08-01" in papers["detail"]
+    # nothing on file: each alert says what is right, with no dates
+    quiet = nudges.build(date(2026, 11, 6), params(), everything=True).set_index("key")
+    assert quiet.at["home_tests", "detail"] == "no test is over its level or due again"
+    assert quiet.at["medical_papers", "show_from"] == ""

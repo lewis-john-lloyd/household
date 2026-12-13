@@ -23,6 +23,7 @@ function drawHome() {
       ["mortgage", "Mortgage"],
       ["terms", "Loan terms"],
       ["improvements", "Projects"],
+      ["tests", "Tests"],
     ],
     homeView,
     function (v) {
@@ -91,6 +92,10 @@ function drawOneHome(body: HTMLElement, d: HomePage, h: Home, line: Record<strin
   }
   if (homeView === "improvements") {
     drawImprovements(body, d, h);
+    return;
+  }
+  if (homeView === "tests") {
+    drawHomeTests(body, d, h);
     return;
   }
   var owed = loans.reduce(function (s, l) {

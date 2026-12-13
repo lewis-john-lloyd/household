@@ -20,12 +20,14 @@ from . import (
     fingerprints,
     flows,
     giving,
+    hometests,
     house,
     inbox,
     investments,
     legacy,
     logs,
     lots,
+    medical,
     mortgage,
     networth,
     nudges,
@@ -1057,8 +1059,67 @@ def _settings_and_receipts(c: Compute, params):
 
 
 @timed
+def _home_tests(c: Compute, params):
+    """A home's tests (hometests.py): each reading with its verdict and when it is due again, and the kinds."""
+    tests, kinds = hometests.readings(read_ledger(c.ledger, "home_tests"), params, c.today)
+    sheets.replace_table(c.reports, schema.table(schema.REPORTS, "home_tests"), tests.assign(run_id=c.run_id))
+    sheets.replace_table(c.reports, schema.table(schema.REPORTS, "home_test_kinds"), kinds.assign(run_id=c.run_id))
+    newest = tests[tests["latest"] == "yes"]
+    if len(tests):
+        over, due = int((newest["verdict"] == "act").sum()), int((newest["due"] == "yes").sum())
+        say(
+            c.log,
+            f"home tests: {len(tests)} readings of {newest['test'].nunique()} tests, {over} over their level, {due} due again",
+        )
+    for r in newest[newest["verdict"] == "act"].to_dict("records"):
+        say(c.log, f"home tests: {hometests.said(r)} is over the level to act at", "WARN")
+    return tests
+
+
+@timed
+def _medical(c: Compute, books, categorized, facts):
+    """Medical care paid out of pocket (medical.py): each line and where it stands, its papers, and by year
+    what the HSA could pay back."""
+    ledger = c.ledger
+    lines, papers, years = medical.build(
+        categorized,
+        read_ledger(ledger, "medical_lines"),
+        read_ledger(ledger, "medical_documents"),
+        books["parameters"],
+        c.today,
+        facts,
+        read_ledger(ledger, "investment_activity"),
+        books["accounts"],
+    )
+    for name, table in (("medical_lines", lines), ("medical_documents", papers), ("medical_years", years)):
+        sheets.replace_table(c.reports, schema.table(schema.REPORTS, name), table.assign(run_id=c.run_id))
+    if len(years):
+        total = years.iloc[-1]
+        say(
+            c.log,
+            f"medical: {len(lines)} lines paid out of pocket, {int((lines['stands'] == 'needs papers').sum())} "
+            f"needing papers; the HSA could pay back {float(total['withdrawable']):,.2f}",
+        )
+        if not settings.value(books["parameters"], "hsa_established"):
+            say(c.log, "medical: hsa_established is not set, so no line is ruled out as before the HSA")
+    return lines
+
+
+@timed
 def _nudges(
-    c: Compute, result, params, stubs, categorized, due, editor_review, tax_plan, tax_elections, changed, found
+    c: Compute,
+    result,
+    params,
+    stubs,
+    categorized,
+    due,
+    editor_review,
+    tax_plan,
+    tax_elections,
+    changed,
+    found,
+    tests=None,
+    medical_lines=None,
 ):
     """FSA balances and the weekly email's to-dos."""
     reports, run_id, today, log = c.reports, c.run_id, c.today, c.log
@@ -1074,7 +1135,19 @@ def _nudges(
         )
     todo = nudges.route(
         nudges.build(
-            day, params, due, editor_review, tax_plan, tax_elections, stubs, fsa, changed, found, everything=True
+            day,
+            params,
+            due,
+            editor_review,
+            tax_plan,
+            tax_elections,
+            stubs,
+            fsa,
+            changed,
+            found,
+            everything=True,
+            tests=tests,
+            medical_lines=medical_lines,
         ),
         params,
     )
@@ -1212,6 +1285,8 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
         _withholding_backtests(c, result, stubs, decisions)
         tax_plan, tax_elections = _projection(c, result, books, stubs, jobs, facts, form_8949)
     _settings_and_receipts(c, params)
+    tests = _home_tests(c, params)
+    medical_lines = _medical(c, books, categorized, facts)
     _nudges(
         c,
         result,
@@ -1224,6 +1299,8 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
         tax_elections,
         changed,
         looked,
+        tests,
+        medical_lines,
     )
     if legacy_id and legacy_year:
         _legacy_check(c, result, legacy_id, legacy_year, legacy_actuals, legacy_blank)

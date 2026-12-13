@@ -88,6 +88,18 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
     ["property_id", "project", "date", "document", "link"],
     ["vendor", "amount", "note"],
   ],
+  home_test: [
+    ["property_id", "test", "date", "result"],
+    ["location", "unit", "by", "link", "note", "remove"],
+  ],
+  medical_line: [
+    ["txn_id", "status"],
+    ["service_date", "person", "insurance", "reimbursed_on", "note"],
+  ],
+  medical_document: [
+    ["txn_id", "document", "link"],
+    ["date", "note"],
+  ],
 };
 
 // every field an edit that replaces a setting can change: its `was` gives them all (WAS_FIELDS in changes.py)
@@ -266,6 +278,12 @@ function editTarget(edit: Edit): string {
       return `improvement|${f("property_id")}|${f("date")}|${f("description").trim().toLowerCase()}`;
     case "project_document": // one paper: its home and its link (house.documents)
       return `project_document|${f("property_id")}|${f("link").trim()}`;
+    case "home_test": // one reading: its home, test, day and place (hometests.in_force)
+      return `home_test|${f("property_id")}|${f("test").trim().toLowerCase()}|${f("date")}|${f("location").split(/\s+/).filter(Boolean).join(" ").toLowerCase()}`;
+    case "medical_line":
+      return `medical_line|${f("txn_id")}`;
+    case "medical_document": // one paper: its transaction and its link (medical.documents)
+      return `medical_document|${f("txn_id")}|${f("link").trim()}`;
     default:
       return `${edit.kind}|${JSON.stringify(edit)}`;
   }

@@ -6,7 +6,7 @@ compares those dates with the day it runs, so a Reports table a few weeks old st
 The script adds what only it can see live: files waiting in the inbox, and Reports behind the ledger.
 
 Every alert that could ever be emailed is a line item with a key (download_<source>, tax_federal, review,
-...), in one of four sections, listed even when nothing is wrong (its row then has no show_from), so the
+...), in one of five sections, listed even when nothing is wrong (its row then has no show_from), so the
 views' Alerts part can say who gets it before it fires. Who gets it is the household setting alert_to:<key>:
 names from alert_recipient:<name> settings, or none for an alert nobody is emailed about. route() puts each
 row's addresses in `to`, and `routing` says sent, off, or unassigned (the weekly script sends an unassigned
@@ -31,7 +31,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from . import checks as coverage_checks
-from . import projection, recurring, settings
+from . import hometests, medical, projection, recurring, settings
 
 STALE_DAYS = 30
 LEAD_DAYS = 30
@@ -64,6 +64,8 @@ GROUPS = {  # the email's sections, in order
     "review": "Answer in Review",
     "subscriptions": "Recurring charges that changed price",
     "budget": "Budgets to check",
+    "medical": "Attach medical papers",
+    "home_tests": "Home tests",
 }
 SECTIONS = {  # each group's section of the email, the sections in order
     "tax": "Taxes and benefits",
@@ -72,9 +74,11 @@ SECTIONS = {  # each group's section of the email, the sections in order
     "review": "Books upkeep",
     "subscriptions": "Spending",
     "budget": "Spending",
+    "medical": "Taxes and benefits",
+    "home_tests": "Home",
     "settings": "System",
 }
-SECTION_ORDER = ["Taxes and benefits", "Books upkeep", "Spending", "System"]
+SECTION_ORDER = ["Taxes and benefits", "Books upkeep", "Spending", "Home", "System"]
 # alerts the weekly script finds live: key, section, name, and what it checks
 LIVE = [
     ("inbox", "Books upkeep", "Files waiting in the inbox", "files a month in the inbox, or refused by ingest"),
@@ -224,6 +228,8 @@ def build(
     changed=None,
     checks=None,
     everything=False,
+    tests=None,
+    medical_lines=None,
 ):
     """The nudges: one row per thing to do, with the dates between which it belongs in the weekly email. With
     everything, each line item that has nothing to do also gets a row saying so, with no dates."""
@@ -480,6 +486,54 @@ def build(
                 key="budget_checks",
                 name="Budgets to check",
             )
+    line(
+        "medical",
+        "medical_papers",
+        "Medical lines missing papers",
+        "every recent medical line has its papers",
+        _view(params, "taxes", "medical"),
+    )
+    missing = medical.missing_papers(medical_lines, today.isoformat())
+    if missing:
+        count, dollars, oldest = missing
+        add(
+            "medical",
+            f"{_lines(count)} with no bill or explanation of benefits",
+            f"{_money(dollars)} paid out of pocket since {oldest}; the HSA can pay it back only with its papers",
+            _day(oldest) + timedelta(days=medical.PAPERS_AFTER_DAYS),
+            link=_view(params, "taxes", "medical"),
+            key="medical_papers",
+            name="Medical lines missing papers",
+        )
+    line(
+        "home_tests",
+        "home_tests",
+        "Home tests",
+        "no test is over its level or due again",
+        _view(params, "home", "tests"),
+    )
+    if tests is not None and len(tests):
+        for r in tests[tests["latest"] == "yes"].to_dict("records"):
+            if r["verdict"] == "act":  # until a newer reading replaces it
+                add(
+                    "home_tests",
+                    hometests.said(r),
+                    "over the level to act at; test again once it is dealt with",
+                    _day(r["date"]),
+                    link=_view(params, "home", "tests"),
+                    key="home_tests",
+                    name="Home tests",
+                )
+            elif r["next_due"]:
+                add(
+                    "home_tests",
+                    hometests.said(r),
+                    f"due again from {r['next_due']}",
+                    _day(r["next_due"]),
+                    link=_view(params, "home", "tests"),
+                    key="home_tests",
+                    name="Home tests",
+                )
     if everything:
         have = {r["key"] for r in rows}
         for key, (group, name, fine, link) in quiet.items():

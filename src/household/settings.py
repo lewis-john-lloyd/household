@@ -99,6 +99,13 @@ SETTINGS = {
     "(default 5, 10, 20)",
     "alert_recipient": "An address the weekly emails go to, one setting per person (alert_recipient:<name>); "
     "added and changed on Status, Alerts",
+    "home_test_level": "The level to act above for a home test, replacing its own or giving one of yours a level "
+    "(home_test_level:<test> = 1000)",
+    "home_test_every": "How many months until a home test is due again (home_test_every:<test> = 12)",
+    "medical_categories": "Categories that are medical care, separated by commas (default medical, dental, vision)",
+    "hsa_established": "The day the HSA was established (YYYY-MM-DD): care before it can't be paid back from it",
+    "out_of_pocket_max": "The health plan's out-of-pocket maximum for the year, in dollars",
+    "out_of_pocket_categories": "Categories that count toward the out-of-pocket maximum (default medical)",
     "alert_to": "Who is emailed an alert: names from alert_recipient separated by commas, or none for no one "
     "(alert_to:<alert>); set on Status, Alerts",
     "receipt_sender": "The addresses a store's receipts come from, comma-separated, one setting per store "
@@ -140,6 +147,8 @@ NUMBERS = (
     "retirement_pre_tax_contributions",
     "retirement_roth_contributions",
     "grant_price",
+    "home_test_level",
+    "out_of_pocket_max",
 )
 DEADLINES = ("lpfsa_claim_deadline", "dcfsa_claim_deadline")
 ADDRESS = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
@@ -314,7 +323,9 @@ def check(params):
             out.append((key, v, "is not a ticker (VFIAX, NYSEARCA:BND)"))
         elif base == "loan_split" and not mortgage.split_parts(v):
             out.append((key, v, "is not category=interest, category=principal and category=amount parts"))
-        elif base == "birth_date":
+        elif base == "home_test_every" and not (v.isdigit() and 0 < int(v) <= 600):
+            out.append((key, v, "is not a number of months (1 to 600)"))
+        elif base in ("birth_date", "hsa_established"):
             try:
                 date.fromisoformat(v)
             except ValueError:

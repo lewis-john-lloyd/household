@@ -2,7 +2,7 @@
 // they go to. Who gets what is two kinds of household setting, staged like any other: alert_recipient:<name>
 // (an address) and alert_to:<alert> (names separated by commas, or none). nudges.py lists the alerts.
 
-var ALERT_SECTIONS = ["Taxes and benefits", "Books upkeep", "Spending", "System"];
+var ALERT_SECTIONS = ["Taxes and benefits", "Books upkeep", "Spending", "Home", "System"];
 var ALERT_LIVE = ["inbox", "compute", "email"]; // found by the weekly script when it runs, not by compute
 
 // A recipient's name from its setting's last part: "sam_lee" is Sam Lee.

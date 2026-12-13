@@ -252,6 +252,8 @@ function openFrom(location: PageLocation | null) {
     })
   )
     taxView = p.tab;
+  if (p.view === "home" && p.tab && ["overview", "taxes", "mortgage", "terms", "improvements", "tests"].indexOf(p.tab) >= 0)
+    homeView = p.tab;
   if (
     p.view === "retirement" &&
     p.tab &&

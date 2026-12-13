@@ -101,6 +101,24 @@ SAMPLES = {
             "link": "https://example.com/quote",
         },
     ],
+    "home_test": [
+        {"property_id": "home", "test": "radon", "date": "2026-02-03", "result": "3", "location": "Basement"},
+        {"property_id": "home", "test": "Radon", "date": "2026-02-03", "result": "9", "location": "basement"},
+        {"property_id": "home", "test": "radon", "date": "2026-02-03", "result": "3", "location": "attic"},
+        {"property_id": "home", "test": "radon", "date": "2026-02-04", "result": "3", "location": "basement"},
+        {"property_id": "home", "test": "water_nitrate", "date": "2026-02-03", "result": "3"},
+    ],
+    "medical_line": [
+        {"txn_id": "t1", "status": "open"},
+        {"txn_id": "t1", "status": "hsa", "reimbursed_on": "2026-03-01"},
+        {"txn_id": "t2", "status": "open"},
+    ],
+    "medical_document": [
+        {"txn_id": "t1", "document": "bill", "link": "https://example.com/bill"},
+        {"txn_id": "t1", "document": "removed", "link": "https://example.com/bill"},
+        {"txn_id": "t1", "document": "eob", "link": "https://example.com/eob"},
+        {"txn_id": "t2", "document": "bill", "link": "https://example.com/bill"},
+    ],
     "security": [
         {"symbol": "ACME", "asset_class": "SDT"},
         {"symbol": "ACME", "asset_class": "SDT 60, BT 40"},

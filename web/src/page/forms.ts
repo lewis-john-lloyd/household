@@ -43,6 +43,7 @@ var PAGE_PARTS: Record<string, string[][]> = {
     ["year", "This year"],
     ["history", "History"],
     ["8949", "Form 8949"],
+    ["medical", "Medical"],
     ["edit:withholding", "Withholding"],
   ],
 };

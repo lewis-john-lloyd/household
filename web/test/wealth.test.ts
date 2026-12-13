@@ -143,6 +143,38 @@ test("the home page groups each home's lines and sums the amortization by year, 
         ["2001-12", "acme", 5, 2, 1, 2, 0, 98, "", "r"],
         ["2002-01", "acme", 5, 2, 1, 2, 0, 97, "", "r"],
       ],
+      home_tests: [
+        ["property_id", "test", "name", "location", "date", "result", "unit", "verdict", "level", "by", "link", "note"].concat([
+          "latest",
+          "next_due",
+          "due",
+          "run_id",
+        ]),
+        [
+          "willow",
+          "radon",
+          "Radon",
+          "basement",
+          "2001-02-03",
+          "5.2",
+          "pCi/L",
+          "act",
+          4,
+          "",
+          "",
+          "",
+          "yes",
+          "2003-02-03",
+          "",
+          "r",
+        ],
+        ["willow", "bedroom_co2", "Bedroom co2", "", "2001-02-03", "900", "ppm", "no level", "", "", "", "", "yes", "", "", "r"],
+      ],
+      home_test_kinds: [
+        ["test", "name", "unit", "found", "level", "inclusive", "watch", "every", "says", "source", "own", "run_id"],
+        ["radon", "Radon", "pCi/L", "", 4, "yes", 2, 24, "EPA", "https://example.test/radon", "", "r"],
+        ["water_coliform", "Well water: coliform bacteria", "", "yes", "", "", "", 12, "DNR", "", "", "r"],
+      ],
       mortgage_parts: [
         ["month", "loan_id", "part", "kind", "label", "amount", "run_id"],
         ["2001-11", "acme", "principal", "loan", "Principal", 1, "r"],
@@ -156,6 +188,20 @@ test("the home page groups each home's lines and sums the amortization by year, 
     "2001-12",
   );
   assert.equal(page.parts.length, 6);
+  assert.deepEqual(
+    page.tests.map((t) => [t.test, t.verdict, t.level, t.latest, t.nextDue, t.due]),
+    [
+      ["radon", "act", 4, true, "2003-02-03", false],
+      ["bedroom_co2", "no level", null, true, "", false],
+    ],
+  );
+  assert.deepEqual(
+    page.testKinds.map((k) => [k.test, k.found, k.level, k.inclusive, k.watch, k.every, k.own]),
+    [
+      ["radon", false, 4, true, 2, 24, false],
+      ["water_coliform", true, null, false, null, 12, false],
+    ],
+  );
   assert.equal(page.parts[2].label, "Mortgage insurance");
   assert.deepEqual(
     page.homes[0].lines.map((l) => l.key),

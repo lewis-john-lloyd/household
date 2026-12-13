@@ -22,6 +22,7 @@
     "src/wealth.ts",
     "src/retirement.ts",
     "src/form8949.ts",
+    "src/medical.ts",
     "test/**/*.ts"
   ]
 }

@@ -173,6 +173,12 @@ def _investments_and_homes(c: Compute, books, sched):
         reports, schema.table(schema.REPORTS, "home_values"), house.values_report(pvals).assign(run_id=run_id)
     )
     sheets.replace_table(reports, schema.table(schema.REPORTS, "home_improvements"), improved.assign(run_id=run_id))
+    events = house.project_events(improved, house.documents(read_ledger(ledger, "project_documents")))
+    planned = house.projects(events)
+    sheets.replace_table(reports, schema.table(schema.REPORTS, "home_project_events"), events.assign(run_id=run_id))
+    sheets.replace_table(reports, schema.table(schema.REPORTS, "home_projects"), planned.assign(run_id=run_id))
+    if len(planned):
+        say(log, f"home projects: {len(planned)}, {int((planned['status'] != 'paid').sum())} not yet paid in full")
     taxed = house.taxes(props, pvals, read_ledger(ledger, "property_taxes"), today)
     sheets.replace_table(reports, schema.table(schema.REPORTS, "home_taxes"), taxed.assign(run_id=run_id))
     for r in taxed[taxed["basis"] == "estimated"].to_dict("records"):

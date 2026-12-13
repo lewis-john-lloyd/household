@@ -892,6 +892,87 @@ def test_work_on_a_home_is_added_corrected_and_removed_from_the_views():
     assert house.improvements(pd.concat([both, gone.tables["improvements"]], ignore_index=True)).empty
 
 
+def test_a_projects_papers_and_payments_come_from_the_views_and_hang_on_one_timeline():
+    from household import house
+
+    reader = ledger_reader(**(LEDGER | {"properties": table("properties", {"property_id": "home"})}))
+    quote = {
+        "kind": "project_document",
+        "property_id": "home",
+        "project": "Deck",
+        "date": "2026-04-01",
+        "document": "quote",
+        "link": "https://example.com/quote",
+        "vendor": "Acme Widgets",
+        "amount": "100",
+    }
+    invoice = quote | {
+        "date": "2026-05-20",
+        "document": "invoice",
+        "link": "https://example.com/invoice",
+        "amount": "90",
+    }
+    paid = {
+        "kind": "improvement",
+        "property_id": "home",
+        "date": "2026-05-01",
+        "description": "Deposit",
+        "work": "capital",
+        "cost": "30",
+        "project": "deck",
+    }
+    got = changes.parse(doc(quote, invoice, paid))
+    got.check(reader)
+    assert "project home Deck: quote 100 of 2026-04-01" in got.notes
+    papers = got.tables["project_documents"]
+    assert papers[["date", "project", "kind", "vendor", "amount", "link"]].values.tolist() == [
+        ["2026-04-01", "Deck", "quote", "Acme Widgets", "100", "https://example.com/quote"],
+        ["2026-05-20", "Deck", "invoice", "Acme Widgets", "90", "https://example.com/invoice"],
+    ]
+    assert got.tables["improvements"]["project"].tolist() == ["deck"]
+    events = house.project_events(house.improvements(got.tables["improvements"]), house.documents(papers))
+    assert events[["project", "date", "event", "kind", "description", "amount"]].values.tolist() == [
+        ["Deck", "2026-04-01", "document", "quote", "Acme Widgets", 100.0],
+        ["Deck", "2026-05-01", "payment", "capital", "Deposit", 30.0],  # "deck" is the same project
+        ["Deck", "2026-05-20", "document", "invoice", "Acme Widgets", 90.0],
+    ]
+    one = house.projects(events).iloc[0].to_dict()
+    assert (one["status"], one["quoted_low"], one["invoiced"], one["paid"], one["basis_added"]) == (
+        "under way",
+        100.0,
+        90.0,
+        30.0,
+        30.0,
+    )
+    # a later row for the same link corrects the paper, and one marked removed takes it out
+    gone = changes.parse(doc(invoice | {"document": "removed"}))
+    gone.check(reader)
+    left = house.documents(pd.concat([papers, gone.tables["project_documents"]], ignore_index=True))
+    assert left["kind"].tolist() == ["quote"]
+
+
+def test_a_projects_paper_needs_a_home_a_name_a_kind_and_an_https_link():
+    reader = ledger_reader(**(LEDGER | {"properties": table("properties", {"property_id": "home"})}))
+    base = {
+        "kind": "project_document",
+        "property_id": "home",
+        "project": "Deck",
+        "date": "2026-04-01",
+        "document": "quote",
+        "link": "https://example.com/quote",
+    }
+    assert "no home cabin" in refused(doc(base | {"property_id": "cabin"}), reader)
+    for wrong, said in (
+        ({"link": "http://example.com/quote"}, "link must be an https link"),
+        ({"document": "estimate"}, "document must be one of"),
+        ({"project": ""}, "project must be 1 to 80 characters"),
+        ({"amount": "about 90"}, "is not a number"),
+        ({"date": "April"}, "is not a date"),
+    ):
+        with pytest.raises(changes.ParseError, match=said):
+            changes.parse(doc(base | wrong))
+
+
 def test_work_on_a_home_names_a_home_the_ledger_has_and_a_receipt_it_can_open():
     reader = ledger_reader(**(LEDGER | {"properties": table("properties", {"property_id": "home"})}))
     base = {

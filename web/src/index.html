@@ -616,6 +616,35 @@
       .improvement-form > p, .improvement-form .form-actions { grid-column: 1 / -1; margin: 0; }
       .improvement-form .form-actions { display: flex; gap: 8px; }
       .w-table .row-acts { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+      .project-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+      .project-actions[hidden] { display: none; }
+      .project { border-top: 1px solid var(--outline-variant); padding: 14px 0 6px; }
+      .project-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+      .project-head h4 { margin: 0; font-size: 16px; font-weight: 500; }
+      .project-head .row-acts { margin-left: auto; display: inline-flex; gap: 4px; }
+      .project-sums { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 10px 0 4px; }
+      .project-sums dt { font-size: 12px; color: var(--on-surface-variant); }
+      .project-sums dd { margin: 0; font-variant-numeric: tabular-nums; }
+      /* a project's timeline: a rail down the left, a mark per line, hollow for a paper and filled for a payment */
+      .timeline { list-style: none; margin: 10px 0 6px 6px; padding: 0 0 0 22px; border-left: 2px solid var(--outline-variant); }
+      .tl-item { position: relative; display: grid; grid-template-columns: 7.5em 6em minmax(8em, 1fr) 7em 5em auto;
+        gap: 4px 12px; align-items: center; padding: 6px 0; }
+      .tl-item::before { content: ""; position: absolute; left: -29px; top: 50%; width: 10px; height: 10px; margin-top: -6px;
+        border-radius: 50%; border: 2px solid var(--outline); background: var(--surface-low); }
+      .tl-item.pay::before { background: var(--primary); border-color: var(--primary); }
+      .tl-item .tag { justify-self: start; }
+      .tl-item .tag.paid { background: var(--primary-container); color: var(--on-primary-container); }
+      .tl-date { color: var(--on-surface-variant); font-size: 13px; white-space: nowrap; }
+      .tl-what { overflow-wrap: anywhere; }
+      .tl-amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .tl-item .row-acts { display: inline-flex; gap: 4px; align-items: center; justify-self: end; white-space: nowrap; }
+      .tl-item.struck > :not(.row-acts) { text-decoration: line-through; color: var(--on-surface-variant); }
+      .project-total { border-top: 1px solid var(--outline-variant); padding-top: 10px; margin: 6px 0 0; font-weight: 500; }
+      @media (max-width: 720px) {
+        .tl-item { grid-template-columns: 1fr auto; }
+        .tl-item .tl-what { grid-column: 1 / -1; }
+        .tl-item .row-acts { grid-column: 1 / -1; justify-self: start; }
+      }
       .w-table tr.changed td { background: var(--secondary-container); }
       .w-table tr.struck td:not(:last-child) { text-decoration: line-through; color: var(--on-surface-variant); }
       .equity-tax .equity-table { margin-top: 8px; }

@@ -103,7 +103,8 @@ function server({
     },
     LockService: { getUserLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
     Utilities: {
-      newBlob: (text) => ({ text }),
+      newBlob: (text, type) => ({ text, type }),
+      base64Decode: (text) => [...Buffer.from(text, "base64")].map((b) => (b > 127 ? b - 256 : b)), // signed, as Apps Script
       getUuid: () => `u${String(++uuid).padStart(7, "0")}-rest`,
       sleep: (ms) => slept.push(ms),
     },
@@ -131,7 +132,14 @@ function server({
           if (failCreate) throw new Error("Drive is not answering");
           const id = meta.mimeType === "application/vnd.google-apps.folder" ? "folder" : `f${files.length + 1}`;
           if (id !== "folder")
-            files.push({ id, name: meta.name, text: blob.text, parents: meta.parents, appProperties: meta.appProperties || {} });
+            files.push({
+              id,
+              name: meta.name,
+              text: blob.text,
+              type: meta.mimeType,
+              parents: meta.parents,
+              appProperties: meta.appProperties || {},
+            });
           return { id };
         },
         get: (id, opts) => {
@@ -417,4 +425,36 @@ test("every call the page can make is refused to an account not on the list", ()
     const open = body.indexOf("{", body.indexOf(")"));
     assert.match(body.slice(open, open + 40), /^\{\s*allow_\(\);/, `${name} does not start with allow_()`);
   }
+});
+
+test("a project's paper is kept in the papers' folder under a clean name, and its link comes back", () => {
+  const s = server();
+  const pdf = Buffer.from("%PDF-1.7 a made-up quote").toString("base64");
+  const r = s.context.uploadDocument("C:\\papers\\Acme Widgets quote.PDF", "application/pdf", pdf);
+  assert.equal(r.name, "Acme Widgets quote.pdf");
+  assert.equal(r.link, "https://drive.google.com/file/d/f1/view"); // leak-guard: allow (made up, the fake's id)
+  assert.equal(r.madeFolder, true);
+  assert.equal(s.props.DOCUMENTS_FOLDER_ID, "folder");
+  assert.equal(
+    JSON.stringify(s.files.map((f) => [f.name, f.type, f.parents, f.text.length])),
+    JSON.stringify([["Acme Widgets quote.pdf", "application/pdf", ["folder"], 24]]),
+  );
+  // the folder is made once
+  assert.equal(s.context.uploadDocument("", "application/pdf", pdf).madeFolder, false);
+  assert.equal(s.files[1].name, "document.pdf");
+});
+
+test("only a PDF or an image is kept, the bytes its type says, and none over 10 MB", () => {
+  const s = server();
+  const pdf = Buffer.from("%PDF-1.7 a made-up quote").toString("base64");
+  const png = Buffer.concat([Buffer.from([0x89]), Buffer.from("PNG\r\n and its picture")]).toString("base64");
+  assert.throws(() => s.context.uploadDocument("a.html", "text/html", pdf), /a PDF or an image/);
+  assert.throws(() => s.context.uploadDocument("a.pdf", "application/pdf", png), /isn't the PDF its type says/);
+  assert.throws(() => s.context.uploadDocument("a.png", "image/png", pdf), /isn't the image its type says/);
+  assert.throws(() => s.context.uploadDocument("a.pdf", "application/pdf", "not base64!"), /didn't arrive whole/);
+  assert.throws(() => s.context.uploadDocument("a.pdf", "application/pdf", ""), /didn't arrive whole/);
+  const big = Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(10 * 1024 * 1024)]).toString("base64");
+  assert.throws(() => s.context.uploadDocument("a.pdf", "application/pdf", big), /over 10 MB/);
+  assert.equal(s.files.length, 0);
+  assert.equal(s.context.uploadDocument("a.png", "image/png", png).name, "a.png");
 });

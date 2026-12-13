@@ -26,7 +26,45 @@ from . import settings
 
 SUMMARY_COLUMNS = ["property_id", "order", "key", "label", "value", "as_of", "note"]
 VALUE_COLUMNS = ["property_id", "as_of", "source", "value", "note"]
-IMPROVEMENT_COLUMNS = ["property_id", "date", "description", "kind", "cost", "credit", "basis_added", "receipt", "note"]
+IMPROVEMENT_COLUMNS = [
+    "property_id",
+    "date",
+    "description",
+    "kind",
+    "cost",
+    "credit",
+    "basis_added",
+    "receipt",
+    "note",
+    "project",
+]
+DOCUMENT_COLUMNS = ["property_id", "project", "date", "kind", "vendor", "amount", "link", "note"]
+EVENT_COLUMNS = [
+    "property_id",
+    "project",
+    "date",
+    "event",
+    "kind",
+    "description",
+    "amount",
+    "credit",
+    "basis_added",
+    "link",
+    "note",
+]
+PROJECT_COLUMNS = [
+    "property_id",
+    "project",
+    "status",
+    "first",
+    "last",
+    "quoted_low",
+    "quoted_high",
+    "agreed",
+    "invoiced",
+    "paid",
+    "basis_added",
+]
 DEFAULT_SALE_COST = 0.06
 ESTIMATE_DAYS = 366  # a source's value older than this before the date doesn't count toward median or lowest
 
@@ -149,9 +187,106 @@ def improvements(rows):
                 "basis_added": round(added, 2),
                 "receipt": r.get("receipt", ""),
                 "note": r.get("note", ""),
+                "project": str(r.get("project", "") or "").strip(),
             }
         )
     return pd.DataFrame(out, columns=IMPROVEMENT_COLUMNS).sort_values(["property_id", "date"]).reset_index(drop=True)
+
+
+def documents(rows):
+    """DOCUMENT_COLUMNS: a home project's papers in force. A document is its home and its link: the latest row
+    for it stands (a correction from the views, or a move to another project), and one marked removed takes it
+    out."""
+    if rows is None or rows.empty:
+        return pd.DataFrame(columns=DOCUMENT_COLUMNS)
+    latest = {}
+    for r in rows.to_dict("records"):
+        latest[(str(r["property_id"]).strip(), str(r["link"]).strip())] = r
+    out = []
+    for r in latest.values():
+        if str(r["kind"]).strip() == "removed":
+            continue
+        amount = _num(r.get("amount"))
+        out.append(
+            {
+                "property_id": str(r["property_id"]).strip(),
+                "project": str(r["project"]).strip(),
+                "date": r["date"],
+                "kind": str(r["kind"]).strip(),
+                "vendor": str(r.get("vendor", "") or "").strip(),
+                "amount": "" if amount is None else round(amount, 2),
+                "link": str(r["link"]).strip(),
+                "note": r.get("note", ""),
+            }
+        )
+    return pd.DataFrame(out, columns=DOCUMENT_COLUMNS).sort_values(["property_id", "date"]).reset_index(drop=True)
+
+
+def _project_key(name):
+    return " ".join(str(name).split()).lower()
+
+
+def project_events(improved, papers):
+    """EVENT_COLUMNS: each project's timeline, its papers (event document: a quote, a contract, an invoice...)
+    and its payments (event payment: a piece of work from improvements, its kind the work's), by date, a day's
+    papers before its payments. Work with no project is a project of its own, named for the work. Projects are
+    matched by name whatever the capitals and spacing; the name as first written shows."""
+    rows, names = [], {}
+
+    def name(home, text):
+        return names.setdefault((home, _project_key(text)), " ".join(str(text).split()))
+
+    for r in papers.to_dict("records") if papers is not None else []:
+        rows.append(
+            [r["property_id"], r["project"], r["date"], "document", r["kind"], r["vendor"], r["amount"], "", ""]
+            + [r["link"], r["note"]]
+        )
+    for r in improved.to_dict("records") if improved is not None else []:
+        rows.append(
+            [r["property_id"], r["project"] or r["description"], r["date"], "payment", r["kind"], r["description"]]
+            + [r["cost"], r["credit"], r["basis_added"], r["receipt"], r["note"]]
+        )
+    rows.sort(key=lambda x: (str(x[0]), str(x[2]), x[3] != "document"))
+    for x in rows:
+        x[1] = name(str(x[0]), x[1])
+    out = pd.DataFrame(rows, columns=EVENT_COLUMNS)
+    return out.sort_values(["property_id", "project", "date"], kind="stable").reset_index(drop=True)
+
+
+def projects(events):
+    """PROJECT_COLUMNS for each project in its events: the range of its quotes, what its contracts agree, what
+    was invoiced, what was paid and what that adds to basis, its first and last dates, and where it stands:
+    planned (nothing paid yet), under way (paid less than was invoiced, or than was agreed when nothing is
+    invoiced) or paid."""
+    out = []
+    if events is None or events.empty:
+        return pd.DataFrame(columns=PROJECT_COLUMNS)
+    for (home, project), g in events.groupby(["property_id", "project"], sort=True):
+        docs, paid = g[g["event"] == "document"], g[g["event"] == "payment"]
+
+        def of(kind, docs=docs):
+            return [float(a) for a in docs[docs["kind"] == kind]["amount"] if a != "" and _num(a) is not None]
+
+        quotes, agreed, invoiced = of("quote"), sum(of("contract")), sum(of("invoice"))
+        spent = float(pd.to_numeric(paid["amount"], errors="coerce").fillna(0).sum())
+        owed = invoiced or agreed
+        status = "planned" if paid.empty else "under way" if owed and spent < owed - 0.005 else "paid"
+        out.append(
+            {
+                "property_id": home,
+                "project": project,
+                "status": status,
+                "first": g["date"].min(),
+                "last": g["date"].max(),
+                "quoted_low": round(min(quotes), 2) if quotes else "",
+                "quoted_high": round(max(quotes), 2) if quotes else "",
+                "agreed": round(agreed, 2) if agreed else "",
+                "invoiced": round(invoiced, 2) if invoiced else "",
+                "paid": round(spent, 2),
+                "basis_added": round(float(pd.to_numeric(paid["basis_added"], errors="coerce").fillna(0).sum()), 2),
+            }
+        )
+    return pd.DataFrame(out, columns=PROJECT_COLUMNS)
 
 
 def summary(properties, values, improved, loans, schedule, balances, params, today):

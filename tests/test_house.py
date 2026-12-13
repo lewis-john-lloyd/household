@@ -121,6 +121,38 @@ def test_improvements_add_to_basis_by_kind():
     assert IMPROVED["basis_added"].tolist() == [8, 7, 0]
 
 
+def test_work_with_no_project_is_a_project_of_its_own_and_a_project_stands_where_its_payments_say():
+    events = house.project_events(IMPROVED, house.documents(None))
+    assert events["project"].tolist() == IMPROVED.sort_values("description")["description"].tolist()
+    assert set(house.projects(events)["status"]) == {"paid"}  # paid, with nothing agreed or invoiced to fall short of
+    papers = house.documents(
+        pd.DataFrame(
+            [
+                {"date": "2001-06-01", "property_id": "willow", "project": "Porch", "kind": "quote", "amount": "50"}
+                | {"vendor": "Acme Widgets", "link": "https://example.com/a", "note": ""},
+                {"date": "2001-06-03", "property_id": "willow", "project": "porch", "kind": "quote", "amount": "40"}
+                | {"vendor": "", "link": "https://example.com/b", "note": ""},
+                {"date": "2001-06-09", "property_id": "willow", "project": "Porch", "kind": "contract", "amount": "45"}
+                | {"vendor": "", "link": "https://example.com/c", "note": ""},
+            ]
+        )
+    )
+    porch = house.projects(house.project_events(IMPROVED.iloc[:0], papers)).iloc[0].to_dict()
+    assert porch == {
+        "property_id": "willow",
+        "project": "Porch",
+        "status": "planned",
+        "first": "2001-06-01",
+        "last": "2001-06-09",
+        "quoted_low": 40.0,
+        "quoted_high": 50.0,
+        "agreed": 45.0,
+        "invoiced": "",
+        "paid": 0.0,
+        "basis_added": 0.0,
+    }
+
+
 def test_the_summary_has_basis_estimates_loans_equity_and_what_a_sale_would_net():
     out, notes = house.summary(PROPS.iloc[:1], VALUES, IMPROVED, LOANS, SCHEDULE, BALANCES, PARAMS, "2001-09-15")
     got = dict(zip(out["key"], out["value"]))
@@ -207,7 +239,10 @@ def test_homes_values_and_improvements_arrive_as_seed_files():
     work = (
         "date,property_id,description,kind,cost,credit,receipt,note,doc_id\n2001-07-01,willow,new pump,capital,8,,,,\n"
     )
-    assert seed.parse(work).tables["improvements"]["kind"].tolist() == ["capital"]
+    old = seed.parse(work).tables["improvements"]  # a seed from before work had a project
+    assert old["kind"].tolist() == ["capital"] and old["project"].tolist() == [""]
+    new = work.replace("doc_id\n", "doc_id,project\n").replace(",,,,\n", ",,,,,Well\n")
+    assert seed.parse(new).tables["improvements"]["project"].tolist() == ["Well"]
 
 
 def test_the_legacy_net_worth_import_adds_values_and_loans_once_and_waits_for_its_homes(session, monkeypatch):  # noqa: F811

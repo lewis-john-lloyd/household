@@ -82,7 +82,11 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
   ],
   improvement: [
     ["property_id", "date", "description", "work"],
-    ["cost", "credit", "receipt", "note"],
+    ["cost", "credit", "receipt", "note", "project"],
+  ],
+  project_document: [
+    ["property_id", "project", "date", "document", "link"],
+    ["vendor", "amount", "note"],
   ],
 };
 
@@ -260,6 +264,8 @@ function editTarget(edit: Edit): string {
       return `estimate|${f("year")}|${f("key")}|${f("person")}`;
     case "improvement": // one piece of work: its home, date and description (house.improvements)
       return `improvement|${f("property_id")}|${f("date")}|${f("description").trim().toLowerCase()}`;
+    case "project_document": // one paper: its home and its link (house.documents)
+      return `project_document|${f("property_id")}|${f("link").trim()}`;
     default:
       return `${edit.kind}|${JSON.stringify(edit)}`;
   }

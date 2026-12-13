@@ -3636,24 +3636,57 @@ test("equity: the tax on this year's vests at the rate vests are withheld at, th
   await page.close();
 });
 
-test("home: work is added from the line that paid it, corrected and removed in place, each with its receipt", async () => {
-  const work = (date, description, kind, cost, receipt) => ({
+test("home: a project's papers and payments hang on one timeline, added, corrected and removed in place", async () => {
+  const event = (project, date, event, kind, description, amount, link) => ({
     property: "willow",
+    project,
     date,
-    description,
+    event,
     kind,
-    cost,
+    description,
+    amount,
     credit: 0,
-    basisAdded: kind === "capital" ? cost : 0,
-    receipt,
+    basisAdded: event === "payment" && kind === "capital" ? amount : 0,
+    link,
     note: "",
   });
   const home = {
     loans: [],
     estimates: [],
-    improvements: [
-      work("2001-03-01", "Deck", "capital", 90, "t7"),
-      work("2001-04-01", "Gutters", "repair", 40, "https://example.test/r"),
+    improvements: [],
+    projects: [
+      {
+        property: "willow",
+        project: "Deck",
+        status: "under way",
+        first: "2001-02-01",
+        last: "2001-03-01",
+        quotedLow: 100,
+        quotedHigh: 100,
+        agreed: null,
+        invoiced: 100,
+        paid: 90,
+        basisAdded: 90,
+      },
+      {
+        property: "willow",
+        project: "Gutters",
+        status: "paid",
+        first: "2001-04-01",
+        last: "2001-04-01",
+        quotedLow: null,
+        quotedHigh: null,
+        agreed: null,
+        invoiced: null,
+        paid: 40,
+        basisAdded: 0,
+      },
+    ],
+    projectEvents: [
+      event("Deck", "2001-02-01", "document", "quote", "Acme Widgets", 100, "https://example.test/quote"),
+      event("Deck", "2001-02-20", "document", "invoice", "Acme Widgets", 100, "https://example.test/invoice"),
+      event("Deck", "2001-03-01", "payment", "capital", "Deposit", 90, "t7"),
+      event("Gutters", "2001-04-01", "payment", "repair", "Gutters", 40, "https://example.test/r"),
     ],
     schedule: [],
     years: [],
@@ -3679,33 +3712,88 @@ test("home: work is added from the line that paid it, corrected and removed in p
     oneOff: false,
   };
   const page = await open(
-    `window.__answers.getHome = ${JSON.stringify(home)}; window.__answers.getTransaction = ${JSON.stringify(line)};`,
+    `window.__answers.getHome = ${JSON.stringify(home)}; window.__answers.getTransaction = ${JSON.stringify(line)};` +
+      "window.__answers.uploadDocument = { id: 'd1', name: 'second quote.pdf', link: 'https://example.test/kept/d1', madeFolder: true };",
   );
   await page.click("#view-home");
-  await page.click("#home-body button:has-text('Improvements')");
-  const table = "#improvements-willow table";
-  await page.waitForSelector(table);
-  // each receipt opens: the line that paid it, or the link it was kept as
-  assert.equal(await page.getAttribute(`${table} tr:has-text('Gutters') a`, "href"), "https://example.test/r");
-  assert.equal(await page.getAttribute(`${table} tr:has-text('Gutters') a`, "rel"), "noopener noreferrer");
-  assert.equal(await page.locator(`${table} tr:has-text('Deck') button:has-text('Payment')`).count(), 1);
-  // corrected: the same work, as a repair now
-  await page.click(`${table} tr:has-text('Deck') button:has-text('Change')`);
-  await page.selectOption("#improvements-willow .improvement-form select", "repair");
-  await page.click("#improvements-willow button:text-is('Keep')");
-  assert.match(await page.textContent(`${table} tr:has-text('Deck')`), /changed, not saved/);
+  await page.click("#home-body button:has-text('Projects')");
+  const at = "#improvements-willow";
+  const deck = `${at} .project[data-project='Deck']`;
+  await page.waitForSelector(deck);
+  // the newest project first; each with where it stands and its sums; its papers and payments by date
+  assert.deepEqual(await page.$$eval(`${at} .project h4`, (hs) => hs.map((h) => h.textContent)), ["Gutters", "Deck"]);
+  assert.match(await page.textContent(`${deck} .project-head`), /DeckUnder way/);
+  assert.match(await page.textContent(`${deck} .project-sums`), /Quoted\$100Invoiced\$100Paid\$90Adds to basis\$90/); // leak-guard: allow (made up)
+  assert.deepEqual(
+    await page.$$eval(`${deck} .tl-item`, (ls) =>
+      ls.map((l) => l.querySelector(".tag").textContent + " " + l.querySelector(".tl-date").textContent),
+    ),
+    ["Quote Feb 1, 2001", "Invoice Feb 20, 2001", "Paid Mar 1, 2001"],
+  );
+  assert.match(await page.textContent(`${at} .project-total`), /\$130 paid, \$90 added to basis/); // leak-guard: allow (made up)
+  // each opens: a paper by its link, a payment by the line that paid it or the link kept as its receipt
+  assert.equal(await page.getAttribute(`${deck} .tl-item:has-text('Quote') a`, "href"), "https://example.test/quote");
+  assert.equal(await page.getAttribute(`${deck} .tl-item:has-text('Quote') a`, "rel"), "noopener noreferrer");
+  assert.equal(await page.locator(`${deck} .tl-item.pay button:has-text('Payment')`).count(), 1);
+  assert.match(
+    await page.textContent(`${at} .project[data-project='Gutters'] .tl-item`),
+    /Gutters \(repair\) adds nothing to basis/,
+  );
+  // corrected: the same payment, as a repair now
+  await page.click(`${deck} .tl-item.pay button:has-text('Change')`);
+  await page.selectOption(`${at} .improvement-form select`, "repair");
+  await page.click(`${at} button:text-is('Keep')`);
+  assert.match(await page.textContent(`${deck} .tl-item.pay`), /changed, not saved/);
+  assert.match(await page.textContent(`${deck} .project-head`), /changes not saved/);
   // removed: struck through until saved, and Undo puts it back
-  await page.click(`${table} tr:has-text('Gutters') button:has-text('Remove')`);
-  assert.equal(await page.locator(`${table} tr.struck:has-text('Gutters')`).count(), 1);
-  // added from the line that paid for it: its date, payee and amount carried over, the line its receipt
+  await page.click(`${deck} .tl-item:has-text('Invoice') button:has-text('Remove')`);
+  assert.equal(await page.locator(`${deck} .tl-item.struck:has-text('Invoice')`).count(), 1);
+  await page.click(`${deck} .tl-item:has-text('Invoice') button:has-text('Undo')`);
+  assert.equal(await page.locator(`${deck} .tl-item.struck`).count(), 0);
+  await page.click(`${at} .project[data-project='Gutters'] button:has-text('Remove')`);
+  // a payment added from the line that paid it: its date, payee and amount carried over, the line its receipt
   await page.evaluate(() => openTransaction("t8"));
-  await page.click('button:has-text("Add to a home\'s improvements")');
-  await page.waitForSelector("#improvements-willow .improvement-form");
-  const field = (n) => page.inputValue(`#improvements-willow .improvement-form label:nth-child(${n}) input`);
-  assert.deepEqual([await field(1), await field(2), await field(4), await field(6)], ["2001-05-02", "WILLOW ST", "60.00", "t8"]);
-  await page.fill("#improvements-willow .improvement-form label:nth-child(2) input", "Porch rail");
-  await page.click("#improvements-willow button:has-text('Add work')");
-  assert.match(await page.textContent(`${table} tr:has-text('Porch rail')`), /new, not saved/);
+  await page.click('button:has-text("Add to a home\'s project")');
+  await page.waitForSelector(`${at} .improvement-form`);
+  const field = (label) => page.inputValue(`${at} .improvement-form label:has(span:text-is('${label}')) input`);
+  assert.deepEqual(
+    [await field("Date paid"), await field("What was paid for"), await field("Paid"), await field("Receipt")],
+    ["2001-05-02", "WILLOW ST", "60.00", "t8"],
+  );
+  await page.fill(`${at} .improvement-form label:has(span:text-is('Project')) input`, "deck");
+  await page.fill(`${at} .improvement-form label:has(span:text-is('What was paid for')) input`, "Final payment");
+  await page.click(`${at} button:has-text('Add payment')`);
+  assert.match(await page.textContent(`${deck} .tl-item:has-text('Final payment')`), /May 2, 2001Paid.*new, not saved/); // "deck" is Deck
+  // a paper from a file: it goes to Drive, and its edit waits with the rest
+  await page.click(`${deck} .project-head button:has-text('Add a document')`);
+  assert.equal(await field("Project"), "Deck");
+  await page.fill(`${at} .improvement-form label:has(span:text-is('Its date')) input`, "2001-02-10");
+  await page.fill(`${at} .improvement-form label:has(span:text-is('From')) input`, "QUILL & INK");
+  await page.fill(`${at} .improvement-form label:has(span:text-is('Amount')) input`, "80");
+  await page.click(`${at} button:has-text('Add document')`);
+  assert.match(
+    await page.textContent(`${at} .improvement-form`),
+    /Needs a file \(a PDF or an image, up to 10 MB\), or an https link/,
+  );
+  await page.setInputFiles(`${at} .improvement-form input[type=file]`, {
+    name: "second quote.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7 made up"),
+  });
+  await page.click(`${at} button:has-text('Add document')`);
+  await page.waitForSelector(`${deck} .tl-item:has-text('QUILL & INK')`);
+  const upload = await page.evaluate(() => window.__calls.filter((c) => c.name === "uploadDocument")[0].args);
+  assert.deepEqual(upload, ["second quote.pdf", "application/pdf", Buffer.from("%PDF-1.7 made up").toString("base64")]);
+  assert.match(await page.textContent(`${deck} .tl-item:has-text('QUILL & INK')`), /Feb 10, 2001Quotefrom QUILL & INK\$80Open/); // leak-guard: allow (made up)
+  // a paper by its link starts a project
+  await page.click(`${at} .project-actions button:has-text('Add a document')`);
+  await page.fill(`${at} .improvement-form label:has(span:text-is('Project')) input`, "Porch");
+  await page.selectOption(`${at} .improvement-form select`, "contract");
+  await page.fill(`${at} .improvement-form label:has(span:text-is('Its date')) input`, "2001-06-01");
+  await page.fill(`${at} .improvement-form label:has(span:text-is('or its link')) input`, "https://example.test/porch");
+  await page.click(`${at} button:has-text('Add document')`);
+  assert.match(await page.textContent(`${at} .project[data-project='Porch'] .project-head`), /PorchNewchanges not saved/);
+  assert.deepEqual((await page.$$eval(`${at} .project h4`, (hs) => hs.map((h) => h.textContent)))[0], "Porch"); // a new one leads
   await page.click("#pending-save");
   await page.waitForSelector("#pending-msg.saved");
   const sent = await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]);
@@ -3714,20 +3802,40 @@ test("home: work is added from the line that paid it, corrected and removed in p
       kind: "improvement",
       property_id: "willow",
       date: "2001-03-01",
-      description: "Deck",
+      description: "Deposit",
       work: "repair",
       cost: "90",
       receipt: "t7",
+      project: "Deck",
     },
     { kind: "improvement", property_id: "willow", date: "2001-04-01", description: "Gutters", work: "removed" },
     {
       kind: "improvement",
       property_id: "willow",
       date: "2001-05-02",
-      description: "Porch rail",
+      description: "Final payment",
       work: "capital",
       cost: "60.00",
       receipt: "t8",
+      project: "deck",
+    },
+    {
+      kind: "project_document",
+      property_id: "willow",
+      project: "Deck",
+      date: "2001-02-10",
+      document: "quote",
+      link: "https://example.test/kept/d1",
+      vendor: "QUILL & INK",
+      amount: "80",
+    },
+    {
+      kind: "project_document",
+      property_id: "willow",
+      project: "Porch",
+      date: "2001-06-01",
+      document: "contract",
+      link: "https://example.test/porch",
     },
   ]);
   assert.deepEqual(page.errors, []);
@@ -3755,6 +3863,7 @@ test("over time: each month's spending stacked by group, as dollars or shares, o
   };
   const page = await open(
     `window.today = () => "2026-11-13"; window.__answers.getLines = []; window.__answers.getBudgetBook = ${JSON.stringify({ tracked: [], charges: [], book })};`,
+    { now: "2026-11-13T12:00:00Z" }, // the chart's own "so far" reads the clock, so the test holds it in its month
   );
   await page.click("#view-flows");
   await page.click("#flows-tabs button:has-text('Over time')");

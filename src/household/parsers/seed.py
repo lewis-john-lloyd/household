@@ -60,10 +60,17 @@ KEYS = {
 }
 
 
+# columns a table gained at its end since seed files for it were first written: a seed may leave them out
+LATER_COLUMNS = {"improvements": 1}
+
+
 def _table(text):
-    first = text.lstrip("﻿").splitlines()[0] if text.strip() else ""
+    first = text.lstrip("\ufeff").splitlines()[0] if text.strip() else ""
     header = tuple(c.strip() for c in first.split(","))
-    return next((t for t in TABLES.values() if header == t.columns), None)
+    for t in TABLES.values():
+        if header == t.columns or header in [t.columns[:-n] for n in range(1, LATER_COLUMNS.get(t.name, 0) + 1)]:
+            return t
+    return None
 
 
 def sniff(text: str) -> bool:
@@ -74,6 +81,9 @@ def parse(text: str) -> Result:
     table = _table(text)
     df = pd.DataFrame(list(csv.DictReader(io.StringIO(text.lstrip("﻿")))), dtype=str).fillna("")
     df = df.apply(lambda c: c.str.strip())
+    for column in table.columns:  # a column the table gained later, left out of an older seed
+        if column not in df.columns:
+            df[column] = ""
     keys = KEYS.get(table.name, [table.columns[0]])
     repeated = df.duplicated(keys)
     if repeated.any():

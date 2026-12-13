@@ -278,6 +278,97 @@ function drive_(): GoogleAppsScript.Drive {
   return Drive;
 }
 
+// --- a home project's papers ----------------------------------------------------------------------------------
+// A quote, a contract or an invoice chosen on the Home page is kept in a folder of the views' own
+// (home_documents, made in My Drive on the first upload and found by its id wherever it is moved), and the
+// page stages a project_document edit with its link. The file is the paper itself: nothing reads it, ingest
+// included. Only a PDF or an image is taken, checked by its first bytes, and at most DOCUMENT_LIMIT.
+
+const DOCUMENTS_FOLDER_NAME = "home_documents";
+const DOCUMENT_LIMIT = 10 * 1024 * 1024;
+const DOCUMENT_TYPES: Record<string, string> = {
+  "application/pdf": "pdf",
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/heic": "heic",
+};
+type UploadResult = { id: string; name: string; link: string; madeFolder: boolean };
+
+/** Whether a file's first bytes are those of the kind its type says (bytes as Apps Script gives them, signed). */
+function looksLike_(kind: string, bytes: number[]): boolean {
+  const at = (i: number) => (bytes[i] + 256) % 256;
+  const text = (from: number, n: number) => Array.from({ length: n }, (_, i) => String.fromCharCode(at(from + i))).join("");
+  if (bytes.length < 12) return false;
+  if (kind === "pdf") return text(0, 5) === "%PDF-";
+  if (kind === "png") return at(0) === 0x89 && text(1, 3) === "PNG";
+  if (kind === "jpg") return at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff;
+  if (kind === "webp") return text(0, 4) === "RIFF" && text(8, 4) === "WEBP";
+  return text(4, 4) === "ftyp"; // heic
+}
+
+/** A file's name as it is kept: its last path part, no control characters, at most 120 characters, its kind's ending. */
+function documentName_(name: string, kind: string): string {
+  const last =
+    String(name || "")
+      .split(/[\\/]/)
+      .pop() || "";
+  const clean = last
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\.[A-Za-z0-9]{1,5}$/, "")
+    .trim()
+    .slice(0, 110);
+  return (clean || "document") + "." + kind;
+}
+
+/** The folder the papers are kept in: made on the first upload, then the same one wherever it is moved. */
+function documentsFolder_(): { id: string; made: boolean } {
+  const props = PropertiesService.getUserProperties();
+  const id = props.getProperty("DOCUMENTS_FOLDER_ID");
+  if (id) {
+    let found: { trashed?: boolean };
+    try {
+      found = drive_().Files.get(id, { fields: "id,trashed" });
+    } catch (e) {
+      throw new Error(`The documents' folder (${DOCUMENTS_FOLDER_NAME}) can't be reached; restore it: ${e}`);
+    }
+    if (found.trashed) throw new Error(`The documents' folder (${DOCUMENTS_FOLDER_NAME}) is in the trash: restore it.`);
+    return { id, made: false };
+  }
+  const made = drive_().Files.create({ name: DOCUMENTS_FOLDER_NAME, mimeType: FOLDER_MIME_TYPE });
+  props.setProperty("DOCUMENTS_FOLDER_ID", String(made.id));
+  console.log(`made the folder ${DOCUMENTS_FOLDER_NAME} in My Drive (${made.id})`);
+  return { id: String(made.id), made: true };
+}
+
+/**
+ * Keep a project's paper: the file (its name, its type, its bytes in base64) written into the papers' folder.
+ * Returns its link, which the page stages in a project_document edit. Refused: a type that is not a PDF or an
+ * image, bytes that are not that type, and a file over DOCUMENT_LIMIT.
+ */
+function uploadDocument(name: string, type: string, data: string): UploadResult {
+  allow_();
+  const kind = DOCUMENT_TYPES[String(type)];
+  if (!kind) throw new Error("A document is a PDF or an image (PNG, JPEG, WebP or HEIC).");
+  const text = String(data || "");
+  if (!text || text.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text))
+    throw new Error("The file didn't arrive whole: try again.");
+  if ((text.length * 3) / 4 > DOCUMENT_LIMIT)
+    throw new Error("The file is over 10 MB: keep it in Drive and paste its link instead.");
+  const bytes = Utilities.base64Decode(text);
+  if (!looksLike_(kind, bytes)) throw new Error("The file isn't the " + (kind === "pdf" ? "PDF" : "image") + " its type says.");
+  const kept = documentName_(name, kind);
+  const folder = documentsFolder_();
+  const made = drive_().Files.create(
+    { name: kept, mimeType: String(type), parents: [folder.id] },
+    Utilities.newBlob(bytes, String(type), kept),
+  );
+  const id = String(made.id);
+  console.log(`kept the document ${kept} (${id}), ${bytes.length} bytes`);
+  const link = "https://drive.google.com/file/d/" + id + "/view"; // leak-guard: allow (template, no ID)
+  return { id, name: kept, link, madeFolder: folder.made };
+}
+
 /** The views' own folder: made on the first save, then the same one wherever it is moved. */
 function editsFolder_(make: boolean): { id: string; made: boolean } | null {
   const props = PropertiesService.getUserProperties();
@@ -674,6 +765,8 @@ function getHome(): HomePage {
     "property_summary",
     "home_values",
     "home_improvements",
+    "home_projects",
+    "home_project_events",
     "home_taxes",
     "mortgage",
     "mortgage_parts",

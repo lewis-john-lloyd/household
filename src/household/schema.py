@@ -294,8 +294,16 @@ LEDGER = (
     # less the credit claimed for it
     Table(
         "improvements",
-        ("date", "property_id", "description", "kind", "cost", "credit", "receipt", "note", "doc_id"),
+        ("date", "property_id", "description", "kind", "cost", "credit", "receipt", "note", "doc_id", "project"),
         {"kind": ("capital", "repair", "energy_credit", "removed")},
+    ),
+    # a home project's papers (house.documents): a quote, a contract, an invoice, a receipt, a permit. A document
+    # is its home and its link; the latest row for it stands, and one marked removed takes it out. A quote adds
+    # nothing to basis: only work paid for does (improvements).
+    Table(
+        "project_documents",
+        ("date", "property_id", "project", "kind", "vendor", "amount", "link", "note", "recorded_at"),
+        {"kind": ("quote", "contract", "invoice", "receipt", "permit", "other", "removed")},
     ),
     # the Social Security statement (parsers/ssa_statement.py): whose it is and their birth date, the monthly
     # benefit it estimates at each claiming age (today's dollars), and the earnings record; each statement's
@@ -700,7 +708,55 @@ REPORTS = (
     ),
     Table(
         "home_improvements",
-        ("property_id", "date", "description", "kind", "cost", "credit", "basis_added", "receipt", "note", "run_id"),
+        (
+            "property_id",
+            "date",
+            "description",
+            "kind",
+            "cost",
+            "credit",
+            "basis_added",
+            "receipt",
+            "note",
+            "project",
+            "run_id",
+        ),
+    ),
+    # a home's projects (house.projects): what was quoted, agreed, invoiced and paid, what it adds to basis and
+    # where it stands; and each project's timeline (house.project_events), its papers and payments by date
+    Table(
+        "home_projects",
+        (
+            "property_id",
+            "project",
+            "status",
+            "first",
+            "last",
+            "quoted_low",
+            "quoted_high",
+            "agreed",
+            "invoiced",
+            "paid",
+            "basis_added",
+            "run_id",
+        ),
+    ),
+    Table(
+        "home_project_events",
+        (
+            "property_id",
+            "project",
+            "date",
+            "event",
+            "kind",
+            "description",
+            "amount",
+            "credit",
+            "basis_added",
+            "link",
+            "note",
+            "run_id",
+        ),
     ),
     # each loan's details for the Home page's Mortgage tab: its terms, its facts and its schedule's milestones
     Table("loan_details", ("loan_id", "order", "key", "label", "value", "kind", "as_of", "note", "run_id")),

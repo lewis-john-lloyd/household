@@ -28,7 +28,7 @@ PDF, a log or the conversation.
    - read the ledger's tabs that hold the household's money through the Sheets connector into JSON files
      (the shape the connector returns, `{"values": [...]}`), outside the repo: `paystubs`, `transactions`,
      `budget_rules`, `comp_events`, `loans`, `loan_facts`, `properties`, `property_taxes`,
-     `property_values`, `improvements`, `return_facts`, and `categories`;
+     `property_values`, `improvements`, `project_documents`, `return_facts`, and `categories`;
    - `python tools/denylist.py --words push-denylist-words.txt --categories categories.json paystubs.json transactions.json budget_rules.json ... > ~/.config/household/denylist.txt`.
    The denylist can't hold amounts under 100 (made-up values collide with them), so never copy a figure
    from the ledger, a report or the conversation into the repo, even a small one.

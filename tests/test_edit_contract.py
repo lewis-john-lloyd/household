@@ -70,6 +70,37 @@ SAMPLES = {
         {"property_id": "home", "date": "2026-05-02", "description": "Deck", "work": "repair", "cost": "50"},
         {"property_id": "cabin", "date": "2026-05-01", "description": "Deck", "work": "capital", "cost": "90"},
     ],
+    "project_document": [
+        {
+            "property_id": "home",
+            "project": "Deck",
+            "date": "2026-04-01",
+            "document": "quote",
+            "link": "https://example.com/quote",
+            "amount": "90",
+        },
+        {
+            "property_id": "home",
+            "project": "Porch",
+            "date": "2026-04-02",
+            "document": "removed",
+            "link": "https://example.com/quote",
+        },
+        {
+            "property_id": "home",
+            "project": "Deck",
+            "date": "2026-04-01",
+            "document": "invoice",
+            "link": "https://example.com/invoice",
+        },
+        {
+            "property_id": "cabin",
+            "project": "Deck",
+            "date": "2026-04-01",
+            "document": "quote",
+            "link": "https://example.com/quote",
+        },
+    ],
     "security": [
         {"symbol": "ACME", "asset_class": "SDT"},
         {"symbol": "ACME", "asset_class": "SDT 60, BT 40"},

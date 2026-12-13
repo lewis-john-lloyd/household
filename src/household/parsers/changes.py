@@ -54,7 +54,13 @@ row a person would otherwise have typed:
   improvement      work on a home (work: capital,      -> improvements (the latest row
                    repair, energy_credit) with its        for a home, date and
                    cost, or removed; receipt a            description stands)
-                   transaction id or an https link
+                   transaction id or an https link;
+                   project, the project it is part of
+  project_document a home project's paper (document:   -> project_documents (the latest
+                   quote, contract, invoice, receipt,     row for a home and link
+                   permit, other) by its https link,      stands)
+                   with its vendor and amount, or
+                   removed
   job              a pay change: a raise, a new job,   -> comp_events
                    a change of hours (FTE); a row for
                    the same date, person and employer
@@ -128,9 +134,12 @@ KINDS = {
     "looks_right": ({"check", "looks_right"}, set()),
     "security": ({"symbol", "asset_class"}, {"was"}),
     "estimate": ({"year", "key", "value"}, {"person", "note", "was"}),
-    "improvement": ({"property_id", "date", "description", "work"}, {"cost", "credit", "receipt", "note"}),
+    "improvement": ({"property_id", "date", "description", "work"}, {"cost", "credit", "receipt", "note", "project"}),
+    "project_document": ({"property_id", "project", "date", "document", "link"}, {"vendor", "amount", "note"}),
 }
 IMPROVEMENT_KINDS = ("capital", "repair", "energy_credit", "removed")
+DOCUMENT_KINDS = ("quote", "contract", "invoice", "receipt", "permit", "other", "removed")
+PROJECT_NAME = 80  # a project's name, at most
 MERCHANT_KINDS = (
     "payee",
     "subscription",
@@ -371,6 +380,21 @@ def _values(kind, e):
         receipt = e.get("receipt", "").strip()
         if receipt.startswith("http") and not receipt.startswith("https://"):
             out.append("receipt link must be https")
+        if len(e.get("project", "")) > PROJECT_NAME or "\n" in e.get("project", ""):
+            out.append(f"project must be at most {PROJECT_NAME} characters on one line")
+    if kind == "project_document":
+        if not _date(e["date"]):
+            out.append(f"date {e['date']!r} is not a date (YYYY-MM-DD)")
+        if not e["project"].strip() or len(e["project"]) > PROJECT_NAME or "\n" in e["project"]:
+            out.append(f"project must be 1 to {PROJECT_NAME} characters on one line")
+        if e["document"] not in DOCUMENT_KINDS:
+            out.append(f"document must be one of {', '.join(DOCUMENT_KINDS)}")
+        if not re.fullmatch(r"https://\S{1,500}", e["link"].strip()):
+            out.append("link must be an https link")
+        if e.get("amount", "") and not _number(e["amount"]):
+            out.append(f"amount {e['amount']!r} is not a number")
+        if len(e.get("vendor", "")) > 120 or "\n" in e.get("vendor", ""):
+            out.append("vendor must be at most 120 characters on one line")
     if kind == "job":
         if not _date(e["effective"]):
             out.append(f"effective {e['effective']!r} is not a date (YYYY-MM-DD)")
@@ -418,6 +442,8 @@ def _target(e):
         return ("estimate", e["year"], e["key"], e.get("person", ""))
     if kind == "improvement":  # one piece of work: its home, date and description (house.improvements)
         return ("improvement", e["property_id"], e["date"], e["description"].strip().lower())
+    if kind == "project_document":  # one paper: its home and its link (house.documents)
+        return ("project_document", e["property_id"], e["link"].strip())
     key = {
         "payee_rule": "pattern",
         "category": "category",
@@ -561,6 +587,9 @@ def _describe(e):
     if kind == "improvement":
         what = "removed" if e["work"] == "removed" else f"{e['work']} {e.get('cost', '')}"
         return f"improvement {e['property_id']} {e['date']} {e['description'].strip()}: {what}"
+    if kind == "project_document":
+        what = "removed" if e["document"] == "removed" else f"{e['document']} {e.get('amount', '')}".strip()
+        return f"project {e['property_id']} {' '.join(e['project'].split())}: {what} of {e['date']}"
     if kind == "job":
         pay = f" at {e['salary']}" if e.get("salary") else ""
         fte = f", {e['fte']} FTE" if e.get("fte") else ""
@@ -755,6 +784,22 @@ def _rows(edits, at):
                     "receipt": e.get("receipt", "").strip(),
                     "note": e.get("note", "") or f"from the views {at[:10]}",
                     "doc_id": "",
+                    "project": " ".join(e.get("project", "").split()),
+                },
+            )
+        elif kind == "project_document":
+            add(
+                "project_documents",
+                {
+                    "date": e["date"],
+                    "property_id": e["property_id"],
+                    "project": " ".join(e["project"].split()),
+                    "kind": e["document"],
+                    "vendor": e.get("vendor", "").strip(),
+                    "amount": e.get("amount", "").replace(",", ""),
+                    "link": e["link"].strip(),
+                    "note": e.get("note", "") or f"from the views {at[:10]}",
+                    "recorded_at": at,
                 },
             )
         elif kind == "item":
@@ -918,6 +963,10 @@ def check(edits, read):
             receipt = e.get("receipt", "").strip()
             if receipt and not receipt.startswith("https://") and receipt not in amounts:
                 wrong.append(f"receipt {receipt!r} is neither a transaction nor an https link")
+        elif kind == "project_document":
+            homes = read("properties")
+            if e["property_id"] not in (set(homes["property_id"].astype(str)) if len(homes) else set()):
+                wrong.append(f"no home {e['property_id']}")
         elif kind == "job":
             jobs = read("comp_events")
             people = set(stubs["person"].astype(str)) if len(stubs) else set()

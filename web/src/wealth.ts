@@ -163,6 +163,34 @@ interface Improvement {
   receipt: string;
   note: string;
 }
+// a home project (home_projects) and a line of its timeline (home_project_events): a paper (event document:
+// a quote, a contract, an invoice...) or a payment (a piece of work from improvements, its kind the work's)
+interface HomeProject {
+  property: string;
+  project: string;
+  status: string;
+  first: string;
+  last: string;
+  quotedLow: number | null;
+  quotedHigh: number | null;
+  agreed: number | null;
+  invoiced: number | null;
+  paid: number;
+  basisAdded: number;
+}
+interface ProjectEvent {
+  property: string;
+  project: string;
+  date: string;
+  event: string;
+  kind: string;
+  description: string;
+  amount: number | null;
+  credit: number;
+  basisAdded: number;
+  link: string;
+  note: string;
+}
 interface Payment {
   month: string;
   loan: string;
@@ -222,6 +250,8 @@ interface HomePage {
   homes: Home[];
   estimates: Estimate[];
   improvements: Improvement[];
+  projects: HomeProject[];
+  projectEvents: ProjectEvent[];
   schedule: Payment[];
   parts: PaymentPart[];
   years: LoanYear[];
@@ -515,6 +545,33 @@ function homePage(tabs: Record<string, unknown[][]>, month: string): HomePage {
     receipt: r.receipt,
     note: r.note,
   }));
+  const maybe = (v: string) => (String(v === undefined ? "" : v).trim() === "" ? null : num(v));
+  const projects = wealthRows(tabs.home_projects || []).map((r) => ({
+    property: r.property_id,
+    project: r.project,
+    status: r.status,
+    first: r.first,
+    last: r.last,
+    quotedLow: maybe(r.quoted_low),
+    quotedHigh: maybe(r.quoted_high),
+    agreed: maybe(r.agreed),
+    invoiced: maybe(r.invoiced),
+    paid: num(r.paid),
+    basisAdded: num(r.basis_added),
+  }));
+  const projectEvents = wealthRows(tabs.home_project_events || []).map((r) => ({
+    property: r.property_id,
+    project: r.project,
+    date: r.date,
+    event: r.event,
+    kind: r.kind,
+    description: r.description,
+    amount: maybe(r.amount),
+    credit: num(r.credit),
+    basisAdded: num(r.basis_added),
+    link: r.link,
+    note: r.note,
+  }));
   const schedule = wealthRows(tabs.mortgage || [])
     .map((r) => ({
       month: r.month,
@@ -595,6 +652,8 @@ function homePage(tabs: Record<string, unknown[][]>, month: string): HomePage {
     homes: Array.from(homes.values()),
     estimates,
     improvements,
+    projects,
+    projectEvents,
     schedule,
     parts,
     years: Array.from(years.values()),

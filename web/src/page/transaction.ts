@@ -186,7 +186,7 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
     var work = section(panel, "Work on a home", "Capital improvements and energy-credit work add to the home's basis.");
     work.appendChild(
       button(
-        "Add to a home's improvements",
+        "Add to a home's project",
         function () {
           improvementDraft = { date: t.date, description: t.payee, cost: amountText(Math.round(-t.amount * 100)), receipt: t.id };
           homeView = "improvements";

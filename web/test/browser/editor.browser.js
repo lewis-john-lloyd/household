@@ -25,7 +25,7 @@ window.__answers = {
   findSave: null,
   getPeriods: [],
   getBudgetBook: { book: { targets: [], days: [], groups: {}, recurring: [] }, tracked: [], charges: [] },
-  getEditor: { baseRun: "r1", budgetLines: [], payeeRules: [], aliases: [], review: [], duplicates: [], withholding: [],
+  getEditor: { baseRun: "r1", jobs: [], payCheck: [], subscriptions: [], alerts: [], scheduled: [], parameterHistory: [], budgetLines: [], payeeRules: [], aliases: [], review: [], duplicates: [], withholding: [],
     categories: [{ category: "food", group: "living", priority: "high" }, { category: "kids", group: "family", priority: "" }],
     parameters: [{ key: "transfer_account", value: "checking", source: "seed" }, { key: "target_refund", value: "2000", source: "web" }] },
 };

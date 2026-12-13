@@ -28,6 +28,7 @@ interface ServerCalls {
   getRetirement: typeof getRetirement;
   uploadDocument: typeof uploadDocument;
   getMedical: typeof getMedical;
+  getPayPlan: typeof getPayPlan;
 }
 
 /** How the page was opened: its query parameters. */

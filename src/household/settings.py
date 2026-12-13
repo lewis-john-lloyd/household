@@ -102,6 +102,21 @@ SETTINGS = {
     "home_test_level": "The level to act above for a home test, replacing its own or giving one of yours a level "
     "(home_test_level:<test> = 1000)",
     "home_test_every": "How many months until a home test is due again (home_test_every:<test> = 12)",
+    "payplan_max_deferral": "The most of a paycheck a person's 401(k) plan lets be deferred, for next year's pay "
+    "plan (payplan_max_deferral:<person> = 0.75)",
+    "match_rate": "What a person's employer adds for each dollar deferred (match_rate:<person> = 0.5); unset, the "
+    "latest paycheck's",
+    "match_up_to": "The share of pay the employer's match stops at (match_up_to:<person> = 0.05); unset, every "
+    "dollar deferred is matched",
+    "match_true_up": "Whether a person's plan makes up, the year after, the match that paychecks with too small a "
+    "deferral missed (match_true_up:<person> = yes)",
+    "next_bonus": "Next year's bonus for a person, before tax (next_bonus:<person> = 20000), for the pay plan",
+    "next_bonus_date": "The day next year's bonus is paid (next_bonus_date:<person> = 2027-03-15)",
+    "next_bonus_deferral": "The share of next year's bonus deferred to the 401(k) in the level plan "
+    "(next_bonus_deferral:<person> = 1)",
+    "payplan_monthly_spending": "What the household spends a month, for next year's pay plan; unset, the last 12 "
+    "full months",
+    "payplan_start_cash": "Cash on hand as next year opens, for the pay plan: spent before any share is sold",
     "home_test_name": "The name of a home test of your own, as you wrote it (home_test_name:<test> = Bedroom CO2)",
     "medical_categories": "Categories that are medical care, separated by commas (default medical, dental, vision)",
     "hsa_established": "The day the HSA was established (YYYY-MM-DD): care before it can't be paid back from it",
@@ -150,7 +165,11 @@ NUMBERS = (
     "grant_price",
     "home_test_level",
     "out_of_pocket_max",
+    "next_bonus",
+    "payplan_monthly_spending",
+    "payplan_start_cash",
 )
+SHARES = ("payplan_max_deferral", "match_rate", "match_up_to", "next_bonus_deferral")  # 0.5, or 50%
 DEADLINES = ("lpfsa_claim_deadline", "dcfsa_claim_deadline")
 ADDRESS = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 PHRASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 &'.,!#-]{0,59}")
@@ -326,7 +345,11 @@ def check(params):
             out.append((key, v, "is not category=interest, category=principal and category=amount parts"))
         elif base == "home_test_every" and not (v.isdigit() and 0 < int(v) <= 600):
             out.append((key, v, "is not a number of months (1 to 600)"))
-        elif base in ("birth_date", "hsa_established"):
+        elif base in SHARES and not re.fullmatch(r"(0(\.\d+)?|1(\.0+)?|\d{1,2}(\.\d+)?%|100%)", v):
+            out.append((key, v, "is not a share (0.5, or 50%)"))
+        elif base == "match_true_up" and v.lower() not in ("yes", "no"):
+            out.append((key, v, "is not yes or no"))
+        elif base in ("birth_date", "hsa_established", "next_bonus_date"):
             try:
                 date.fromisoformat(v)
             except ValueError:

@@ -785,6 +785,12 @@ function getHome(): HomePage {
   return homePage(tabs, Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM"));
 }
 
+/** Everything the Taxes page's Next year part shows (payplan.ts): the two ways to the 401(k) limit. */
+function getPayPlan(): PayPlanPage {
+  allow_();
+  return payPlanPage(readTabsIfAny_(["payplan_paychecks", "payplan_months", "payplan_summary", "payplan_assumptions"]));
+}
+
 /** Everything the Taxes page's Medical part shows (medical.ts): the lines paid out of pocket and their papers. */
 function getMedical(): MedicalPage {
   allow_();

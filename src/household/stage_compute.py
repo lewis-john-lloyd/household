@@ -32,6 +32,7 @@ from . import (
     networth,
     nudges,
     paycheck,
+    payplan,
     pennsylvania,
     projection,
     recurring,
@@ -1117,6 +1118,60 @@ def _medical(c: Compute, books, categorized, facts):
 
 
 @timed
+def _pay_plan(c: Compute, books, stubs, jobs, actuals):
+    """Next year's paychecks under two ways of reaching the 401(k) limit (payplan.py): front-loaded, living on
+    vested shares meanwhile, and level. A failure is logged and leaves the tables as they were, so the rest of
+    the run goes on."""
+    ledger, log = c.ledger, c.log
+    try:
+        schedule = read_ledger(ledger, "vest_schedule")
+        vests = projection.scheduled_vests(schedule, read_ledger(ledger, "equity_vests"), read_ledger(ledger, "prices"))
+        spent, _, months, _ = retirement.ledger.baseline(actuals, books["categories"], c.today)
+        pay, by_month, summed, assumed, notes = payplan.build(
+            stubs,
+            books["parameters"],
+            vests,
+            books.get("open_lots"),
+            set(lots.grant_symbols(schedule).values()),
+            sum(spent.values()),
+            jobs,
+        )
+    except Exception as e:  # noqa: BLE001 (the plan must not stop the run)
+        say(log, f"pay plan: failed and left as it was ({type(e).__name__}: {e})", "WARN")
+        return
+    tables = (
+        ("payplan_paychecks", pay),
+        ("payplan_months", by_month),
+        ("payplan_summary", summed),
+        ("payplan_assumptions", assumed),
+    )
+    for name, table in tables:
+        sheets.replace_table(c.reports, schema.table(schema.REPORTS, name), table.assign(run_id=c.run_id))
+    for line in notes:
+        say(log, line)
+    if summed.empty:
+        return
+    year = int(summed["year"].iloc[0])
+    of = {(r["scenario"], r["person"], r["key"]): r for r in summed.to_dict("records")}
+    for person in sorted({p for _, p, _ in of if p}):
+        front, level = of[("front", person, "limit_reached")], of[("level", person, "limit_reached")]
+        lost = float(of[("front", person, "match_lost")]["value"] or 0)
+        say(
+            log,
+            f"pay plan {year}, {person}: front-loaded reaches the limit of "
+            f"{float(of[('front', person, 'limit')]['value']):,.0f} on {front['value'] or 'no day'}, level on "
+            f"{level['value'] or 'no day'}" + (f"; front-loading gives up {lost:,.0f} of match" if lost else ""),
+        )
+    sold = of[("front", "", "from_shares")]
+    say(
+        log,
+        f"pay plan {year}: front-loaded, {float(sold['value']):,.0f} comes from shares sold "
+        f"({of[('front', '', 'months_from_shares')]['detail'] or 'no month'}), spending "
+        f"{float(by_month['spending'].iloc[0]):,.0f} a month from the last {len(months)} months",
+    )
+
+
+@timed
 def _nudges(
     c: Compute,
     result,
@@ -1295,6 +1350,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
     if not stubs.empty:
         _withholding_backtests(c, result, stubs, decisions)
         tax_plan, tax_elections = _projection(c, result, books, stubs, jobs, facts, form_8949)
+        _pay_plan(c, books, stubs, jobs, actuals)
     _settings_and_receipts(c, params)
     tests = _home_tests(c, params)
     medical_lines = _medical(c, books, categorized, facts)

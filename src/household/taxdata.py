@@ -419,6 +419,41 @@ FORM_LINES = {
 }
 
 
+# Retirement plan limits the IRS publishes each November, before the rest of a year's law is on file here. The
+# plan for next year's paychecks (payplan.py) needs them in December; the January release adds the year whole,
+# with the notice among DOCUMENTS so tools/verify_tax_law.py checks each quote. Until then each value says where
+# its notice gives it (the page) and the day it was read.
+PLAN_LIMITS = {
+    2027: {
+        "elective_deferral_402g": 25_500,
+        "annual_additions_415c": 75_000,
+        "catch_up_50": 8_500,
+        "catch_up_60_63": 11_750,
+    }
+}
+PLAN_LIMIT_SOURCES = {
+    2027: {
+        "document": "Notice 2026-66",
+        "link": "https://www.irs.gov/pub/irs-drop/n-26-66.pdf",
+        "read": "2026-12-13",
+        "page": {"elective_deferral_402g": 1, "annual_additions_415c": 1, "catch_up_50": 1, "catch_up_60_63": 2},
+    }
+}
+
+
+def plan_limits(year):
+    """(limits, source) for a year's retirement plan limits: PLAN_LIMITS when the notice is all that is on file
+    for the year, else the year's own law (which has no catch-up amounts yet: None)."""
+    if year in PLAN_LIMITS:
+        return PLAN_LIMITS[year], PLAN_LIMIT_SOURCES[year]
+    if year in PARAMS:
+        document = (citation(year, "elective_deferral_402g") or ("", 0, ""))[0]
+        p = PARAMS[year]
+        limits = {k: p[k] for k in ("elective_deferral_402g", "annual_additions_415c")}
+        return limits, {"document": DOCUMENTS.get(document, (document,))[0], "link": "", "read": "", "page": {}}
+    return None, None
+
+
 def form_line(year, key):
     """(line, year of the form it comes from) for a return line, from the latest form on file for year or
     before; ("", None) when no form on file numbers it."""

@@ -639,6 +639,23 @@
       .tl-amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .tl-item .row-acts { display: inline-flex; gap: 4px; align-items: center; justify-self: end; white-space: nowrap; }
       .tl-item.struck > :not(.row-acts) { text-decoration: line-through; color: var(--on-surface-variant); }
+      .pp-law { max-width: 80ch; }
+      .pp-pair { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); margin: 12px 0; }
+      .pp-card h3 { margin: 0 0 2px; font-size: 20px; font-weight: 400; }
+      .pp-card > .support { margin: 0 0 8px; }
+      .pp-facts { margin: 0; }
+      .pp-facts > div { padding: 6px 0; border-top: 1px solid var(--outline-variant); }
+      .pp-facts dt { font-size: 13px; color: var(--on-surface-variant); }
+      .pp-facts dd { margin: 0; font-size: 18px; font-variant-numeric: tabular-nums; }
+      .pp-facts dd .support { display: block; font-size: 13px; }
+      .pp-facts .pp-warn dd { color: var(--error); }
+      .pp-diff ul { margin: 4px 0 0; padding-left: 20px; max-width: 80ch; }
+      .pp-diff li { margin: 4px 0; }
+      .pp-months, .pp-checks, .pp-assumes, .pp-diff { margin-top: 16px; }
+      .pp-months tr.pp-short td { color: var(--error); }
+      .pp-checks summary { cursor: pointer; font-weight: 500; min-height: 32px; }
+      .pp-assume { padding: 8px 0; border-top: 1px solid var(--outline-variant); max-width: 80ch; }
+      .pp-assume .setting-control { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-right: 12px; }
       .med-rule { max-width: 80ch; margin: 0 0 4px; }
       .med-summary { margin: 12px 0 4px; }
       .med-summary .card.total:not(.refund) { background: var(--surface-container); }

@@ -1,0 +1,254 @@
+"""Next year's paychecks under the two ways of reaching the 401(k) limit, on made-up jobs."""
+
+import json
+from datetime import date, timedelta
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from household import payplan, taxdata, withholding
+from household.payplan import Job, Lot
+from test_nudges import params
+from test_projection import stubs_through, vest_stub
+
+YEAR, LAW = 2027, 2026
+DATES = tuple((date(2027, 1, 8) + timedelta(days=14 * n)).isoformat() for n in range(26))
+
+
+def job(**more):
+    base = dict(
+        person="alex",
+        employer="Acme Widgets",
+        gross=4_000.0,
+        taxable=3_800.0,
+        imputed=0.0,
+        other=300.0,
+        fica_wages=3_800.0,
+        pay_dates=DATES,
+        limit=14_300.0,
+        match_rate=0.5,
+    )
+    return Job(**(base | more))
+
+
+def test_front_loading_defers_all_the_plan_allows_until_the_limit_and_level_spreads_it():
+    front = payplan.deferrals(job(), "front")
+    assert [d for *_, d in front[:6]] == [3_000, 3_000, 3_000, 3_000, 2_300, 0]  # 75% of a paycheck, then the rest
+    level = payplan.deferrals(job(), "level")
+    assert {d for *_, d in level} == {550.0}  # a twenty-sixth each
+    odd = payplan.deferrals(job(limit=10_000.0), "level")  # to the cent, when it won't divide
+    assert sum(d for *_, d in odd) == pytest.approx(10_000, abs=0.005)
+    # a plan that lets less be deferred takes longer, and level is cut short where its part is over the cap
+    slow = payplan.deferrals(job(max_share=0.1), "front")
+    assert [d for *_, d in slow] == [400.0] * 26  # never reaches the limit
+    assert sum(d for *_, d in payplan.deferrals(job(max_share=0.1), "level")) == 10_400
+
+
+def test_a_bonus_takes_its_own_share_in_the_level_plan_and_all_it_can_in_the_front_loaded_one():
+    with_bonus = job(bonus=("2027-03-15", 5_200.0), bonus_deferral=0.5)
+    level = payplan.deferrals(with_bonus, "level")
+    bonus = [e for e in level if e[1] == "bonus"]
+    assert bonus == [("2027-03-15", "bonus", 5_200.0, 2_600.0)]
+    assert {d for _, kind, _, d in level if kind == "paycheck"} == {450.0}  # the 11,700 left, over 26
+    front = payplan.deferrals(with_bonus, "front")
+    assert sum(d for *_, d in front) == 14_300 and front[5][1:] == ("bonus", 5_200.0, 0.0)  # reached before it comes
+
+
+def test_a_match_capped_by_pay_is_lost_to_front_loading_unless_the_plan_trues_up():
+    capped = job(match_rate=1.0, match_up_to=0.05)
+    rows, _ = payplan.paychecks(capped, "front", YEAR, LAW)
+    assert payplan.match_for_year(capped, rows) == (1_000.0, 0.0, 4_200.0)  # 200 a paycheck for five, 5,200 in all
+    assert payplan.match_for_year(job(match_rate=1.0, match_up_to=0.05, true_up=True), rows) == (1_000.0, 4_200.0, 0.0)
+    level, _ = payplan.paychecks(capped, "level", YEAR, LAW)
+    assert payplan.match_for_year(capped, level) == (5_200.0, 0.0, 0.0)
+    # a match on every dollar deferred comes to the same either way, only sooner
+    plain, _ = payplan.paychecks(job(), "front", YEAR, LAW)
+    assert payplan.match_for_year(job(), plain) == (7_150.0, 0.0, 0.0)
+    assert sum(r["match"] for r in plain[:5]) == 7_150
+
+
+def test_a_paychecks_net_is_its_gross_less_the_deferral_the_taxes_payroll_would_withhold_and_the_rest():
+    front, _ = payplan.paychecks(job(step4c=10.0), "front", YEAR, LAW)
+    first, later = front[0], front[6]
+    federal = withholding.regular_withholding(3_800 - 3_000, 26, LAW, step4c=10.0)
+    assert first["federal"] == federal and first["deferral"] == 3_000 and first["deferred_so_far"] == 3_000
+    fica = round(3_800 * (0.062 + 0.0145), 2)
+    assert first["fica"] == fica
+    assert first["net"] == round(4_000 - 3_000 - federal - first["state"] - fica - 300, 2)
+    assert later["deferral"] == 0 and later["net"] > first["net"] + 2_000  # the limit reached, the pay comes back
+    level, _ = payplan.paychecks(job(step4c=10.0), "level", YEAR, LAW)
+    assert max(r["net"] for r in level) - min(r["net"] for r in level) < 1  # flat
+    # the year's taxes differ only by timing: the same pay, the same deferral
+    assert sum(r["fica"] for r in front) == pytest.approx(sum(r["fica"] for r in level))
+    assert sum(r["deferral"] for r in front) == pytest.approx(sum(r["deferral"] for r in level), abs=0.01)
+
+
+def test_social_security_stops_at_the_wage_base_with_the_vests_counted_in_their_place():
+    p = taxdata.params(LAW)
+    big = job(gross=10_000.0, taxable=10_000.0, fica_wages=10_000.0, other=0.0, limit=0.0)
+    rows, lots = payplan.paychecks(big, "level", YEAR, LAW)
+    medicare = 260_000 * p["medicare_rate"] + 60_000 * p["addl_medicare_rate"]
+    assert sum(r["fica"] for r in rows) == pytest.approx(p["ss_wage_base"] * p["ss_rate"] + medicare, abs=0.05)
+    assert lots == []
+    # a vest of 100 shares at 100 a share on Feb 1: its wages come before the later paychecks'
+    vesting = payplan.replace(big, vests=(("2027-02-01", 100.0), ("2028-02-01", 100.0)), supplemental_rate=0.22)
+    with_vest, lots = payplan.paychecks(vesting, "level", YEAR, LAW, price=100.0)
+    assert sum(r["fica"] for r in with_vest) < sum(r["fica"] for r in rows)  # the base is reached a paycheck sooner
+    assert len(lots) == 1 and lots[0].acquired == "2027-02-01"  # next year's vest only
+    kept = 100 * (1 - 0.22 - (p["ss_rate"] + p["medicare_rate"]))  # no state settings: no state tax
+    assert lots[0].shares == pytest.approx(kept, abs=0.001) and lots[0].basis == 100.0
+
+
+def test_shares_are_sold_dearest_first_and_a_loss_is_disallowed_for_shares_acquired_within_thirty_days():
+    lots = [Lot("2026-05-01", 10, 120.0), Lot("2026-08-01", 10, 80.0)]
+    assert payplan.sell(lots, "2027-01-15", 500, 100.0) == (5.0, -100.0, 0.0)  # five at a 20 loss each, no wash
+    assert [x.shares for x in lots] == [5, 10]
+    # with a vest ten days later, three of the five sold are replaced: their loss moves into the vest's basis
+    lots = [Lot("2026-05-01", 10, 120.0), Lot("2027-01-25", 3, 100.0)]
+    assert payplan.sell(lots, "2027-01-15", 500, 100.0) == (5.0, -100.0, 60.0)
+    assert lots[1].basis == 120.0 and lots[1].replaced == 3  # 60 over its 3 shares
+    # each share replaces once: the next sale finds none left to wash against
+    assert payplan.sell(lots, "2027-01-20", 200, 100.0) == (2.0, -40.0, 0.0)
+    # a share not vested yet can't be sold, and a gain is never washed
+    lots = [Lot("2027-03-01", 10, 50.0), Lot("2026-01-01", 2, 90.0)]
+    assert payplan.sell(lots, "2027-02-15", 1_000, 100.0) == (2.0, 20.0, 0.0)
+    assert payplan.sell([], "2027-02-15", 1_000, 100.0) == (0.0, 0.0, 0.0)
+
+
+def test_each_month_sets_the_paychecks_against_spending_and_sells_shares_for_what_is_short():
+    rows = [{"date": "2027-01-08", "net": 1_000.0}, {"date": "2027-01-22", "net": 1_000.0}]
+    rows += [{"date": "2027-02-05", "net": 4_000.0}, {"date": "2027-02-19", "net": 4_000.0}]
+    held = [Lot("2026-05-01", 30, 120.0)]
+    got = payplan.months(YEAR, "front", rows, [Lot("2027-02-01", 5, 100.0)], held, 100.0, 5_000.0)
+    january, february, march = got[0], got[1], got[2]
+    assert (january["net_pay"], january["from_shares"], january["shares_sold"]) == (2_000, 3_000, 30)
+    assert (january["realized"], january["washed"]) == (-600.0, 100.0)  # five replaced by February's vest
+    assert (january["cash"], january["shares_left"]) == (0, 0)
+    assert (february["from_shares"], february["cash"], february["vest_shares"]) == (0, 3_000, 5)
+    assert (february["shares_left"], february["value_left"]) == (5, 500)
+    # March has no pay: February's surplus goes first, then the shares there are, and the rest is short
+    assert (march["from_shares"], march["shares_left"], march["cash"]) == (500, 0, -1_500)
+    # the lots handed in are left as they were, for the other scenario
+    assert held[0].shares == 30
+    assert payplan.months(YEAR, "level", rows, [], held, 100.0, 5_000.0, start_cash=3_000)[0]["from_shares"] == 0
+
+
+def test_the_plan_sets_the_two_side_by_side_and_says_the_difference_as_dollars_and_months():
+    pay, by_month, said = payplan.plan(YEAR, LAW, [job()], [Lot("2026-05-01", 200, 120.0)], 100.0, 4_500.0)
+    assert set(pay["scenario"]) == {"front", "level"} and len(pay) == 52 and len(by_month) == 24
+    of = {(r["scenario"], r["person"], r["key"]): r for r in said.to_dict("records")}
+    assert of[("front", "alex", "limit_reached")]["value"] == "2027-03-05"  # the fifth paycheck
+    assert of[("level", "alex", "limit_reached")]["value"] == DATES[-1]
+    assert of[("front", "alex", "deferred")]["value"] == of[("level", "alex", "deferred")]["value"] == 14_300
+    assert of[("front", "alex", "match")]["value"] == of[("level", "alex", "match")]["value"] == 7_150
+    assert of[("level", "alex", "match_lost")]["value"] == 0  # the paychecks' rounding is no match missed
+    assert of[("front", "alex", "lowest_paycheck")]["detail"] == "2027-01-08"
+    # the same 21,450 goes in either way: front-loaded, each dollar has about five more months in the year
+    months = (
+        of[("front", "alex", "dollar_months")]["value"] - of[("level", "alex", "dollar_months")]["value"]
+    ) / 21_450
+    assert 4 < months < 5.5
+    # living on shares while the paychecks are small: sold from January to March, none in the level plan
+    assert of[("front", "", "months_from_shares")]["detail"] == "2027-01, 2027-02, 2027-03"
+    assert of[("level", "", "months_from_shares")]["value"] == 0
+    assert of[("front", "", "realized")]["value"] < 0 and of[("front", "", "short")]["value"] == 0
+
+
+def test_the_plan_is_built_from_each_adults_latest_paycheck_and_says_everything_it_assumes():
+    stubs = pd.concat([stubs_through(25), pd.DataFrame(vest_stub("2026-12-01", "90"))], ignore_index=True)
+    vests = {"schedule": [("2027-02-01", 10.0), ("2027-03-01", 10.0), ("2028-01-01", 10.0)], "price": 50.0}
+    lots = pd.DataFrame(
+        [
+            {"symbol": "ACME", "acquired": "2026-06-01", "shares": 40, "basis": 2_400},
+            {"symbol": "ELSE", "acquired": "2026-06-01", "shares": 9, "basis": 9},
+        ]
+    )
+    set_ = params(
+        match_true_up__alex="yes",
+        payplan_max_deferral__alex="50%",
+        next_bonus__alex="2000",
+        next_bonus_deferral__alex="1",
+    )
+    pay, by_month, said, assumed, notes = payplan.build(stubs, set_, vests, lots, {"ACME"}, 36_000.0)
+    assert notes == [] and set(pay["person"]) == {"alex"}
+    checks = pay[(pay["scenario"] == "front") & (pay["kind"] == "paycheck")]
+    assert len(checks) == 27 and checks.iloc[0]["date"] == "2027-01-01"  # every two weeks on from the latest
+    assert checks.iloc[0]["deferral"] == 2_500 and checks.iloc[0]["gross"] == 5_000  # half, as its plan allows
+    assert pay[pay["kind"] == "bonus"]["date"].unique().tolist() == ["2027-03-15"]
+    a = {(r["key"], r["person"]): r for r in assumed.to_dict("records")}
+    assert a[("law_year", "")]["value"] == 2026  # 2027's law is not on file: said, not hidden
+    assert a[("limit", "alex")]["value"] == taxdata.PLAN_LIMITS[2027]["elective_deferral_402g"]
+    assert "Notice 2026-66, page 1" in a[("limit", "alex")]["about"]
+    assert (a[("max_share", "alex")]["value"], a[("max_share", "alex")]["setting"]) == (
+        0.5,
+        "payplan_max_deferral:alex",
+    )
+    assert a[("match_rate", "alex")]["value"] == 0  # the stubs show no match, and no setting gives one
+    assert a[("match_true_up", "alex")]["value"] == "yes"
+    assert (a[("spending", "")]["value"], a[("shares_held", "")]["value"], a[("price", "")]["value"]) == (3_000, 40, 50)
+    assert by_month[by_month["scenario"] == "front"]["vest_shares"].sum() > 10  # two vests, less the shares withheld
+    # nothing to plan from, nothing planned
+    assert payplan.build(None, set_)[0].empty
+    assert payplan.jobs_from(stubs, set_, 2029) == ([], [], ["pay plan: no retirement plan limits on file for 2029"])
+
+
+# ---- the fixture the views' Next year part is drawn from in its tests ----
+
+FIXTURE = Path(__file__).parent / "fixtures" / "payplan_tabs.json"
+
+
+def fixture_case():
+    """Two adults on made-up pay: one with vests, a bonus and a match on every dollar; one whose plan matches
+    up to a share of pay and trues up."""
+    alex = job(
+        bonus=("2027-03-15", 5_720.0), bonus_deferral=0.5, vests=tuple((f"2027-{m:02d}-01", 20.0) for m in range(2, 13))
+    )
+    sam = job(person="sam", gross=3_000.0, taxable=2_900.0, fica_wages=2_900.0, other=200.0)
+    sam = payplan.replace(sam, match_rate=1.0, match_up_to=0.05, true_up=True)
+    held = [Lot("2026-05-01", 60, 120.0), Lot("2026-09-01", 40, 90.0)]
+    pay, by_month, said = payplan.plan(YEAR, LAW, [alex, sam], held, 100.0, 6_000.0)
+    assumed = pd.DataFrame(
+        [
+            [YEAR, "law_year", "", LAW, "", "Withholding is worked out under 2026's law: 2027's is not on file yet."],
+            [YEAR, "limit", "alex", 14_300.0, "", "The 2027 limit on elective deferrals, made up for this fixture."],
+            [
+                YEAR,
+                "max_share",
+                "alex",
+                0.75,
+                "payplan_max_deferral:alex",
+                "The most of a paycheck the plan lets be deferred",
+            ],
+            [YEAR, "match_true_up", "sam", "yes", "match_true_up:sam", "Whether the plan makes up a match missed"],
+            [
+                YEAR,
+                "bonus",
+                "alex",
+                5_720.0,
+                "next_bonus:alex",
+                "Paid 2027-03-15, half of it deferred in the level plan",
+            ],
+            [YEAR, "spending", "", 6_000.0, "payplan_monthly_spending", "What the household spends a month"],
+            [YEAR, "sales", "", "", "", "Shares are sold on the 15th of a month the paychecks fall short."],
+        ],
+        columns=payplan.ASSUMPTION_COLUMNS,
+    )
+    tab = lambda df: json.loads(
+        json.dumps([list(df.columns)] + df.astype(object).where(df.notna(), "").values.tolist())
+    )  # noqa: E731
+    return {
+        "about": "A made-up pay plan as payplan.py works it out, for the views' tests (tests/test_payplan.py).",
+        "payplan_paychecks": tab(pay),
+        "payplan_months": tab(by_month),
+        "payplan_summary": tab(said),
+        "payplan_assumptions": tab(assumed),
+    }
+
+
+def test_the_fixture_the_views_draw_the_plan_from_is_the_engines():
+    assert json.loads(FIXTURE.read_text()) == fixture_case()
+
+
+if __name__ == "__main__":
+    FIXTURE.write_text(json.dumps(fixture_case(), indent=1) + "\n")

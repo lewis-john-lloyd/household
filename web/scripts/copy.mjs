@@ -35,6 +35,7 @@ export const PAGE = [
   "equity",
   "taxes",
   "medicalpart",
+  "payplanpart",
   "status",
   "retire",
   "main",
@@ -58,7 +59,7 @@ let page = readFileSync("src/index.html", "utf8");
 page = inline(
   page,
   "/* budgetview.js, edits.js */",
-  ["budgetview.js", "edits.js", "afteredits.js"].map((f) => readFileSync(`dist/${f}`, "utf8")).join("\n"),
+  ["budgetview.js", "edits.js", "afteredits.js", "payplan.js"].map((f) => readFileSync(`dist/${f}`, "utf8")).join("\n"),
 );
 // The page's modules share one script, so a name two of them declare at the top level is one name, and the later
 // silently replaces the earlier (TypeScript allows a var declared twice). Refuse to build that.

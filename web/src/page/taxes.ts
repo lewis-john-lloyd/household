@@ -460,6 +460,10 @@ function drawTaxes() {
     drawForm8949(body);
     return;
   }
+  if (taxView === "nextyear") {
+    drawPayPlan(body);
+    return;
+  }
   if (taxView === "medical") {
     drawMedical(body);
     return;

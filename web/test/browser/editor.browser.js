@@ -1668,6 +1668,7 @@ test("each editor part lives on the page it is about, in that page's submenu", a
     "This year",
     "History",
     "Form 8949",
+    "Next year",
     "Medical",
     "Withholding",
   ]);
@@ -2129,6 +2130,7 @@ test("taxes, Form 8949: each year's sales by part, a wash sale's code and adjust
     "This year",
     "History",
     "Form 8949",
+    "Next year",
     "Medical",
     "Withholding",
   ]);
@@ -3634,6 +3636,66 @@ test("equity: the tax on this year's vests at the rate vests are withheld at, th
   await page.click("#view-equity");
   assert.equal(await page.inputValue("#equity-body .equity-tax input"), "22");
   assert.equal(await page.$("#equity-body .equity-tax button:has-text('Keep')"), null);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+// A made-up plan as payplan.py works it out (tests/fixtures/payplan_tabs.json), shaped as the server shapes it.
+const PAY_PLAN = new Function(
+  fs.readFileSync(path.join(__dirname, "..", "..", "dist", "payplan.js"), "utf8") + "\nreturn payPlanPage;",
+)()(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "tests", "fixtures", "payplan_tabs.json"), "utf8")));
+
+test("taxes, Next year: the two ways to the 401(k) limit side by side, the difference in dollars and months, all it assumes", async () => {
+  const page = await open(`window.__answers.getPayPlan = ${JSON.stringify(PAY_PLAN)};
+    window.__answers.getTaxes = { history: [], filed: {}, years: [], totals: [], plan: [], accounts: [], notes: [] };
+    window.__location = { parameter: { view: 'taxes', tab: 'nextyear' } };`);
+  await page.waitForSelector(".pp-card"); // a link opens the part
+  assert.equal(await page.textContent("#taxes-body h2"), "Paychecks in 2027: two ways to the 401(k) limit");
+  assert.match(await page.textContent(".pp-law"), /worked out under 2026's law/); // said, not hidden
+  const front = ".pp-card[data-scenario=front]",
+    level = ".pp-card[data-scenario=level]";
+  const facts = (card) =>
+    page.$$eval(`${card} .pp-facts > div`, (ds) =>
+      ds.map((d) => d.querySelector("dt").textContent + ": " + d.querySelector("dd").firstChild.textContent),
+    );
+  // each adult's limit and the day it is reached, the smallest paycheck, the match and where it comes from
+  assert.deepEqual((await facts(front)).slice(0, 3), [
+    "Alex reaches $14,300: Mar 5, 2027", // leak-guard: allow (made up)
+    "Alex's smallest paycheck: $409.30", // leak-guard: allow (made up)
+    "Alex's match: $7,150", // leak-guard: allow (made up)
+  ]);
+  assert.match(
+    await page.textContent(`${front} .pp-facts`),
+    /Sam's match\$1,050and \$2,850 the year after, when the plan trues up/, // leak-guard: allow (made up)
+  ); // leak-guard: allow (made up)
+  assert.match(await page.textContent(`${level} .pp-facts`), /Sam reaches \$14,300Dec 24, 2027/); // leak-guard: allow (made up)
+  // living on shares while the paychecks are small, and what the sales realize, the wash sale's part said
+  assert.match(await page.textContent(`${front} .pp-facts`), /From shares sold\$9,05090\.5 shares, in Jan 2027, Feb 2027/); // leak-guard: allow (made up)
+  assert.match(
+    await page.textContent(`${front} .pp-facts`),
+    /Loss realized\$1,317\$563 of the loss is disallowed as a wash sale/, // leak-guard: allow (made up)
+  ); // leak-guard: allow (made up)
+  assert.match(await page.textContent(`${level} .pp-facts`), /From shares sold\$0the paychecks cover every month/); // leak-guard: allow (made up)
+  // the difference is dollars sooner, never a return
+  const diff = await page.textContent(".pp-diff");
+  assert.match(diff, /Front-loaded puts the same \$36,800 in about [3-4]\.[0-9] months sooner on average/); // leak-guard: allow (made up)
+  assert.match(diff, /\$2,850 of its match comes the year after, as a true-up/); // leak-guard: allow (made up)
+  assert.match(diff, /which this does not guess/);
+  // the same pay bunched differently has a different total withheld, which filing settles
+  assert.match(diff, /Payroll withholds \$1,127 more income tax over the year front-loaded.*refunded at filing/); // leak-guard: allow (made up)
+  // month by month, and every paycheck behind it
+  assert.equal(await page.locator(".pp-months .w-table tr").count(), 13);
+  assert.match(await page.textContent(".pp-months .w-table tr:nth-child(2)"), /^Jan 2027\$6,000\$1,475\$4,525/); // leak-guard: allow (made up)
+  await page.click(".pp-checks[data-person=alex] summary");
+  await page.waitForSelector(".pp-checks[data-person=alex] .w-table tr"); // drawn when it opens
+  assert.equal(await page.locator(".pp-checks[data-person=alex] .w-table tr").count(), 28); // 26 paychecks and a bonus
+  assert.match(await page.textContent(".pp-checks[data-person=alex] .w-table"), /Mar 15, 2027 \(bonus\)/);
+  // what it assumes, each with the setting that changes it, changed here for the next run
+  assert.match(await page.textContent(".pp-assume[data-key='max_share:alex']"), /Alex: Most of a paycheck deferred 75%/);
+  await page.click(".pp-assume[data-key='max_share:alex'] button:has-text('Change')");
+  await page.fill(".pp-assume[data-key='max_share:alex'] input", "0.5");
+  await page.click(".pp-assume[data-key='max_share:alex'] button:text-is('Keep')");
+  assert.deepEqual(await staged(page), ["setting payplan_max_deferral:alex = 0.5"]);
   assert.deepEqual(page.errors, []);
   await page.close();
 });

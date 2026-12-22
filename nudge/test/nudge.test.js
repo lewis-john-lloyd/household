@@ -217,6 +217,7 @@ test("an exporter that has not finished a run for days is in the email, and one 
   assert.match(late.sent[0].body, /^SYSTEM\n\nCheck the receipt exporter\n- Receipt exporter: it last finished a run on November 1, 2026, 6 days ago, and it runs every day/);
   const never = script({ tabs, folders: folders(null) });
   never.context.weekly();
+  assert.match(late.sent[0].body, /\nReceipts by email: the exporter has not run since November 1, 2026\. PayPal and Venmo need no download once it runs\.\n/);
   assert.match(never.sent[0].body, /- Receipt exporter: it has never said it finished a run/);
   assert.match(never.sent[0].body, /Receipts by email: PayPal and Venmo need no download\./);
   // three days is not late: the trigger's hour moves, and a day can be missed

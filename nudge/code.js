@@ -172,6 +172,11 @@ function exporterStatus(files) {
   return Object.assign({ installed: true, ran_at: "" }, latest || {});
 }
 
+/** Days since the exporter last finished a run; null when it never said. */
+function exporterAge(status, today) {
+  return status && status.ran_at ? Math.round((Date.parse(today) - Date.parse(day(status.ran_at))) / DAY_MS) : null;
+}
+
 /** The exporter runs every day: a few days with no finished run, or none ever said, is worth a word. */
 function exporterItems(status, today) {
   if (!status) return [];
@@ -180,7 +185,7 @@ function exporterItems(status, today) {
   if (!status.ran_at) {
     return item("it has never said it finished a run: push its current code, or run exportReceipts once in its project");
   }
-  const days = Math.round((Date.parse(today) - Date.parse(day(status.ran_at))) / DAY_MS);
+  const days = exporterAge(status, today);
   if (days <= EXPORTER_LATE) return [];
   return item("it last finished a run on " + longDate(status.ran_at) + ", " + days + " days ago, and it runs every day: " +
               "look at its executions in Apps Script. Emailed receipts wait until it runs again");
@@ -190,7 +195,7 @@ function exporterItems(status, today) {
  * The email's closing word on receipts that come by email: when the exporter last ran, and which histories
  * need no download because of it. "" when there is nothing to say (no exporter, and no such history).
  */
-function receiptsNote(status, nudges) {
+function receiptsNote(status, nudges, today) {
   const names = [];
   for (const n of nudges) {
     const m = EMAILED_KEY.exec(n.key || "");
@@ -198,11 +203,13 @@ function receiptsNote(status, nudges) {
     if (name && names.indexOf(name) < 0) names.push(name);
   }
   const listed = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names.join("");
-  const ran = status && status.ran_at
-    ? "the exporter last ran on " + longDate(status.ran_at) +
-      " and brought " + status.receipts_7d + (status.receipts_7d === 1 ? " receipt" : " receipts") + " in the week before"
-    : "";
-  const none = listed ? listed + (names.length === 1 ? " needs" : " need") + " no download" : "";
+  const age = exporterAge(status, today);
+  const late = age !== null && age > EXPORTER_LATE;  // said above, under System: here only the date
+  const ran = age === null ? ""
+    : late ? "the exporter has not run since " + longDate(status.ran_at)
+    : "the exporter last ran on " + longDate(status.ran_at) +
+      " and brought " + status.receipts_7d + (status.receipts_7d === 1 ? " receipt" : " receipts") + " in the week before";
+  const none = listed ? listed + (names.length === 1 ? " needs" : " need") + " no download" + (late ? " once it runs" : "") : "";
   if (!ran && !none) return "";
   return "Receipts by email: " + [ran, none].filter(Boolean).join(". ") + ".";
 }
@@ -265,6 +272,7 @@ function compose(items, today, note) {
   for (const i of sorted) {
     if (i.section !== section) {
       endList();
+      if (section !== null) text.push("");  // a blank line between sections, as between groups
       section = i.section;
       group = null;
       if (section) {
@@ -386,7 +394,7 @@ function weeklyEmails_(today, owner) {
       items.push(trouble("The inbox couldn't be listed", String(e) + hint_(e, "").replace(/^(?=.)/, ". ")));
     }
   }
-  return deliveries(items, owner, today, receiptsNote(exporter, tabs.nudges));
+  return deliveries(items, owner, today, receiptsNote(exporter, tabs.nudges, today));
 }
 
 function today_() {

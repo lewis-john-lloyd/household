@@ -551,7 +551,7 @@ REPORTS = (
         {"kind": ("transfer", "card_payment", "reversal")},
     ),
     Table("transfers_unmatched", ("txn_id", "date", "account_id", "amount", "payee_raw", "run_id")),
-    # each account or history, with the name a person knows it by (an account's last four and its id, a
+    # each account or history, with the name a person knows it by (an account's id and its last four, a
     # company's name): an account's institution heads its downloads in the weekly email and on Status, and
     # download says the kind of file to get and how to name it, institution_download saying it once for an
     # institution whose accounts all download the same way; a history that comes by email (kind email)

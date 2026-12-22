@@ -667,7 +667,7 @@ function downloadsDue(coverage: unknown[][]): AttentionItem[] {
     const once = headed && has("institution_download") ? col(v, "institution_download") : "";
     const how = once || !has("download") ? "" : col(v, "download");
     const item: AttentionItem = {
-      // as a person knows it (an account's last four and its id, a company's name), when the table says
+      // as a person knows it (an account's id and its last four, a company's name), when the table says
       title: (has("name") && col(v, "name")) || source.charAt(0).toUpperCase() + source.slice(1),
       detail: reach + (waiting ? `; ${plural(waiting, "line waits", "lines wait")} for it` : "") + (how ? `. ${how}` : ""),
     };

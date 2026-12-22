@@ -77,11 +77,14 @@ def test_coverage_lists_what_is_due():
     assert (out.loc["card", "newest"], out.loc["card", "status"]) == ("2026-08-15", "due")  # August isn't all there
     assert out.loc["new", "status"] == "never downloaded"
     assert out.loc["paypal", "status"] == "ok"
-    assert (out.loc["venmo", "waiting_lines"], out.loc["venmo", "status"]) == (1, "never downloaded")
+    # venmo's receipts come by email: a line waiting for one is never a download due
+    assert (out.loc["venmo", "waiting_lines"], out.loc["venmo", "status"]) == (1, "waiting on email")
+    assert (out.loc["venmo", "kind"], out.loc["venmo", "waiting_since"]) == ("email", "2026-10-21")
+    assert (out.loc["paypal", "kind"], out.loc["amazon", "kind"]) == ("email", "explanation")
     assert out.loc["amazon", "status"] == "not used"
     # nothing has come for these accounts, so nothing says what kind of file they take; a history says its own
     assert out.loc["checking", "download"] == "" and out.loc["amazon", "download"].startswith("File: the zip from")
-    assert out.loc["venmo", "download"] == "No file: the receipt exporter brings Venmo's emails"
+    assert out.loc["venmo", "download"] == ""  # nothing to download
     # an account says whose it is; a history of orders or payments is no bank's
     assert list(out["institution"])[:3] == ["Acme Bank", "", ""] and out.loc["paypal", "institution"] == ""
 

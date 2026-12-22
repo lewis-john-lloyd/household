@@ -46,14 +46,15 @@ DOWNLOADS = {
     "usaa_csv": "File: CSV, with {account} in its name ({account}.csv)",
     "boa_csv": "File: CSV, one statement a file, under the bank's own name (it ends in the card's last four)",
 }
-# and for a history of orders or payments: the export to ask for, or that its emails are read as they come
+# and for a history of orders that is downloaded: the export to ask for
 SERVICE_DOWNLOADS = {
-    "paypal": "No file: the receipt exporter brings PayPal's emails (its activity download, a QIF, is still read)",
-    "amazon": "File: the zip from Request your data, or its Order History.csv and Refund Details.csv, under any name",
-    "venmo": "No file: the receipt exporter brings Venmo's emails",
-    "apple": "No file: the receipt exporter brings Apple's emailed receipts",
-    "google": "File: Google Takeout's zips with Google Pay and Google Play Store chosen, under any name",
+    "amazon": "File: the zip from Request your data, or its Order History.csv and Refund Details.csv, under any name"
 }
+# Histories the receipt exporter brings from email, a receipt at a time: there is nothing to download, so
+# none is ever asked for (a download of one dropped in the inbox is still read). What can need a person is a
+# line no receipt came for.
+EMAILED = ("paypal", "venmo", "apple", "google")
+WAITED = 30  # days a line may wait for an emailed receipt before it is worth saying
 TOLERANCE = 0.005
 PAY_WINDOW = (-3, 5)  # days from a stub's pay date to its deposit's posting date
 PAYCHECK_COLUMNS = ["date", "person", "employer", "amount", "txn_id", "account_id", "payee_raw", "status"]
@@ -140,22 +141,30 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
                 "status": status,
             }
         )
-    waiting = categorized[categorized["status"] == "waiting"]["decided_by"].value_counts()
+    waits = categorized[categorized["status"] == "waiting"]
+    waiting = waits["decided_by"].value_counts()
     for service in SERVICES:
         span = explained_coverage.get(service)
         count = int(waiting.get(f"waiting for {service}", 0))
         newest = span[1] if span else ""
-        status = ("due" if count else "ok") if span else ("never downloaded" if count else "not used")
+        since = ""
+        if count and "date" in waits.columns:  # the oldest line waiting for it
+            since = waits[waits["decided_by"] == f"waiting for {service}"]["date"].astype(str).str[:10].min()
+        if service in EMAILED:  # its receipts come by email: never a download due
+            status = "waiting on email" if count else ("ok" if span else "not used")
+        else:
+            status = ("due" if count else "ok") if span else ("never downloaded" if count else "not used")
         rows.append(
             {
                 "source": service,
-                "kind": "explanation",
+                "kind": "email" if service in EMAILED else "explanation",
                 "institution": "",  # a history of orders or payments: no bank's
                 "download": SERVICE_DOWNLOADS.get(service, ""),
                 "newest": newest,
                 "age_days": (today - pd.Timestamp(newest)).days if newest else "",
                 "due_after_days": "",
                 "waiting_lines": count,
+                "waiting_since": since,
                 "status": status,
             }
         )
@@ -170,6 +179,7 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
             "age_days",
             "due_after_days",
             "waiting_lines",
+            "waiting_since",
             "status",
         ],
     )

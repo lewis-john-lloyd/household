@@ -37,9 +37,9 @@ STALE_DAYS = 30
 LEAD_DAYS = 30
 NOTE_YEAR = re.compile(r"\bfsa\s*(20\d\d)\b", re.IGNORECASE)
 COLUMNS = ["key", "section", "name", "group", "under", "item", "detail", "show_from", "show_until", "link"]
-# what heads a download that has no institution: a history of orders or payments, and an account whose
-# institution the ledger doesn't say (the views' Status says the same: web/src/shape.ts)
-HISTORIES = "Order and payment histories"
+# what heads a download that has no institution: a history of orders, and an account whose institution the
+# ledger doesn't say (the views' Status says the same: web/src/shape.ts)
+HISTORIES = "Order histories"
 NO_INSTITUTION = "Institution not set"
 ROUTED = COLUMNS + ["to", "routing"]
 FSA_COLUMNS = ["year", "account", "elected", "reimbursed", "left", "claim_deadline"]
@@ -65,6 +65,7 @@ GROUPS = {  # the email's sections, in order
     "fsa": "Claim FSA reimbursements",
     "tax": "Change before the year's last paychecks",
     "download": "Download into the inbox",
+    "emailed": "Categorize lines no emailed receipt came for",
     "review": "Answer in Review",
     "subscriptions": "Recurring charges that changed price",
     "budget": "Budgets to check",
@@ -75,6 +76,7 @@ SECTIONS = {  # each group's section of the email, the sections in order
     "tax": "Taxes and benefits",
     "fsa": "Taxes and benefits",
     "download": "Books upkeep",
+    "emailed": "Books upkeep",
     "review": "Books upkeep",
     "subscriptions": "Spending",
     "budget": "Spending",
@@ -118,7 +120,7 @@ def _money(x):
 
 def _by_institution(coverage):
     """Coverage's rows, each with what heads it in the email (under): its institution, the accounts of one
-    institution together and the institutions in order, then the histories of orders and payments. A table
+    institution together and the institutions in order, then the histories of orders. A table
     with no institution column (an older one) keeps its order and has no headings."""
     rows = coverage.to_dict("records")
     if "institution" not in coverage.columns:
@@ -432,6 +434,27 @@ def build(
 
     if coverage is not None and len(coverage):
         for r in _by_institution(coverage):
+            if r.get("kind") == "email":
+                # its receipts come by email, so nothing is downloaded: what can need a person is a line that
+                # has waited a month for a receipt that may never come
+                emailed_key = alert_key("emailed", r["source"])
+                search = _view(params, "edit", "search")
+                line("emailed", emailed_key, r["source"], "no line has waited long for its emails", search)
+                count = int(float(r.get("waiting_lines") or 0))
+                since = _day(r.get("waiting_since", ""))
+                shown = since + timedelta(days=coverage_checks.WAITED) if since else None
+                if count and shown and (everything or today >= shown):
+                    add(
+                        "emailed",
+                        r["source"],
+                        f"{_lines(count)} {'has' if count == 1 else 'have'} waited since {since:%B} {since.day}, "
+                        f"{since.year} for an emailed receipt, which the receipt exporter brings by itself; "
+                        f"give {'it' if count == 1 else 'them'} a category in Search if none is coming",
+                        shown,
+                        link=search,
+                        key=emailed_key,
+                    )
+                continue
             source_key = alert_key("download", r["source"])
             under = r["under"]
             line("download", source_key, r["source"], "nothing waits for it", _view(params, "status"), under)

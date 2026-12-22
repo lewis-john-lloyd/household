@@ -354,7 +354,9 @@ test("downloads due sit under their institution, the histories after the account
       "run_id",
     ]),
     due("savings", "account", "Willow St Bank"),
-    due("paypal", "explanation", ""),
+    due("amazon", "explanation", ""),
+    // a history that comes by email is never a download, lines waiting for it or not
+    ["venmo", "email", "", "", "2001-01-31", 30, "", 2, "waiting on email", "r2"],
     due("checking", "account", "acme bank"),
     due("spare", "account", ""),
     due("card", "account", "Willow St Bank", "File: OFX or QFX (Quicken or Web Connect), under any name"),
@@ -368,7 +370,7 @@ test("downloads due sit under their institution, the histories after the account
       ["Willow St Bank", "Card"], // in order within one institution
       ["Willow St Bank", "Savings"],
       ["Institution not set", "Spare"],
-      ["Order and payment histories", "Paypal"],
+      ["Order histories", "Amazon"],
     ],
   );
   // a line says the file to get and how to name it, when the table says

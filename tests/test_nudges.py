@@ -298,14 +298,14 @@ def test_downloads_come_under_their_institution_the_histories_after_the_accounts
     coverage = pd.DataFrame(
         [
             due("savings", "account", "Willow St Bank"),
-            due("paypal", "explanation", ""),
+            due("amazon", "explanation", ""),
             due("checking", "account", "acme bank"),
             due("spare", "account", ""),
             due("card", "account", "Willow St Bank"),
             {"source": "house", "kind": "account", "institution": "acme bank", "newest": "2026-11-05"}
             | {"waiting_lines": 0, "status": "ok"},
-            {"source": "amazon", "kind": "explanation", "institution": "", "newest": "", "waiting_lines": 0}
-            | {"status": "not used"},
+            {"source": "paypal", "kind": "email", "institution": "", "newest": "2026-09-30", "waiting_lines": 0}
+            | {"status": "ok"},
         ]
     )
     rows = nudges.build(date(2026, 11, 6), params(), coverage=coverage)
@@ -314,13 +314,15 @@ def test_downloads_come_under_their_institution_the_histories_after_the_accounts
         ["Willow St Bank", "card"],
         ["Willow St Bank", "savings"],
         ["Institution not set", "spare"],  # said, so it can be set
-        ["Order and payment histories", "paypal"],
+        ["Order histories", "amazon"],
     ]
     # every line item says where it belongs, due or not, for the views' Alerts
     every = nudges.build(date(2026, 11, 6), params(), coverage=coverage, everything=True).set_index("key")
     assert every.at["download_house", "under"] == "acme bank"
-    assert (every.at["download_amazon", "under"], every.at["download_amazon", "show_from"]) == (
-        "Order and payment histories",
+    # a history that comes by email is no download: its line item is about lines left waiting, and is quiet
+    assert "download_paypal" not in every.index
+    assert (every.at["emailed_paypal", "group"], every.at["emailed_paypal", "show_from"]) == (
+        "Categorize lines no emailed receipt came for",
         "",
     )
     # a line says the kind of file to get and how to name it, when coverage says
@@ -333,8 +335,33 @@ def test_downloads_come_under_their_institution_the_histories_after_the_accounts
     # a table from before institutions were in it keeps its order and has no headings
     old = nudges.build(date(2026, 11, 6), params(), coverage=coverage.drop(columns=["kind", "institution"]))
     assert old[["under", "item"]].values.tolist() == [
-        ["", x] for x in ["savings", "paypal", "checking", "spare", "card"]
+        ["", x] for x in ["savings", "amazon", "checking", "spare", "card"]
     ]
+
+
+def test_a_line_that_waits_a_month_for_an_emailed_receipt_is_said_and_never_as_a_download():
+    def emailed(source, waiting, since):
+        return {"source": source, "kind": "email", "institution": "", "download": "", "newest": "2026-08-31"} | {
+            "waiting_lines": waiting,
+            "waiting_since": since,
+            "status": "waiting on email" if waiting else "ok",
+        }
+
+    coverage = pd.DataFrame(
+        [emailed("paypal", 2, "2026-10-01"), emailed("venmo", 0, ""), emailed("apple", 1, "2026-11-01")]
+    )
+    rows = nudges.build(date(2026, 11, 6), params(), coverage=coverage).set_index("key")
+    # old receipts alone ask for nothing; a line a month old does, and one newer does not yet
+    assert list(rows.index) == ["emailed_paypal"]
+    said = rows.loc["emailed_paypal"]
+    assert said["group"] == "Categorize lines no emailed receipt came for" and said["show_from"] == "2026-10-31"
+    assert said["detail"] == (
+        "2 lines have waited since October 1, 2026 for an emailed receipt, which the receipt exporter brings "
+        "by itself; give them a category in Search if none is coming"
+    )
+    every = nudges.build(date(2026, 11, 6), params(), coverage=coverage, everything=True).set_index("key")
+    assert every.at["emailed_apple", "show_from"] == "2026-12-01"  # in the table with its date, for the script
+    assert every.at["emailed_venmo", "detail"] == "no line has waited long for its emails"
 
 
 def test_a_setting_that_cant_be_used_is_in_the_next_email():

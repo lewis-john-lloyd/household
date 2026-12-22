@@ -39,6 +39,7 @@ const GROUP_ORDER = [  // the actions in a section in order; nudges.py names the
   "Run ingest, then compute",
   "Run compute",
   "Download into the inbox",
+  "Categorize lines no emailed receipt came for",
   "Answer in Review",
   "Check the weekly email",
 ];

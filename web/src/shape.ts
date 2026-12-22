@@ -617,9 +617,10 @@ function priceChangeItems(lines: string[]): AttentionItem[] {
     .filter((i) => i.title);
 }
 
-// What heads a download with no institution, as the weekly email has it (nudges.py): a history of orders or
-// payments, and an account whose institution the ledger doesn't say.
-const DOWNLOAD_HISTORIES = "Order and payment histories";
+// What heads a download with no institution, as the weekly email has it (nudges.py): a history of orders, and
+// an account whose institution the ledger doesn't say. A history that comes by email (kind email) is never a
+// download: its status is never due.
+const DOWNLOAD_HISTORIES = "Order histories";
 const DOWNLOAD_NO_INSTITUTION = "Institution not set";
 
 function downloadsDue(coverage: unknown[][]): AttentionItem[] {
@@ -645,7 +646,7 @@ function downloadsDue(coverage: unknown[][]): AttentionItem[] {
         detail: reach + (waiting ? `; ${plural(waiting, "line waits", "lines wait")} for it` : "") + (how ? `. ${how}` : ""),
       };
       if (headed)
-        item.under = col(v, "kind") === "explanation" ? DOWNLOAD_HISTORIES : col(v, "institution") || DOWNLOAD_NO_INSTITUTION;
+        item.under = col(v, "kind") === "account" ? col(v, "institution") || DOWNLOAD_NO_INSTITUTION : DOWNLOAD_HISTORIES;
       return item;
     });
   if (!headed) return items;

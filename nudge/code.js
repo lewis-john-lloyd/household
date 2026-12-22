@@ -5,8 +5,11 @@
  * Compute works out the list and publishes it to Reports as the nudges table (src/household/nudges.py):
  * each thing to do, under the action it calls for, with the dates between which it belongs in the email.
  * This script reads that table, keeps the rows whose dates take in today, and adds what only it can see
- * live: files that have sat in the inbox a month, files the last ingest refused, and an ingest a month old
- * that compute never followed. A thing goes in the email only when there is something to do about it.
+ * live: files that have sat in the inbox a month, files the last ingest refused, an ingest a month old
+ * that compute never followed, and a receipt exporter that has not finished a run for a few days (it says
+ * when it last did on a file of its own in the inbox). A thing goes in the email only when there is
+ * something to do about it; an email that goes anyway closes by saying when the exporter last ran and which
+ * histories need no download because their receipts come by email.
  *
  * Who gets what: each alert's line item (its key) names its people in the household settings, which compute
  * resolves into each row's addresses (`to`) and `routing`: sent, off (no one is emailed), or unassigned. An
@@ -14,7 +17,8 @@
  * ones marked so that Status, Alerts in the views can say who should get them.
  *
  * It reads; it never writes. Its permissions: Reports read-only (spreadsheets.readonly), the names and dates
- * of Drive files (drive.metadata.readonly, to see what waits in the inbox, never its contents), sending mail
+ * of Drive files (drive.metadata.readonly, to see what waits in the inbox and the exporter's word on its own
+ * file, never a file's contents), sending mail
  * as you (script.send_mail, to the addresses the household settings name and to you), and its own trigger
  * (script.scriptapp).
  *
@@ -28,6 +32,12 @@
 
 const STALE_DAYS = 30;  // as nudges.py: a thing is worth an email once it has been stale this long
 const DAY_MS = 24 * 60 * 60 * 1000;
+const OWN_PROPERTY = "household";  // a file one of the scripts keeps for itself carries it; ingest passes over these
+const EXPORTER_STATUS = "exporter_status";  // the receipt exporter's status file (exporter/code.js)
+const EXPORTER_SEARCHES = "receipt_searches";  // and its searches file: there is an exporter when this exists
+const EXPORTER_LATE = 3;  // as inbox.py: days without a finished run before the exporter is worth a word
+const EMAILED_KEY = /^emailed_(.+)$/;  // a history whose receipts come by email has a line item under this key
+const SERVICE_NAMES = { paypal: "PayPal", venmo: "Venmo", apple: "Apple", google: "Google", amazon: "Amazon" };
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 const SECTION_ORDER = ["Taxes and benefits", "Books upkeep", "Spending", "Home", "System"];  // as nudges.py
 const GROUP_ORDER = [  // the actions in a section in order; nudges.py names the ones that come from Reports
@@ -40,7 +50,9 @@ const GROUP_ORDER = [  // the actions in a section in order; nudges.py names the
   "Run compute",
   "Download into the inbox",
   "Categorize lines no emailed receipt came for",
+  "Check emailed receipts",
   "Answer in Review",
+  "Check the receipt exporter",
   "Check the weekly email",
 ];
 
@@ -91,7 +103,7 @@ function routed(item, nudges) {
  * Each person's email: [{to, subject, text, html}], one per address with something to do. An alert set to no
  * one is left out; an unassigned one goes to the owner, marked; the script's own trouble goes to the owner.
  */
-function deliveries(items, owner, today) {
+function deliveries(items, owner, today, note) {
   const by = {};
   const give = (address, item) => (by[address] = by[address] || []).push(item);
   for (const item of items) {
@@ -100,7 +112,7 @@ function deliveries(items, owner, today) {
     if (to.length) to.forEach((a) => give(a, item));
     else give(owner, Object.assign({}, item, { unassigned: item.routing !== "owner" }));
   }
-  return Object.keys(by).sort().map((address) => Object.assign({ to: address }, compose(by[address], today)));
+  return Object.keys(by).sort().map((address) => Object.assign({ to: address }, compose(by[address], today, note)));
 }
 
 /** The latest run_log row for a stage, or null. */
@@ -133,7 +145,70 @@ function behindItems(runLog, today) {
  * What has waited in the inbox a month: files the last ingest refused, each with its reason, and the rest
  * as one line asking for ingest. files: [{name, createdTime}] from the inbox and the folders in it.
  */
+function ownFile(f) {
+  return !!(f.properties && f.properties[OWN_PROPERTY]);
+}
+
+/**
+ * What the receipt exporter last said of itself on its status file: {ran_at, receipts, receipts_7d}, with
+ * installed true when its searches file is there. null when there is no exporter in the inbox at all.
+ */
+function exporterStatus(files) {
+  const mark = (f) => (f.properties || {})[OWN_PROPERTY];
+  const installed = files.some((f) => mark(f) === EXPORTER_SEARCHES);
+  let latest = null;
+  for (const f of files.filter((g) => mark(g) === EXPORTER_STATUS)) {
+    let said = null;
+    try {
+      said = JSON.parse(f.description || "");
+    } catch (e) {
+      said = null;
+    }
+    if (said && day(said.ran_at) && (!latest || String(said.ran_at) > latest.ran_at)) {
+      latest = { ran_at: String(said.ran_at), receipts: Number(said.receipts) || 0, receipts_7d: Number(said.receipts_7d) || 0 };
+    }
+  }
+  if (!latest && !installed) return null;
+  return Object.assign({ installed: true, ran_at: "" }, latest || {});
+}
+
+/** The exporter runs every day: a few days with no finished run, or none ever said, is worth a word. */
+function exporterItems(status, today) {
+  if (!status) return [];
+  const item = (detail) => [{ key: "exporter", section: "System", group: "Check the receipt exporter",
+                              item: "Receipt exporter", detail, link: "" }];
+  if (!status.ran_at) {
+    return item("it has never said it finished a run: push its current code, or run exportReceipts once in its project");
+  }
+  const days = Math.round((Date.parse(today) - Date.parse(day(status.ran_at))) / DAY_MS);
+  if (days <= EXPORTER_LATE) return [];
+  return item("it last finished a run on " + longDate(status.ran_at) + ", " + days + " days ago, and it runs every day: " +
+              "look at its executions in Apps Script. Emailed receipts wait until it runs again");
+}
+
+/**
+ * The email's closing word on receipts that come by email: when the exporter last ran, and which histories
+ * need no download because of it. "" when there is nothing to say (no exporter, and no such history).
+ */
+function receiptsNote(status, nudges) {
+  const names = [];
+  for (const n of nudges) {
+    const m = EMAILED_KEY.exec(n.key || "");
+    const name = m ? SERVICE_NAMES[m[1]] || m[1] : "";
+    if (name && names.indexOf(name) < 0) names.push(name);
+  }
+  const listed = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names.join("");
+  const ran = status && status.ran_at
+    ? "the exporter last ran on " + longDate(status.ran_at) +
+      " and brought " + status.receipts_7d + (status.receipts_7d === 1 ? " receipt" : " receipts") + " in the week before"
+    : "";
+  const none = listed ? listed + (names.length === 1 ? " needs" : " need") + " no download" : "";
+  if (!ran && !none) return "";
+  return "Receipts by email: " + [ran, none].filter(Boolean).join(". ") + ".";
+}
+
 function inboxItems(files, runLog, today) {
+  files = files.filter((f) => !ownFile(f));  // a script's own file is not a download waiting to be read
   const refused = {};
   for (const f of detailOf(lastRun(runLog, "ingest")).files || []) {
     if (f.file && f.status && ["ingested", "already_present"].indexOf(f.status) < 0) refused[f.file] = f.reason || f.status;
@@ -161,7 +236,7 @@ function escapeHtml(text) {
  * together under that name, in the order the names first come. An item marked unassigned says no one is set
  * to get it.
  */
-function compose(items, today) {
+function compose(items, today, note) {
   if (!items.length) return null;
   const rank = (list, name) => (list.indexOf(name) < 0 ? list.length : list.indexOf(name));
   const groupOf = (i) => i.section + "\n" + i.group;
@@ -226,8 +301,13 @@ function compose(items, today) {
   const footer = (unassigned ? "No one is set to get " + (unassigned === 1 ? "one of these" : unassigned + " of these") +
                   ", so they come to you: choose who gets each on Status, Alerts in the views. " : "") +
                  "As of " + longDate(today) + ". Sent on Saturdays only when something of yours needs doing.";
+  if (note) {
+    text.push(note, "");
+    html.push('<p style="color:#49454f;font-size:12px;margin:24px 0 0">' + escapeHtml(note) + "</p>");
+  }
   text.push(footer);
-  html.push('<p style="color:#49454f;font-size:12px;margin-top:24px">' + escapeHtml(footer) + "</p></div>");
+  html.push('<p style="color:#49454f;font-size:12px;margin-top:' + (note ? "4px" : "24px") + '">' + escapeHtml(footer) +
+            "</p></div>");
   return { subject, text: text.join("\n"), html: html.join("") };
 }
 
@@ -254,7 +334,8 @@ function listInbox_(folderId) {
     let token = null;
     do {
       const page = Drive.Files.list({ q: "'" + parent + "' in parents and trashed = false", pageSize: 200,
-                                      fields: "nextPageToken, files(id, name, mimeType, createdTime)", pageToken: token });
+                                      fields: "nextPageToken, files(id, name, mimeType, createdTime, description, properties)",
+                                      pageToken: token });
       for (const f of page.files || []) files.push(f);
       token = page.nextPageToken;
     } while (token);
@@ -294,14 +375,18 @@ function weeklyEmails_(today, owner) {
   reportItems(tabs.nudges, today).forEach((i) => items.push(i));
   behindItems(tabs.run_log, today).forEach((i) => items.push(routed(i, tabs.nudges)));
   const inbox = detailOf(lastRun(tabs.run_log, "ingest")).inbox;
+  let exporter = null;
   if (inbox) {
     try {
-      inboxItems(listInbox_(inbox), tabs.run_log, today).forEach((i) => items.push(routed(i, tabs.nudges)));
+      const files = listInbox_(inbox);
+      inboxItems(files, tabs.run_log, today).forEach((i) => items.push(routed(i, tabs.nudges)));
+      exporter = exporterStatus(files);
+      exporterItems(exporter, today).forEach((i) => items.push(routed(i, tabs.nudges)));
     } catch (e) {
       items.push(trouble("The inbox couldn't be listed", String(e) + hint_(e, "").replace(/^(?=.)/, ". ")));
     }
   }
-  return deliveries(items, owner, today);
+  return deliveries(items, owner, today, receiptsNote(exporter, tabs.nudges));
 }
 
 function today_() {

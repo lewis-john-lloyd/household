@@ -608,6 +608,25 @@ def _checks(c: Compute, books, effective, categorized):
     sheets.replace_table(reports, schema.table(schema.REPORTS, "coverage"), due.assign(run_id=run_id))
     to_get = due[due["status"].isin(["due", "never downloaded"])]
     say(log, f"coverage: {len(to_get)} downloads due" + (": " + ", ".join(to_get["source"]) if len(to_get) else ""))
+    missed = due[pd.to_numeric(due["unexplained_lines"], errors="coerce").fillna(0) >= checks.UNEXPLAINED_MIN]
+    for row in missed.to_dict("records"):
+        say(
+            log,
+            f"receipts: {row['source']}: {int(row['unexplained_lines'])} lines in the last {checks.UNEXPLAINED_DAYS} "
+            f"days had no emailed receipt, the newest on {row['unexplained_latest']}",
+            "WARN",
+        )
+    c.things["receipts_missing"] = [
+        {
+            "title": str(row["source"]),
+            "date": str(row["unexplained_latest"]),  # worded by the page
+            "detail": f"{logs.counted(int(row['unexplained_lines']), 'line')} in the last {checks.UNEXPLAINED_DAYS} "
+            "days had no emailed receipt. Forward its receipts here if they go to another mailbox; if they came "
+            "here, its email may have changed and the reader skips it",
+            "link": "",
+        }
+        for row in missed.to_dict("records")
+    ]
     balanced = checks.balance_check(read_ledger(ledger, "balances"), effective)
     sheets.replace_table(reports, schema.table(schema.REPORTS, "balance_check"), balanced.assign(run_id=run_id))
     off = balanced[balanced["status"].str.startswith("off")]
@@ -653,7 +672,7 @@ def _checks(c: Compute, books, effective, categorized):
             f"  {row['date']} {row['person']} ({row['employer']}): net pay {row['amount']:,.2f} "
             "never arrived in an account",
         )
-    return {"due": due, "to_get": to_get, "off": off, "forgot": forgot, "lost": lost}
+    return {"due": due, "to_get": to_get, "off": off, "forgot": forgot, "lost": lost, "missed": missed}
 
 
 @timed
@@ -1039,8 +1058,9 @@ def _elections(c: Compute, result, year, books, stubs, jobs):
 
 
 @timed
-def _settings_and_receipts(c: Compute, params):
-    """Settings that can't be used, and the receipt exporter's searches (written to its file in Drive)."""
+def _settings_and_receipts(c: Compute, params, result):
+    """Settings that can't be used, the receipt exporter's searches (written to its file in Drive), and when the
+    exporter last said it finished a run (read from its status file)."""
     reports, run_id, log, session = c.reports, c.run_id, c.log, c.session
     for key, v, problem in settings.check(params):
         say(log, f"settings: {key} {v!r} {problem}")
@@ -1057,6 +1077,31 @@ def _settings_and_receipts(c: Compute, params):
             say(log, "receipt_searches: the exporter has no searches file yet; run exportReceipts once, then compute")
     except Exception as e:  # the rest of compute goes on: the exporter keeps the searches it was last given
         say(log, f"receipt_searches: could not write the exporter's searches file: {e}", "WARN")
+        return
+    if not written:
+        return
+    try:
+        status = inbox.read_exporter_status(session.drive())
+    except Exception as e:
+        say(log, f"receipt exporter: could not read its status file: {e}", "WARN")
+        return
+    late = ""
+    if status is None:
+        late = "it has never said it finished a run: push its current code, or run exportReceipts once in its project"
+    else:
+        result["exporter"] = status
+        days = (date.fromisoformat(c.today) - date.fromisoformat(status["ran_at"][:10])).days
+        say(
+            log,
+            f"receipt exporter: last finished a run on {status['ran_at'][:10]}, "
+            f"{logs.counted(status['receipts_7d'], 'receipt')} in the week before",
+        )
+        if days > inbox.EXPORTER_LATE:
+            late = f"it last finished a run {days} days ago and runs every day: look at its executions in Apps Script"
+    if late:
+        say(log, f"receipt exporter: {late}", "WARN")
+        result["exporter_late"] = 1
+        c.things["exporter_late"] = [{"title": "Receipt exporter", "detail": late, "link": ""}]
 
 
 @timed
@@ -1326,6 +1371,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
         "subscription_price_changes": len(changed),
         "review_open_lines": counts["open_lines"],
         "downloads_due": len(checked["to_get"]),
+        "receipts_missing": len(checked["missed"]),
         "balances_off": len(checked["off"]),
         "stubs_missing": len(checked["forgot"]),
         "pay_not_deposited": len(checked["lost"]),
@@ -1351,7 +1397,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
         _withholding_backtests(c, result, stubs, decisions)
         tax_plan, tax_elections = _projection(c, result, books, stubs, jobs, facts, form_8949)
         _pay_plan(c, books, stubs, jobs, actuals)
-    _settings_and_receipts(c, params)
+    _settings_and_receipts(c, params, result)
     tests = _home_tests(c, params)
     medical_lines = _medical(c, books, categorized, facts)
     _nudges(

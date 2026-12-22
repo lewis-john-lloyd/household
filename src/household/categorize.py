@@ -368,6 +368,14 @@ def _waiting(payee):
     return next((service for service, pattern in WAITING if pattern.search(upper)), "")
 
 
+def needs_naming(payee):
+    """The history (paypal, venmo, ...) a line's payee names without saying who was paid or what was bought,
+    so that only the history's own receipt can say; "" for any other line."""
+    service = _waiting(payee)
+    named_already = service == "paypal" and NAMES_MERCHANT.match(str(payee).upper())
+    return "" if named_already else service
+
+
 def household_parameter(parameters, key, default=""):
     """A household setting from the parameters table (jurisdiction "household", no year)."""
     if parameters is None or parameters.empty:

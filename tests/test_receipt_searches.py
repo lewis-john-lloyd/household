@@ -116,3 +116,26 @@ def test_no_searches_file_yet_writes_nothing_and_too_many_searches_are_refused_n
     )
     with pytest.raises(ValueError, match="over 4000"):
         inbox.write_receipt_searches(Drive([]), many)
+
+
+STATUS = {"household": "exporter_status"}
+
+
+def test_the_exporter_s_status_is_read_from_its_own_file_and_ingest_passes_over_it():
+    said = {"version": 1, "ran_at": "2026-10-15T07:00:00.000Z", "receipts": 2, "receipts_7d": 9, "unreadable": "x"}
+    drive = Drive(
+        [
+            {"id": "t0", "name": "status.json", "parent": "box", "properties": STATUS, "description": "not json"},
+            {"id": "t1", "name": "status.json", "parent": "box", "properties": STATUS, "description": json.dumps(said)},
+            {"id": "t2", "name": "status.json", "parent": "box", "properties": STATUS, "description": '{"ran_at": 5}'},
+            {"id": "r1", "name": "receipts_1.txt", "parent": "box", "mimeType": "text/plain"},
+        ]
+    )
+    assert [f["id"] for f in inbox.list_files(drive, "box")] == ["r1"]
+    assert inbox.read_exporter_status(drive) == {
+        "ran_at": "2026-10-15T07:00:00",
+        "receipts": 2,
+        "receipts_7d": 9,
+        "unreadable": 0,  # a count that isn't one reads as none
+    }
+    assert inbox.read_exporter_status(Drive([])) is None  # it has never said

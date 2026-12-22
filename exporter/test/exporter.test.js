@@ -42,6 +42,8 @@ function exporter(mailbox, props = {},
   const files = [];
   const logs = [];
   const triggers = [];
+  const stamps = [];  // the status file: each description written to it, in order
+  const status = { id: null, trashed: false, parents: ["folder"] };
   const fetch = (id) => {
     const m = mailbox[id];
     if (m === undefined) throw new Error("API call to gmail.users.messages.get failed with error: Requested entity was not found.");
@@ -67,11 +69,24 @@ function exporter(mailbox, props = {},
     } } },
     Drive: { Files: {
       create: (meta, blob) => {
+        if ((meta.properties || {}).household === "exporter_status") {
+          status.id = "status" + (stamps.length + 1);
+          status.trashed = false;
+          status.parents = meta.parents;
+          stamps.push(meta.description);
+          return { id: status.id };
+        }
         if (meta.mimeType === "application/json") { made.push(meta); return { id: "searches-new" }; }
         files.push({ name: meta.name, text: blob ? blob.text : "" });
         return { id: "file" + files.length };
       },
+      update: (meta, id) => {
+        if (id !== status.id) throw new Error("update of a file the exporter did not make: " + id);
+        stamps.push(meta.description);
+        return { id };
+      },
       get: (id, opts) => {
+        if (id === status.id) return { id, trashed: status.trashed, parents: status.parents };
         reads.push([id, opts && opts.fields]);
         return id === store.SEARCHES_ID ? { id, trashed: false, description, parents: searchesParents, lastModifyingUser: modifiedBy }
           : { id, trashed: false };
@@ -101,10 +116,55 @@ function exporter(mailbox, props = {},
   vm.createContext(context);
   vm.runInContext(CODE, context);
   return { run: () => context.exportReceipts(), installTrigger: () => context.installTrigger(), store, files, logs, triggers, reads, made, context,
+           stamps, status,
            decode: (d) => context.decode_(d), body: (p) => context.body_(p) };
 }
 
 const RECEIPT = "Rolled Oats 4.00 F\nTOTAL 4.00";
+
+test("every run that finishes says so on the status file, made once and written again after", () => {
+  const mailbox = { m001: message("m001", "2026-10-10T12:00:00Z", RECEIPT) };
+  const first = exporter(mailbox);
+  first.run();
+  assert.equal(first.store.STATUS_ID, "status1");
+  assert.deepEqual(JSON.parse(first.stamps[0]),
+                   { version: 1, ran_at: "2026-10-15T00:00:00.000Z", receipts: 1, receipts_7d: 1, unreadable: 0 });
+  first.run();  // nothing new to export: the run still finished, and says so on the same file
+  assert.equal(first.stamps.length, 2);
+  assert.equal(first.store.STATUS_ID, "status1");
+  assert.equal(JSON.parse(first.stamps[1]).receipts, 0);
+  assert.equal(JSON.parse(first.stamps[1]).receipts_7d, 1);  // the week still counts the first run's
+  assert.equal(first.files.length, 1);  // the status file is not a receipts file
+});
+
+test("the week's count drops days older than seven and ignores a count it can't read", () => {
+  const mailbox = { m001: message("m001", "2026-10-14T12:00:00Z", RECEIPT), m002: message("m002", "2026-10-14T13:00:00Z", RECEIPT) };
+  const run = exporter(mailbox, { BROUGHT: JSON.stringify({ "2026-10-08": 5, "2026-10-09": 3, "2026-10-14": 1 }) });
+  run.run();
+  assert.equal(JSON.parse(run.stamps[0]).receipts_7d, 6);  // the 9th and 14th, and today's two
+  assert.deepEqual(JSON.parse(run.store.BROUGHT), { "2026-10-09": 3, "2026-10-14": 1, "2026-10-15": 2 });
+  const broken = exporter(mailbox, { BROUGHT: "not json" });
+  broken.run();
+  assert.equal(JSON.parse(broken.stamps[0]).receipts_7d, 2);
+});
+
+test("a status file trashed or moved out of the folder is made again", () => {
+  const run = exporter({});
+  run.run();
+  run.status.trashed = true;
+  run.run();
+  assert.equal(run.store.STATUS_ID, "status2");
+  run.status.parents = ["elsewhere"];
+  run.run();
+  assert.equal(run.store.STATUS_ID, "status3");
+  assert.equal(run.stamps.length, 3);
+});
+
+test("a run that fails leaves no stamp, so a broken exporter reads as one that stopped", () => {
+  const run = exporter({}, {}, "not the list compute writes");
+  assert.throws(() => run.run());
+  assert.equal(run.stamps.length, 0);
+});
 
 test("an unreadable receipt is not lost when later receipts move the search window past it", () => {
   // the reviewer's case: October 1 can't be read, October 10 can; the next search starts October 7

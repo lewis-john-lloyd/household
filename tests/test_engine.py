@@ -634,3 +634,34 @@ def test_the_retirement_simulation_is_kept_while_nothing_it_rests_on_changes(ses
     raw.tabs["retirement_plan"].rows = raw.tabs["retirement_plan"].rows[:1]  # a tab cleared since
     compute("run-5")
     assert len(ran) == 3 and len(raw.tabs["retirement_plan"].rows) == 2
+
+
+def test_compute_says_when_the_receipt_exporter_last_ran_and_when_it_has_stopped(session, monkeypatch):
+    from datetime import date, timedelta
+
+    drop(session, "accounts_seed.csv", "text/csv")
+    engine.ingest_inbox(session, session.root, run_id="run-1", log=None)
+
+    def said(days_ago):
+        ran = (date.today() - timedelta(days=days_ago)).isoformat() + "T07:00:00"
+        return {"ran_at": ran, "receipts": 1, "receipts_7d": 4, "unreadable": 0}
+
+    monkeypatch.setattr(inbox, "write_receipt_searches", lambda drive, searches: 1)
+    monkeypatch.setattr(inbox, "read_exporter_status", lambda drive: said(1))
+    result = engine.compute_all(session, session.root, run_id="run-2", log=None)
+    assert result["exporter"] == said(1) and "exporter_late" not in result
+    assert "exporter_late" not in result["things"]
+    # a week without a finished run, from a script that runs every day
+    monkeypatch.setattr(inbox, "read_exporter_status", lambda drive: said(7))
+    result = engine.compute_all(session, session.root, run_id="run-3", log=None)
+    assert result["exporter_late"] == 1
+    (thing,) = result["things"]["exporter_late"]
+    assert thing["title"] == "Receipt exporter" and thing["detail"].startswith("it last finished a run 7 days ago")
+    # an exporter from before it kept a status file has never said
+    monkeypatch.setattr(inbox, "read_exporter_status", lambda drive: None)
+    result = engine.compute_all(session, session.root, run_id="run-4", log=None)
+    assert result["exporter_late"] == 1 and "exporter" not in result
+    # and with no exporter set up (no searches file), nothing is said of it
+    monkeypatch.setattr(inbox, "write_receipt_searches", lambda drive, searches: 0)
+    result = engine.compute_all(session, session.root, run_id="run-5", log=None)
+    assert "exporter_late" not in result and "exporter" not in result

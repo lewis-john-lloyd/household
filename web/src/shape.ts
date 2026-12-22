@@ -484,6 +484,9 @@ interface Status {
   // the release that made these reports and the one these views were built from ("" when it isn't known), and
   // what to do when they differ ("" when they agree)
   versions: { engine: string; views: string; note: string };
+  // when the receipt exporter last finished a run and the receipts of the week before, as the last compute read
+  // them from its status file; null when it has never said (or there is none)
+  exporter: { ranAt: string; receipts7d: number } | null;
   projection: [string, number][]; // scenario, owe (positive) or refund (negative)
   projectionYear: string;
   wiProjection: number | null; // Wisconsin, owed (positive) or refund (negative)
@@ -498,6 +501,15 @@ const RUN_NOTES_COLUMNS = ["run_id", "stage", "at", "n", "message"];
 const CHECKS: [string, string, string, string | RegExp, string][] = [
   ["review_open_lines", "line needs a category", "lines need a category", "categories since", "review"],
   ["downloads_due", "download due", "downloads due", "coverage:", ""],
+  [
+    "receipts_missing",
+    "history's emailed receipts stopped coming",
+    "histories' emailed receipts stopped coming",
+    "receipts:",
+    "",
+  ],
+  // as the last compute saw it; the weekly email looks at the exporter's own word each Saturday
+  ["exporter_late", "receipt exporter has not run lately", "receipt exporters have not run lately", /^receipt exporter: it /, ""],
   ["balances_off", "balance disagrees with the ledger", "balances disagree with the ledger", "balance_check:", ""],
   ["stubs_missing", "pay deposit has no stub", "pay deposits have no stub", "paychecks:", ""],
   ["pay_not_deposited", "pay stub has no deposit", "pay stubs have no deposit", "paychecks:", ""],
@@ -714,6 +726,13 @@ function thingsOf(summary: Record<string, unknown>, key: string): AttentionItem[
     .filter((i) => i.title);
 }
 
+function exporterOf(said: unknown): { ranAt: string; receipts7d: number } | null {
+  if (!said || typeof said !== "object") return null;
+  const s = said as { ran_at?: unknown; receipts_7d?: unknown };
+  const ranAt = String(s.ran_at ?? "");
+  return /^\d{4}-\d{2}-\d{2}/.test(ranAt) ? { ranAt, receipts7d: Number(s.receipts_7d) || 0 } : null;
+}
+
 /** The lines a check's card speaks for: each line that says it, and the indented lines under it (they belong
  * to the line above, as the engine log shows them). */
 function linesAbout(lines: string[], says: string | RegExp): string[] {
@@ -870,6 +889,7 @@ function parseStatus(
     warnings,
     stale: !!(ingest && compute && ingest.at > compute.at),
     versions: { engine, views: "", note: "" }, // the server says which release it is (getStatus)
+    exporter: exporterOf(compute ? compute.summary.exporter : null),
     projection,
     projectionYear: compute && compute.summary.projection_year ? String(compute.summary.projection_year) : "",
     wiProjection: compute && typeof compute.summary.wi_projection === "number" ? Number(compute.summary.wi_projection) : null,

@@ -216,6 +216,12 @@ function fillPeriods(list: string[]) {
   });
 }
 
+/** A day without a time ("Oct 15, 2026"), from an ISO date or time; the text itself when it is neither. */
+function dayOf(at: string) {
+  var d = new Date(at.slice(0, 10) + "T12:00:00");
+  return isNaN(d.getTime()) ? at : d.toLocaleDateString([], { dateStyle: "medium" });
+}
+
 function when(at: string) {
   var d = new Date(at);
   return isNaN(d.getTime()) ? at : d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
@@ -243,6 +249,7 @@ var ICONS: Record<string, string> = {
   error: "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z",
   trending: "M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z",
   open: "M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z",
+  mail: "M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z",
   sync: "M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z",
 };
 var CARD_ICON: Record<string, string> = {
@@ -464,6 +471,21 @@ function drawStatus(status: Status) {
   status.stages.forEach(function (s) {
     runs.appendChild(chip("sync", STAGE_NAME[s.stage] + " " + when(s.at)));
   });
+  // the receipt exporter's last finished run, as the last compute read it: emailed receipts come by it
+  if (status.exporter) {
+    var exported = chip(
+      "mail",
+      "Receipt exporter ran " +
+        dayOf(status.exporter.ranAt) +
+        ": " +
+        status.exporter.receipts7d.toLocaleString() +
+        (status.exporter.receipts7d === 1 ? " receipt" : " receipts") +
+        " that week",
+    );
+    exported.title = "As the last compute saw it. The exporter runs every day, and the weekly email says when it stops.";
+    exported.id = "status-exporter";
+    runs.appendChild(exported);
+  }
   // which release made the reports and which these views are, and what to do when they differ
   var versions = byId("status-versions");
   if (status.versions.engine) runs.appendChild(el("span", "Engine " + status.versions.engine, "chip"));

@@ -41,6 +41,7 @@ COLUMNS = ["key", "section", "name", "group", "under", "item", "detail", "show_f
 # ledger doesn't say (the views' Status says the same: web/src/shape.ts)
 HISTORIES = "Order histories"
 NO_INSTITUTION = "Institution not set"
+MISSED = "Emailed receipts that stopped coming"
 ROUTED = COLUMNS + ["to", "routing"]
 FSA_COLUMNS = ["year", "account", "elected", "reimbursed", "left", "claim_deadline"]
 ACCOUNTS = {  # account: (its name, the pay stub line matcher, its categories setting, its deadline setting, its
@@ -66,6 +67,7 @@ GROUPS = {  # the email's sections, in order
     "tax": "Change before the year's last paychecks",
     "download": "Download into the inbox",
     "emailed": "Categorize lines no emailed receipt came for",
+    "receipts": "Check emailed receipts",
     "review": "Answer in Review",
     "subscriptions": "Recurring charges that changed price",
     "budget": "Budgets to check",
@@ -77,6 +79,7 @@ SECTIONS = {  # each group's section of the email, the sections in order
     "fsa": "Taxes and benefits",
     "download": "Books upkeep",
     "emailed": "Books upkeep",
+    "receipts": "Books upkeep",
     "review": "Books upkeep",
     "subscriptions": "Spending",
     "budget": "Spending",
@@ -89,6 +92,7 @@ SECTION_ORDER = ["Taxes and benefits", "Books upkeep", "Spending", "Home", "Syst
 LIVE = [
     ("inbox", "Books upkeep", "Files waiting in the inbox", "files a month in the inbox, or refused by ingest"),
     ("compute", "Books upkeep", "Reports behind the ledger", "an ingest a month old that compute never followed"),
+    ("exporter", "System", "The receipt exporter", "a receipt exporter that has not finished a run in three days"),
     ("email", "System", "The weekly email's own trouble", "Reports or the inbox it can't read"),
 ]
 MIN_401K_GAP = 100  # dollars a 401(k) projection may miss its limit by before it is worth an email
@@ -453,6 +457,31 @@ def build(
                         shown,
                         link=search,
                         key=emailed_key,
+                    )
+                # and receipts that should have come and didn't: enough of them says its emails go to another
+                # mailbox, or its reader no longer reads them. One line item for them all.
+                line(
+                    "receipts",
+                    "receipts",
+                    MISSED,
+                    "every history's emailed receipts are arriving",
+                    _view(params, "status"),
+                )
+                missed = int(float(r.get("unexplained_lines") or 0))
+                latest = _day(r.get("unexplained_latest", ""))
+                if missed >= coverage_checks.UNEXPLAINED_MIN and latest:
+                    add(
+                        "receipts",
+                        r["source"],
+                        f"{_lines(missed)} in the last {coverage_checks.UNEXPLAINED_DAYS} days had no emailed "
+                        f"receipt, the newest on {latest:%B} {latest.day}, {latest.year}. If the receipts went to "
+                        "another mailbox, forward them to this one; if they came here, the sender may have changed "
+                        "its email and the reader no longer reads it",
+                        latest,
+                        latest + timedelta(days=coverage_checks.WAITED),
+                        link=_view(params, "status"),
+                        key="receipts",
+                        name=MISSED,
                     )
                 continue
             source_key = alert_key("download", r["source"])

@@ -552,7 +552,8 @@ REPORTS = (
     Table("transfers_unmatched", ("txn_id", "date", "account_id", "amount", "payee_raw", "run_id")),
     # each account or history: an account's institution heads its downloads in the weekly email and on Status,
     # and download says the kind of file to get and how to name it; a history that comes by email (kind email)
-    # is never a download, and waiting_since is the oldest line waiting for one of its receipts
+    # is never a download, waiting_since is the oldest line waiting for one of its receipts, and
+    # unexplained_lines counts the recent lines a receipt should have named and none did
     Table(
         "coverage",
         (
@@ -565,6 +566,8 @@ REPORTS = (
             "due_after_days",
             "waiting_lines",
             "waiting_since",
+            "unexplained_lines",
+            "unexplained_latest",
             "status",
             "run_id",
         ),

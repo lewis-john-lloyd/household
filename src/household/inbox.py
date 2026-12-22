@@ -108,6 +108,47 @@ def write_receipt_searches(drive, searches):
     return len(found)
 
 
+STATUS_PROPERTY = ("household", "exporter_status")  # the exporter's status file (exporter/code.js makes it)
+EXPORTER_LATE = 3  # days without a finished run before the exporter is worth a word: it runs every day
+
+
+def read_exporter_status(drive):
+    """What the receipt exporter last said of itself on its status file: {"ran_at", "receipts", "receipts_7d",
+    "unreadable"}, or None when it has never said (no file, or a description that isn't its own)."""
+    import json
+
+    key, value = STATUS_PROPERTY
+    found = (
+        drive.files()
+        .list(
+            q=f"properties has {{ key='{key}' and value='{value}' }} and trashed = false",
+            fields="files(id,description)",
+            pageSize=10,
+        )
+        .execute(num_retries=RETRIES)
+        .get("files", [])
+    )
+    said = []
+    for f in found:
+        try:
+            status = json.loads(f.get("description") or "")
+        except ValueError:
+            continue
+        if isinstance(status, dict) and str(status.get("ran_at", ""))[:10].count("-") == 2:
+            said.append(status)
+    if not said:
+        return None
+    latest = max(said, key=lambda s: str(s["ran_at"]))
+
+    def count(name):
+        try:
+            return max(int(latest.get(name) or 0), 0)
+        except (TypeError, ValueError):
+            return 0
+
+    return {"ran_at": str(latest["ran_at"])[:19]} | {k: count(k) for k in ("receipts", "receipts_7d", "unreadable")}
+
+
 PARCELS_PROPERTY = ("household", "parcels")  # the county check's parcels file (assessor/code.js makes it)
 
 

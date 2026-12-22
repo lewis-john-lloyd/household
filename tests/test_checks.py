@@ -122,6 +122,33 @@ def test_coverage_says_the_file_each_account_takes_from_the_reader_that_took_its
     assert how["spare"] == ""  # no file and no institution: nothing to go by
 
 
+def test_coverage_counts_the_lines_a_receipt_should_have_named_and_did_not():
+    def line(n, day, raw, text=None):
+        return {"txn_id": f"t{n}", "date": day, "account_id": "card", "amount": -5.0, "payee_raw": raw} | {
+            "payee_text": text or raw,
+            "status": "decided",
+            "decided_by": "you",
+        }
+
+    categorized = pd.DataFrame(
+        [
+            line(1, "2026-10-02", "PAYPAL INST XFER"),  # names no one: only a receipt could
+            line(2, "2026-10-05", "PAYPAL INST XFER", "QUILL & INK"),  # a receipt named it
+            line(3, "2026-10-06", "PAYPAL *QUILL INK"),  # names who was paid itself
+            line(4, "2026-10-20", "PAYPAL INST XFER"),  # after the newest receipt: it still waits
+            line(5, "2026-06-01", "PAYPAL INST XFER"),  # too long ago to say anything about now
+            line(6, "2026-10-03", "VENMO PAYMENT"),
+        ]
+    )
+    accounts = ACCOUNTS.iloc[0:0]
+    spans = {"paypal": ("2025-01-01", "2026-10-10"), "venmo": ("2025-01-01", "2026-10-10")}
+    txns = pd.DataFrame(columns=["date", "account_id"])
+    out = checks.coverage(accounts, txns, txns, pd.DataFrame(), categorized, spans, "2026-10-26").set_index("source")
+    assert (out.at["paypal", "unexplained_lines"], out.at["paypal", "unexplained_latest"]) == (1, "2026-10-02")
+    assert (out.at["venmo", "unexplained_lines"], out.at["venmo", "unexplained_latest"]) == (1, "2026-10-03")
+    assert out.at["apple", "unexplained_lines"] == 0 and out.at["amazon", "unexplained_lines"] == ""
+
+
 def test_balances_must_imply_one_opening():
     txns = pd.DataFrame(
         [

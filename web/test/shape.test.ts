@@ -289,6 +289,49 @@ const REVIEW: unknown[][] = [
   ["t9", "hobby", 1, "line", "r2"],
 ];
 
+test("status says when the receipt exporter last ran, and makes a card when it stopped or receipts did", () => {
+  const log = (summary: Record<string, unknown>): unknown[][] => [
+    RUN_LOG[0],
+    ["r2", "2001-03-02T07:00:00+00:00", "compute", JSON.stringify(summary)],
+  ];
+  const notes: unknown[][] = [
+    RUN_NOTES[0],
+    [
+      "r2",
+      "compute",
+      "2001-03-02T07:00:00+00:00",
+      0,
+      "receipt exporter: last finished a run on 2001-02-20, 4 receipts in the week before",
+    ],
+    ["r2", "compute", "2001-03-02T07:00:00+00:00", 1, "receipt exporter: it last finished a run 10 days ago and runs every day"],
+    ["r2", "compute", "2001-03-02T07:00:00+00:00", 2, "receipts: paypal: 4 lines in the last 90 days had no emailed receipt"],
+  ];
+  const fine = shape.parseStatus(log({ exporter: { ran_at: "2001-03-01T07:00:00", receipts: 1, receipts_7d: 4 } }), notes);
+  assert.deepEqual(fine.exporter, { ranAt: "2001-03-01T07:00:00", receipts7d: 4 });
+  assert.deepEqual(fine.attention, []);
+  assert.equal(shape.parseStatus(log({ exporter: { ran_at: "soon" } }), notes).exporter, null);
+  assert.equal(shape.parseStatus(log({}), notes).exporter, null);
+  const stopped = shape.parseStatus(
+    log({
+      exporter: { ran_at: "2001-02-20T07:00:00", receipts_7d: 4 },
+      exporter_late: 1,
+      receipts_missing: 1,
+      things: {
+        exporter_late: [{ title: "Receipt exporter", detail: "it last finished a run 10 days ago", link: "" }],
+        receipts_missing: [{ title: "paypal", date: "2001-02-10", detail: "4 lines had no emailed receipt", link: "" }],
+      },
+    }),
+    notes,
+  );
+  assert.deepEqual(
+    stopped.attention.map((a) => [a.key, a.count, a.label, a.items.map((i) => i.title), a.flags.length]),
+    [
+      ["receipts_missing", 1, "history's emailed receipts stopped coming", ["paypal"], 1],
+      ["exporter_late", 1, "receipt exporter has not run lately", ["Receipt exporter"], 1], // not the line that it ran
+    ],
+  );
+});
+
 test("the status page shows each stage's latest run, its lines in order, and what needs the owner", () => {
   const status = shape.parseStatus(RUN_LOG, RUN_NOTES, COVERAGE, REVIEW);
   assert.deepEqual(

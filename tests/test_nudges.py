@@ -364,6 +364,36 @@ def test_a_line_that_waits_a_month_for_an_emailed_receipt_is_said_and_never_as_a
     assert every.at["emailed_venmo", "detail"] == "no line has waited long for its emails"
 
 
+def test_receipts_that_should_have_come_and_did_not_are_said_once_there_are_a_few():
+    def emailed(source, missed, latest):
+        return {"source": source, "kind": "email", "institution": "", "download": "", "newest": "2026-11-01"} | {
+            "waiting_lines": 0,
+            "waiting_since": "",
+            "unexplained_lines": missed,
+            "unexplained_latest": latest,
+            "status": "ok",
+        }
+
+    coverage = pd.DataFrame(
+        [emailed("paypal", 4, "2026-10-28"), emailed("venmo", 2, "2026-10-30"), emailed("apple", 0, "")]
+    )
+    rows = nudges.build(date(2026, 11, 6), params(), coverage=coverage).set_index("key")
+    assert list(rows.index) == ["receipts"]  # two could be chance; a history with none says nothing
+    said = rows.loc["receipts"]
+    assert (said["item"], said["name"]) == ("paypal", "Emailed receipts that stopped coming")
+    assert (said["group"], said["show_from"], said["show_until"]) == (
+        "Check emailed receipts",
+        "2026-10-28",
+        "2026-11-27",
+    )
+    assert said["detail"].startswith(
+        "4 lines in the last 90 days had no emailed receipt, the newest on October 28, 2026."
+    )
+    every = nudges.build(date(2026, 11, 6), params(), coverage=coverage, everything=True).set_index("key")
+    assert list(every.loc[["receipts"], "item"]) == ["paypal"]  # one line item for every history
+    assert "exporter" in every.index and every.at["exporter", "section"] == "System"  # the script's live check
+
+
 def test_a_setting_that_cant_be_used_is_in_the_next_email():
     rows = nudges.build(date(2026, 11, 6), params(payroll_url="payroll.example"))
     assert rows[["group", "item", "show_from"]].values.tolist() == [["Fix a setting", "payroll_url", "2026-11-06"]]
@@ -434,6 +464,7 @@ def test_every_alert_is_a_line_item_with_a_key_even_when_nothing_is_due():
         "inbox",
         "compute",
         "email",
+        "exporter",
     }
     # a current download is dated for when it falls due, so the views can say when it would be emailed
     assert by_key.at["download_checking", "show_from"] == "2026-12-01"

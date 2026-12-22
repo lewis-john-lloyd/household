@@ -16,8 +16,14 @@
  * it: no spreadsheet, no other file, no network, no sending mail. If the searches file holds no searches
  * the run fails (and Apps Script emails the failure) rather than quietly exporting nothing.
  *
+ * Every run that finishes says so on one more file of its own in that folder, the status file: when it
+ * finished and how many receipts it brought (that run, and in the last seven days), in the file's description. That is how anything else can tell
+ * the exporter is running: the weekly email reads it (it sees files' descriptions, not their contents) and
+ * says when no run has finished for a few days, and compute shows it on the status page.
+ *
  * It keeps its own state in the script properties: FOLDER_ID (its folder), SEARCHES_ID (its searches
- * file), SINCE (the date the next search starts from),
+ * file), STATUS_ID (its status file), BROUGHT (receipts exported on each of the last seven days), SINCE (the
+ * date the next search starts from),
  * DONE (ids already exported, kept for a few weeks so the overlap between searches is not exported
  * twice) and FAILED (messages it could not read, retried by id every run).
  *
@@ -56,6 +62,9 @@ function log_(text) {
 
 const SEARCHES_NAME = "receipt searches (written by compute).json";
 const SEARCHES_PROPERTY = "household";   // its value marks the file, so ingest skips it and compute finds it
+const STATUS_NAME = "receipt exporter status (written by the exporter).json";
+const STATUS_VALUE = "exporter_status";  // the status file's mark, under the same property
+const BROUGHT_DAYS = 7;  // the status file counts the receipts of this many days
 const ADDRESS = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 const PHRASE = /^[A-Za-z0-9][A-Za-z0-9 &'.,!#-]{0,59}$/;
 const MAX_PARTS = 10;
@@ -140,6 +149,54 @@ function gmail_(what, call) {
       log_(what + ": Gmail asked to slow down, waiting " + wait / 1000 + "s (" + String(e).slice(0, 120) + ")");
       Utilities.sleep(wait);
     }
+  }
+}
+
+/** Count this run's receipts under its day and return the count of the last BROUGHT_DAYS days, kept in BROUGHT. */
+function brought_(props, now, receipts) {
+  let days = {};
+  try {
+    days = JSON.parse(props.getProperty("BROUGHT") || "{}") || {};
+  } catch (e) {
+    days = {};
+  }
+  const today = now.toISOString().slice(0, 10);
+  const from = new Date(now.getTime() - (BROUGHT_DAYS - 1) * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const kept = {};
+  for (const d of Object.keys(days)) if (d >= from && d <= today && Number(days[d]) > 0) kept[d] = Number(days[d]);
+  if (receipts) kept[today] = (kept[today] || 0) + receipts;
+  props.setProperty("BROUGHT", JSON.stringify(kept));
+  return Object.keys(kept).reduce((sum, d) => sum + kept[d], 0);
+}
+
+/**
+ * Say on the status file that a run finished: {version, ran_at, receipts, receipts_7d, unreadable} in its
+ * description.
+ * The file is made on the first run and found by its id after; one trashed or moved out of the folder is
+ * made again. A stamp that can't be written is logged and the run still counts: its receipts are exported.
+ */
+function stamp_(props, folderId, status) {
+  const description = JSON.stringify(Object.assign({ version: 1 }, status));
+  try {
+    const id = props.getProperty("STATUS_ID");
+    if (id) {
+      let found = null;
+      try {
+        found = Drive.Files.get(id, { fields: "id,trashed,parents" });
+      } catch (e) {
+        log_("the status file (" + id + ") can't be reached, making a new one: " + String(e).slice(0, 120));
+      }
+      if (found && !found.trashed && (found.parents || []).indexOf(folderId) >= 0) {
+        Drive.Files.update({ description: description }, id);
+        return;
+      }
+    }
+    const made = Drive.Files.create({ name: STATUS_NAME, mimeType: "application/json", parents: [folderId],
+                                      description: description, properties: { [SEARCHES_PROPERTY]: STATUS_VALUE } });
+    props.setProperty("STATUS_ID", made.id);
+    log_("made the status file " + made.id);
+  } catch (e) {
+    log_("could not write the status file, so the weekly email will take this run as missed: " + String(e).slice(0, 200));
   }
 }
 
@@ -239,6 +296,9 @@ function exportReceipts() {
   }
   props.setProperty("FAILED", JSON.stringify(failed));
   const left = Object.keys(failed);
+  const now = new Date();
+  stamp_(props, folderId, { ran_at: now.toISOString(), receipts: receipts, receipts_7d: brought_(props, now, receipts),
+                            unreadable: left.length });
   log_("done: exported " + receipts + " receipts"
        + (left.length ? "; " + left.length + " unreadable, tried again next run: " + left.join(", ") : "")
        + "; next run searches after " + props.getProperty("SINCE"));

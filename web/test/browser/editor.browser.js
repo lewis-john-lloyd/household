@@ -16,7 +16,8 @@ const FAKE = `
 window.__calls = []; window.__held = []; window.__hold = {}; window.__fail = {};
 window.__answers = {
   getStatus: { stages: [{ stage: "compute", runId: "r1", at: "2001-03-02T07:00:00Z", summary: {}, lines: ["run r1"] }],
-               attention: [], warnings: [], versions: { engine: "", views: "", note: "" }, stale: false, projection: [],
+               attention: [], warnings: [], versions: { engine: "", views: "", note: "" }, exporter: null, stale: false,
+               projection: [],
                projectionYear: "", wiProjection: null, categories: null },
   getWaiting: [],
   getWaitingEdits: [],
@@ -195,6 +196,20 @@ test("the status page's cards, the panels below them and the heading above keep 
   assert.ok(cards.y >= head.y + head.height + 16, "the cards sit below the heading");
   assert.ok(panels.y >= cards.y + cards.height + 16, "the panels sit below the cards");
   await page.close();
+});
+
+test("status: the receipt exporter's last run sits with the runs, and is left out when it never said", async () => {
+  const page = await open("window.__answers.getStatus.exporter = { ranAt: '2001-03-01T07:00:00', receipts7d: 4 };");
+  await page.click("#view-status");
+  await page.waitForSelector("#status-exporter");
+  assert.match(await page.textContent("#status-exporter"), /^Receipt exporter ran Mar 1, 2001: 4 receipts that week$/);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+  const none = await open("");
+  await none.click("#view-status");
+  await none.waitForSelector("#status-runs .chip");
+  assert.equal(await none.$("#status-exporter"), null);
+  await none.close();
 });
 
 test("status: downloads due are listed under their institution", async () => {

@@ -55,6 +55,12 @@ SERVICE_DOWNLOADS = {
 # line no receipt came for.
 EMAILED = ("paypal", "venmo", "apple", "google")
 WAITED = 30  # days a line may wait for an emailed receipt before it is worth saying
+# A receipt that should have come and didn't: a line of the last UNEXPLAINED_DAYS that names one of these
+# histories and nothing else, dated on or before the history's newest receipt (a later line still waits),
+# that no receipt named. UNEXPLAINED_MIN of them is worth saying: receipts are going to another mailbox, or
+# the sender changed its email and the reader skips it.
+UNEXPLAINED_DAYS = 90
+UNEXPLAINED_MIN = 3
 TOLERANCE = 0.005
 PAY_WINDOW = (-3, 5)  # days from a stub's pay date to its deposit's posting date
 PAYCHECK_COLUMNS = ["date", "person", "employer", "amount", "txn_id", "account_id", "payee_raw", "status"]
@@ -91,6 +97,20 @@ def _readers(accounts, documents):
         if found:
             readers[str(a["account_id"])] = found[1]
     return readers
+
+
+def _unexplained(categorized, service, span, today):
+    """How many lines a receipt from this history should have named and none did, and the newest one's day."""
+    if not span or not {"date", "payee_raw", "payee_text"} <= set(categorized.columns) or categorized.empty:
+        return 0, ""
+    from .categorize import needs_naming
+
+    day = categorized["date"].astype(str).str[:10]
+    since = (today - pd.Timedelta(days=UNEXPLAINED_DAYS)).date().isoformat()
+    lines = categorized[(day >= max(since, span[0])) & (day <= span[1])]
+    raw = lines["payee_raw"].astype(str)
+    missed = lines[(raw == lines["payee_text"].astype(str)) & (raw.map(needs_naming) == service)]
+    return len(missed), (missed["date"].astype(str).str[:10].max() if len(missed) else "")
 
 
 def falls_due(newest, gap=None):
@@ -150,8 +170,10 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
         since = ""
         if count and "date" in waits.columns:  # the oldest line waiting for it
             since = waits[waits["decided_by"] == f"waiting for {service}"]["date"].astype(str).str[:10].min()
+        unexplained, latest = (0, "")
         if service in EMAILED:  # its receipts come by email: never a download due
             status = "waiting on email" if count else ("ok" if span else "not used")
+            unexplained, latest = _unexplained(categorized, service, span, today)
         else:
             status = ("due" if count else "ok") if span else ("never downloaded" if count else "not used")
         rows.append(
@@ -165,6 +187,8 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
                 "due_after_days": "",
                 "waiting_lines": count,
                 "waiting_since": since,
+                "unexplained_lines": unexplained if service in EMAILED else "",
+                "unexplained_latest": latest,
                 "status": status,
             }
         )
@@ -180,6 +204,8 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
             "due_after_days",
             "waiting_lines",
             "waiting_since",
+            "unexplained_lines",
+            "unexplained_latest",
             "status",
         ],
     )

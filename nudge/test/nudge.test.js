@@ -165,6 +165,70 @@ test("files a month in the inbox ask for ingest, and ones ingest refused say why
   assert.doesNotMatch(body, /statement_new/);  // a week old is not stale
 });
 
+const own = (name, mark, createdTime, said) => Object.assign(file(name, createdTime, "application/json"),
+  { properties: { household: mark }, description: said === undefined ? "" : JSON.stringify(said) });
+const EMAILED = [
+  ["emailed_paypal", "Books upkeep", "paypal", "Categorize lines no emailed receipt came for", "paypal",
+   "no line has waited long for its emails", "", "", "", "", "unassigned", "r2"],
+  ["emailed_venmo", "Books upkeep", "venmo", "Categorize lines no emailed receipt came for", "venmo",
+   "no line has waited long for its emails", "", "", "", "", "unassigned", "r2"],
+];
+
+test("a script's own file is never a file waiting in the inbox", () => {
+  const folders = {
+    inbox1: [file("receipts", "2026-01-01T00:00:00Z", "application/vnd.google-apps.folder")],
+    receipts: [own("searches.json", "receipt_searches", "2026-01-01T00:00:00Z"),
+               own("status.json", "exporter_status", "2026-01-01T00:00:00Z", { version: 1, ran_at: "2026-11-07T07:00:00.000Z" })],
+  };
+  const s = script({ tabs: { nudges: [NUDGES[0]], run_log: runLog("2026-11-01T10:00:00Z", "2026-11-01T10:05:00Z") }, folders });
+  s.context.weekly();
+  assert.equal(s.sent.length, 0);
+});
+
+test("an exporter that ran lately is said at the foot of an email that goes anyway, with what needs no download", () => {
+  const folders = {
+    inbox1: [file("receipts", "2026-01-01T00:00:00Z", "application/vnd.google-apps.folder")],
+    receipts: [own("searches.json", "receipt_searches", "2026-01-01T00:00:00Z"),
+               own("status.json", "exporter_status", "2026-01-01T00:00:00Z",
+                   { version: 1, ran_at: "2026-11-06T07:00:00.000Z", receipts: 1, receipts_7d: 4, unreadable: 0 })],
+  };
+  const s = script({ tabs: { nudges: NUDGES.concat(EMAILED), run_log: runLog("2026-11-01T10:00:00Z", "2026-11-01T10:05:00Z") },
+                     folders });
+  s.context.weekly();
+  assert.equal(s.sent.length, 1);
+  assert.doesNotMatch(s.sent[0].body, /Check the receipt exporter/);
+  const note = "Receipts by email: the exporter last ran on November 6, 2026 and brought 4 receipts in the week before. " +
+               "PayPal and Venmo need no download.";
+  const foot = s.sent[0].body.split("\n").slice(-3);  // the note, a blank line, then the closing line
+  assert.deepEqual(foot.slice(0, 2), [note, ""]);
+  assert.match(foot[2], /As of November 7, 2026\. Sent on Saturdays only when something of yours needs doing\.$/);
+  assert.ok(s.sent[0].htmlBody.indexOf(note) > 0);
+});
+
+test("an exporter that has not finished a run for days is in the email, and one that never said is too", () => {
+  const folders = (said) => ({
+    inbox1: [file("receipts", "2026-01-01T00:00:00Z", "application/vnd.google-apps.folder")],
+    receipts: [own("searches.json", "receipt_searches", "2026-01-01T00:00:00Z")].concat(
+      said ? [own("status.json", "exporter_status", "2026-01-01T00:00:00Z", said)] : []),
+  });
+  const tabs = { nudges: [NUDGES[0]].concat(EMAILED), run_log: runLog("2026-11-01T10:00:00Z", "2026-11-01T10:05:00Z") };
+  const late = script({ tabs, folders: folders({ version: 1, ran_at: "2026-11-01T07:00:00.000Z", receipts: 0, receipts_7d: 2 }) });
+  late.context.weekly();
+  assert.match(late.sent[0].body, /^SYSTEM\n\nCheck the receipt exporter\n- Receipt exporter: it last finished a run on November 1, 2026, 6 days ago, and it runs every day/);
+  const never = script({ tabs, folders: folders(null) });
+  never.context.weekly();
+  assert.match(never.sent[0].body, /- Receipt exporter: it has never said it finished a run/);
+  assert.match(never.sent[0].body, /Receipts by email: PayPal and Venmo need no download\./);
+  // three days is not late: the trigger's hour moves, and a day can be missed
+  const fine = script({ tabs, folders: folders({ version: 1, ran_at: "2026-11-04T07:00:00.000Z" }) });
+  fine.context.weekly();
+  assert.equal(fine.sent.length, 0);
+  // and with no exporter in the inbox at all, nothing is said of one
+  const none = script({ tabs: { nudges: [NUDGES[0]], run_log: tabs.run_log }, folders: { inbox1: [] } });
+  none.context.weekly();
+  assert.equal(none.sent.length, 0);
+});
+
 test("an ingest a month old that compute never followed asks for compute", () => {
   const tabs = { nudges: [NUDGES[0]], run_log: runLog("2026-10-01T10:00:00Z", "2026-09-01T10:00:00Z") };
   const s = script({ tabs });

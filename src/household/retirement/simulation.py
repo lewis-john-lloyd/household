@@ -532,7 +532,7 @@ def simulate(
 
         caps0 = _caps(acc, people, early, rule55, n)
         n65 = sum(end_age[k] >= 65 for k in names)
-        ordinary_fixed = sum(rmd[k] + paid_sepp[k] for k in names)
+        ordinary_fixed = sum((rmd[k] + paid_sepp[k] for k in names), np.zeros(n))
         y = _solve(strategy, acc, names, caps0, need_of, n65, ordinary_fixed, income_ss, dividends, rmd, paid_sepp,
                    end_age, deflator, year, n)  # fmt: skip
         withdrawn = y.withdrawn(names)

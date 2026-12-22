@@ -288,6 +288,48 @@ def test_downloads_and_review_are_due_once_stale_for_30_days():
     assert rows.at["2 questions", "link"] == "https://views.example/exec?view=edit&tab=review"
 
 
+def test_downloads_come_under_their_institution_the_histories_after_the_accounts():
+    def due(source, kind, institution):
+        return {"source": source, "kind": kind, "institution": institution, "newest": "2026-09-30"} | {
+            "waiting_lines": 0,
+            "status": "due",
+        }
+
+    coverage = pd.DataFrame(
+        [
+            due("savings", "account", "Willow St Bank"),
+            due("paypal", "explanation", ""),
+            due("checking", "account", "acme bank"),
+            due("spare", "account", ""),
+            due("card", "account", "Willow St Bank"),
+            {"source": "house", "kind": "account", "institution": "acme bank", "newest": "2026-11-05"}
+            | {"waiting_lines": 0, "status": "ok"},
+            {"source": "amazon", "kind": "explanation", "institution": "", "newest": "", "waiting_lines": 0}
+            | {"status": "not used"},
+        ]
+    )
+    rows = nudges.build(date(2026, 11, 6), params(), coverage=coverage)
+    assert rows[["under", "item"]].values.tolist() == [
+        ["acme bank", "checking"],  # one institution's accounts together, the institutions in order
+        ["Willow St Bank", "card"],
+        ["Willow St Bank", "savings"],
+        ["Institution not set", "spare"],  # said, so it can be set
+        ["Order and payment histories", "paypal"],
+    ]
+    # every line item says where it belongs, due or not, for the views' Alerts
+    every = nudges.build(date(2026, 11, 6), params(), coverage=coverage, everything=True).set_index("key")
+    assert every.at["download_house", "under"] == "acme bank"
+    assert (every.at["download_amazon", "under"], every.at["download_amazon", "show_from"]) == (
+        "Order and payment histories",
+        "",
+    )
+    # a table from before institutions were in it keeps its order and has no headings
+    old = nudges.build(date(2026, 11, 6), params(), coverage=coverage.drop(columns=["kind", "institution"]))
+    assert old[["under", "item"]].values.tolist() == [
+        ["", x] for x in ["savings", "paypal", "checking", "spare", "card"]
+    ]
+
+
 def test_a_setting_that_cant_be_used_is_in_the_next_email():
     rows = nudges.build(date(2026, 11, 6), params(payroll_url="payroll.example"))
     assert rows[["group", "item", "show_from"]].values.tolist() == [["Fix a setting", "payroll_url", "2026-11-06"]]

@@ -311,7 +311,12 @@ function attentionCard(a: Attention, waiting?: boolean) {
   if (note) body.appendChild(el("p", note, "support"));
   if (a.items.length) {
     var list = el("ul", null, "things");
+    var under = "";
     a.items.forEach(function (i) {
+      if ((i.under || "") !== under) {
+        under = i.under || "";
+        if (under) list.appendChild(el("li", under, "thing-under")); // the institution these downloads are at
+      }
       var li = el("li");
       if (i.link && /^(budget|charge|txn):/.test(i.link)) {
         // a line item's check opens its drawer on the Budget page, where what it rests on is one click away; a

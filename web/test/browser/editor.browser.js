@@ -197,6 +197,26 @@ test("the status page's cards, the panels below them and the heading above keep 
   await page.close();
 });
 
+test("status: downloads due are listed under their institution", async () => {
+  const thing = (title, under) => ({ title, detail: "Has everything through 2001-01-31", under });
+  const page = await open(
+    "window.__answers.getStatus.attention = [{ key: 'downloads_due', label: 'downloads due', count: 3, note: '', action: ''," +
+      " detail: [], flags: [], items: " +
+      JSON.stringify([thing("Checking", "Acme Bank"), thing("Savings", "Acme Bank"), thing("Card", "Willow St Bank")]) +
+      " }];",
+  );
+  await page.click("#view-status");
+  await page.waitForSelector("#status-attention .attention ul.things");
+  assert.deepEqual(
+    await page.$$eval("#status-attention ul.things li", (lis) =>
+      lis.map((li) => (li.className === "thing-under" ? "[" + li.textContent + "]" : li.querySelector("strong").textContent)),
+    ),
+    ["[Acme Bank]", "Checking", "Savings", "[Willow St Bank]", "Card"],
+  );
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test("a save whose bookkeeping failed reads as saved, with the warning, and clears what it sent", async () => {
   const page = await open(
     "window.__saveWarning = 'Its list of edits for the Saved tab could not be kept (quota); the change set itself is saved.';",

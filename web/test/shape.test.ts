@@ -345,6 +345,31 @@ test("the categorization breakdown groups who decided, then what waits", () => {
   );
 });
 
+test("downloads due sit under their institution, the histories after the accounts, as the weekly email has them", () => {
+  const due = (source: string, kind: string, institution: string) =>
+    [source, kind, institution, "2001-01-31", 30, "", 0].concat(["due", "r2"]);
+  const coverage: unknown[][] = [
+    ["source", "kind", "institution", "newest", "age_days", "due_after_days", "waiting_lines", "status", "run_id"],
+    due("savings", "account", "Willow St Bank"),
+    due("paypal", "explanation", ""),
+    due("checking", "account", "acme bank"),
+    due("spare", "account", ""),
+    due("card", "account", "Willow St Bank"),
+    ["house", "account", "acme bank", "2001-02-28", 2, "", 0, "ok", "r2"],
+  ];
+  const downloads = shape.parseStatus(RUN_LOG, RUN_NOTES, coverage, REVIEW).attention.filter((a) => a.key === "downloads_due")[0];
+  assert.deepEqual(
+    downloads.items.map((i) => [i.under, i.title]),
+    [
+      ["acme bank", "Checking"],
+      ["Willow St Bank", "Card"], // in order within one institution
+      ["Willow St Bank", "Savings"],
+      ["Institution not set", "Spare"],
+      ["Order and payment histories", "Paypal"],
+    ],
+  );
+});
+
 test("the status page flags a compute older than the last ingest, and copes with no runs yet", () => {
   const later = RUN_LOG.map((r, n) => (n === 2 ? ["r3", "2001-03-02T08:00:00+00:00", "ingest", "{}"] : r));
   assert.equal(shape.parseStatus(later, []).stale, true);

@@ -6,6 +6,7 @@ ACCOUNTS = pd.DataFrame(
     [
         {
             "account_id": "checking",
+            "institution": " Acme Bank ",
             "type": "checking",
             "expected_docs": "monthly_statement",
             "closed": "",
@@ -78,6 +79,8 @@ def test_coverage_lists_what_is_due():
     assert out.loc["paypal", "status"] == "ok"
     assert (out.loc["venmo", "waiting_lines"], out.loc["venmo", "status"]) == (1, "never downloaded")
     assert out.loc["amazon", "status"] == "not used"
+    # an account says whose it is; a history of orders or payments is no bank's
+    assert list(out["institution"])[:3] == ["Acme Bank", "", ""] and out.loc["paypal", "institution"] == ""
 
 
 def test_balances_must_imply_one_opening():

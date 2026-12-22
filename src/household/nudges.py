@@ -36,7 +36,11 @@ from . import hometests, medical, projection, recurring, settings
 STALE_DAYS = 30
 LEAD_DAYS = 30
 NOTE_YEAR = re.compile(r"\bfsa\s*(20\d\d)\b", re.IGNORECASE)
-COLUMNS = ["key", "section", "name", "group", "item", "detail", "show_from", "show_until", "link"]
+COLUMNS = ["key", "section", "name", "group", "under", "item", "detail", "show_from", "show_until", "link"]
+# what heads a download that has no institution: a history of orders or payments, and an account whose
+# institution the ledger doesn't say (the views' Status says the same: web/src/shape.ts)
+HISTORIES = "Order and payment histories"
+NO_INSTITUTION = "Institution not set"
 ROUTED = COLUMNS + ["to", "routing"]
 FSA_COLUMNS = ["year", "account", "elected", "reimbursed", "left", "claim_deadline"]
 ACCOUNTS = {  # account: (its name, the pay stub line matcher, its categories setting, its deadline setting, its
@@ -110,6 +114,23 @@ def _lines(n):
 
 def _money(x):
     return f"{abs(float(x)):,.0f}"
+
+
+def _by_institution(coverage):
+    """Coverage's rows, each with what heads it in the email (under): its institution, the accounts of one
+    institution together and the institutions in order, then the histories of orders and payments. A table
+    with no institution column (an older one) keeps its order and has no headings."""
+    rows = coverage.to_dict("records")
+    if "institution" not in coverage.columns:
+        return [r | {"under": ""} for r in rows]
+    out = []
+    for r in rows:
+        kind = r.get("kind") or ("explanation" if r["source"] in coverage_checks.SERVICES else "account")
+        named = str(r.get("institution") or "").strip()
+        named = "" if named.lower() == "nan" else named
+        out.append(r | {"under": (named or NO_INSTITUTION) if kind == "account" else HISTORIES})
+    last = {NO_INSTITUTION: 1, HISTORIES: 2}
+    return sorted(out, key=lambda r: (last.get(r["under"], 0), r["under"].casefold(), str(r["source"])))
 
 
 def alert_key(*parts):
@@ -236,13 +257,14 @@ def build(
     rows = []
     quiet = {}  # key: (group, name, detail, link) of each line item, said when nothing is due for it
 
-    def add(group, item, detail, show_from, show_until=None, link="", key=None, name=None):
+    def add(group, item, detail, show_from, show_until=None, link="", key=None, name=None, under=""):
         rows.append(
             {
                 "key": key or group,
                 "section": SECTIONS[group],
                 "name": name or item,
                 "group": GROUPS[group],
+                "under": under,
                 "item": item,
                 "detail": detail,
                 "show_from": _iso(show_from),
@@ -251,8 +273,8 @@ def build(
             }
         )
 
-    def line(group, key, name, fine, link=""):
-        quiet.setdefault(key, (group, name, fine, link))
+    def line(group, key, name, fine, link="", under=""):
+        quiet.setdefault(key, (group, name, fine, link, under))
 
     line("settings", "settings", "Settings that can't be used", "every setting can be used")
 
@@ -409,9 +431,10 @@ def build(
             )
 
     if coverage is not None and len(coverage):
-        for r in coverage.to_dict("records"):
+        for r in _by_institution(coverage):
             source_key = alert_key("download", r["source"])
-            line("download", source_key, r["source"], "nothing waits for it", _view(params, "status"))
+            under = r["under"]
+            line("download", source_key, r["source"], "nothing waits for it", _view(params, "status"), under)
             newest = _day(r.get("newest", ""))
             waiting = int(float(r.get("waiting_lines") or 0))
             if r["status"] not in ("due", "never downloaded") and not (everything and newest):
@@ -428,6 +451,7 @@ def build(
                     coverage_checks.falls_due(newest, int(float(gap)) if gap else None),
                     link=_view(params, "status"),
                     key=source_key,
+                    under=under,
                 )
             elif waiting:
                 add(
@@ -437,6 +461,7 @@ def build(
                     today,
                     link=_view(params, "status"),
                     key=source_key,
+                    under=under,
                 )
 
     line("review", "review", "Review questions", "no questions", _view(params, "edit", "review"))
@@ -536,9 +561,9 @@ def build(
                 )
     if everything:
         have = {r["key"] for r in rows}
-        for key, (group, name, fine, link) in quiet.items():
+        for key, (group, name, fine, link, under) in quiet.items():
             if key not in have:
-                add(group, name, fine, None, link=link, key=key, name=name)
+                add(group, name, fine, None, link=link, key=key, name=name, under=under)
         for key, section, name, fine in LIVE:
             rows.append(
                 dict.fromkeys(COLUMNS, "")

@@ -76,8 +76,8 @@ function longDate(text) {
 /** The nudges compute published whose dates take in today, each with who gets it. */
 function reportItems(nudges, today) {
   return nudges.filter((n) => n.show_from && n.show_from <= today && (!n.show_until || n.show_until >= today))
-    .map((n) => ({ key: n.key || "", section: n.section || "", group: n.group, item: n.item, detail: n.detail,
-                   link: n.link || "", to: n.to || "", routing: n.routing || "unassigned" }));
+    .map((n) => ({ key: n.key || "", section: n.section || "", group: n.group, under: n.under || "", item: n.item,
+                   detail: n.detail, link: n.link || "", to: n.to || "", routing: n.routing || "unassigned" }));
 }
 
 /** Who gets an alert the script finds live (inbox, compute): its line item's row in the nudges. */
@@ -156,21 +156,39 @@ function escapeHtml(text) {
 
 /**
  * The email for these items, by section and then by what to do: {subject, text, html}, or null when there
- * are none. An item marked unassigned says no one is set to get it.
+ * are none. Within one thing to do, items that name what they come under (a download's institution) sit
+ * together under that name, in the order the names first come. An item marked unassigned says no one is set
+ * to get it.
  */
 function compose(items, today) {
   if (!items.length) return null;
   const rank = (list, name) => (list.indexOf(name) < 0 ? list.length : list.indexOf(name));
+  const groupOf = (i) => i.section + "\n" + i.group;
+  const underOf = (i) => groupOf(i) + "\n" + (i.under || "");
+  const first = {};
+  items.forEach((i, n) => {
+    for (const k of [groupOf(i), underOf(i)]) if (!(k in first)) first[k] = n;
+  });
   const sorted = items.slice().sort((a, b) => rank(SECTION_ORDER, a.section) - rank(SECTION_ORDER, b.section) ||
-                                              rank(GROUP_ORDER, a.group) - rank(GROUP_ORDER, b.group));
+                                              rank(GROUP_ORDER, a.group) - rank(GROUP_ORDER, b.group) ||
+                                              first[groupOf(a)] - first[groupOf(b)] ||
+                                              first[underOf(a)] - first[underOf(b)]);
   const n = items.length;
   const subject = "Household: " + n + (n === 1 ? " thing" : " things") + " to do this weekend";
   const text = [];
   const html = ['<div style="font-family:Roboto,Arial,sans-serif;font-size:14px;line-height:1.5;color:#1d1b20">'];
+  const LIST = '<ul style="margin:0;padding-left:20px">';
   let section = null;
   let group = null;
+  let under = "";
+  let listed = false;  // a list is open
+  const endList = () => {
+    if (listed) html.push("</ul>");
+    listed = false;
+  };
   for (const i of sorted) {
     if (i.section !== section) {
+      endList();
       section = i.section;
       group = null;
       if (section) {
@@ -179,22 +197,30 @@ function compose(items, today) {
       }
     }
     if (i.group !== group) {
-      if (group !== null) {
-        text.push("");
-        html.push("</ul>");
-      }
+      endList();
+      if (group !== null) text.push("");
       group = i.group;
+      under = "";
       text.push(group);
-      html.push('<h3 style="font-size:16px;margin:12px 0 6px">' + escapeHtml(group) +
-                "</h3><ul style=\"margin:0;padding-left:20px\">");
+      html.push('<h3 style="font-size:16px;margin:12px 0 6px">' + escapeHtml(group) + "</h3>");
     }
+    if ((i.under || "") !== under) {
+      endList();
+      under = i.under || "";
+      if (under) {
+        text.push(under + ":");
+        html.push('<p style="margin:10px 0 2px;font-weight:bold;color:#49454f">' + escapeHtml(under) + "</p>");
+      }
+    }
+    if (!listed) html.push(LIST);
+    listed = true;
     const mark = i.unassigned ? " (no one is set to get this)" : "";
     text.push("- " + i.item + ": " + i.detail + mark + (i.link ? " (" + i.link + ")" : ""));
     html.push("<li><b>" + escapeHtml(i.item) + "</b>: " + escapeHtml(i.detail) + escapeHtml(mark) +
               (i.link ? ' <a href="' + escapeHtml(i.link) + '">Open</a>' : "") + "</li>");
   }
   text.push("");
-  html.push("</ul>");
+  endList();
   const unassigned = items.filter((i) => i.unassigned).length;
   const footer = (unassigned ? "No one is set to get " + (unassigned === 1 ? "one of these" : unassigned + " of these") +
                   ", so they come to you: choose who gets each on Status, Alerts in the views. " : "") +

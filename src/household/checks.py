@@ -48,6 +48,11 @@ def _gap(value):
     return int(float(text)) if text else None
 
 
+def _text(value):
+    """A cell's text, nothing for an empty one."""
+    return "" if value is None or (isinstance(value, float) and pd.isna(value)) else str(value).strip()
+
+
 def falls_due(newest, gap=None):
     """The first day a download whose data runs through newest is due: the day after the month it doesn't
     reach the end of ends, or, with a gap of more than a month, the day newest is more than gap days old."""
@@ -86,6 +91,7 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
             {
                 "source": acct,
                 "kind": "account",
+                "institution": _text(a.get("institution", "")),
                 "newest": newest,
                 "age_days": "" if age is None else age,
                 "due_after_days": "" if gap is None else gap,
@@ -103,6 +109,7 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
             {
                 "source": service,
                 "kind": "explanation",
+                "institution": "",  # a history of orders or payments: no bank's
                 "newest": newest,
                 "age_days": (today - pd.Timestamp(newest)).days if newest else "",
                 "due_after_days": "",
@@ -111,7 +118,8 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
             }
         )
     return pd.DataFrame(
-        rows, columns=["source", "kind", "newest", "age_days", "due_after_days", "waiting_lines", "status"]
+        rows,
+        columns=["source", "kind", "institution", "newest", "age_days", "due_after_days", "waiting_lines", "status"],
     )
 
 

@@ -449,6 +449,7 @@ interface AttentionItem {
   detail: string;
   date?: string; // YYYY-MM-DD, worded by the page, when the thing has a day
   link?: string; // where it opens: "budget:<category>" for a line item's drawer, "charge:<key>" for a charge's
+  under?: string; // what heads it in the list, when the list has headings: a download's institution
 }
 
 interface Attention {
@@ -616,14 +617,21 @@ function priceChangeItems(lines: string[]): AttentionItem[] {
     .filter((i) => i.title);
 }
 
+// What heads a download with no institution, as the weekly email has it (nudges.py): a history of orders or
+// payments, and an account whose institution the ledger doesn't say.
+const DOWNLOAD_HISTORIES = "Order and payment histories";
+const DOWNLOAD_NO_INSTITUTION = "Institution not set";
+
 function downloadsDue(coverage: unknown[][]): AttentionItem[] {
   if (!coverage.length) return [];
   const header = coverage[0].map((h) => String(h).trim());
   const col = (v: unknown[], name: string): string => String(v[header.indexOf(name)] ?? "").trim();
-  return coverage
+  const headed = header.indexOf("institution") >= 0; // a table from before institutions were in it has no headings
+  const last = (under: string) => (under === DOWNLOAD_HISTORIES ? 2 : under === DOWNLOAD_NO_INSTITUTION ? 1 : 0);
+  const items = coverage
     .slice(1)
     .filter((v) => DUE.indexOf(col(v, "status")) >= 0)
-    .map((v) => {
+    .map((v): AttentionItem => {
       const newest = col(v, "newest").slice(0, 10);
       const age = Number(col(v, "age_days"));
       const waiting = Number(col(v, "waiting_lines")) || 0;
@@ -631,11 +639,23 @@ function downloadsDue(coverage: unknown[][]): AttentionItem[] {
         ? `Has everything through ${newest}` + (age ? `, ${plural(age, "day", "days")} ago` : "")
         : "Never downloaded";
       const source = col(v, "source");
-      return {
+      const item: AttentionItem = {
         title: source.charAt(0).toUpperCase() + source.slice(1),
         detail: reach + (waiting ? `; ${plural(waiting, "line waits", "lines wait")} for it` : ""),
       };
+      if (headed)
+        item.under = col(v, "kind") === "explanation" ? DOWNLOAD_HISTORIES : col(v, "institution") || DOWNLOAD_NO_INSTITUTION;
+      return item;
     });
+  if (!headed) return items;
+  // one institution's accounts together and in order, the institutions in order, then the histories
+  return items.slice().sort((a, b) => {
+    const x = a.under || "";
+    const y = b.under || "";
+    return (
+      last(x) - last(y) || x.toLowerCase().localeCompare(y.toLowerCase()) || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0)
+    );
+  });
 }
 
 /** The review queue's questions in words: how many, and how many are whole merchants. */

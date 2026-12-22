@@ -399,6 +399,7 @@ REPORTS = (
             "section",
             "name",
             "group",
+            "under",  # a heading within the group, when it has them: a download's institution
             "item",
             "detail",
             "show_from",
@@ -549,7 +550,12 @@ REPORTS = (
         {"kind": ("transfer", "card_payment", "reversal")},
     ),
     Table("transfers_unmatched", ("txn_id", "date", "account_id", "amount", "payee_raw", "run_id")),
-    Table("coverage", ("source", "kind", "newest", "age_days", "due_after_days", "waiting_lines", "status", "run_id")),
+    # each account or history a download keeps up: an account's institution heads its downloads in the weekly
+    # email and on Status
+    Table(
+        "coverage",
+        ("source", "kind", "institution", "newest", "age_days", "due_after_days", "waiting_lines", "status", "run_id"),
+    ),
     Table(
         "balance_check",
         (

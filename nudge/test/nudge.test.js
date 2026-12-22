@@ -94,6 +94,36 @@ test("the email holds only the things whose dates take in today, by section and 
   assert.match(m.htmlBody, /<a href="https:\/\/views.example\/exec\?view=edit&amp;tab=review">Open<\/a>/);
 });
 
+test("downloads sit under their institution, each institution's accounts together", () => {
+  const head = HEAD.slice(0, 4).concat(["under"], HEAD.slice(4));
+  const due = (source, under) => ["download_" + source, "Books upkeep", source, "Download into the inbox", under, source,
+                                  "has everything through September 30, 2026", "2026-10-30", "", "", "", "unassigned", "r2"];
+  const nudges = [head, due("checking", "Acme Bank"), due("card", "Willow St Bank"), due("savings", "Acme Bank"),
+                  due("paypal", "Order & payment histories"),
+                  ["review", "Books upkeep", "Review questions", "Answer in Review", "", "2 questions", "covering 5 lines",
+                   "2026-10-01", "", "", "", "unassigned", "r2"]];
+  const s = script({ tabs: { nudges, run_log: runLog("2026-11-01T10:00:00+00:00", "2026-11-01T10:05:00+00:00") } });
+  s.context.weekly();
+  const lines = s.sent[0].body.split("\n");
+  assert.deepEqual(lines.slice(lines.indexOf("Download into the inbox"), lines.indexOf("Answer in Review") + 2), [
+    "Download into the inbox",
+    "Acme Bank:",
+    "- checking: has everything through September 30, 2026 (no one is set to get this)",
+    "- savings: has everything through September 30, 2026 (no one is set to get this)",
+    "Willow St Bank:",
+    "- card: has everything through September 30, 2026 (no one is set to get this)",
+    "Order & payment histories:",
+    "- paypal: has everything through September 30, 2026 (no one is set to get this)",
+    "",
+    "Answer in Review",  // a thing to do with no such names has none
+    "- 2 questions: covering 5 lines (no one is set to get this)",
+  ]);
+  const html = s.sent[0].htmlBody;
+  assert.match(html, /<\/h3><p [^>]*>Acme Bank<\/p><ul [^>]*><li><b>checking<\/b>.*<li><b>savings<\/b>.*?<\/li><\/ul><p [^>]*>Willow St Bank<\/p>/);
+  assert.match(html, /<p [^>]*>Order &amp; payment histories<\/p>/);
+  assert.equal(html.split("<ul").length, html.split("</ul>").length);  // every list is closed
+});
+
 test("each person gets one email with only their alerts, and an alert set to no one goes to no one", () => {
   const row = (r, to, routing) => r.slice(0, 9).concat([to, routing, "r2"]);
   const nudges = [HEAD, row(NUDGES[1], "", "off"), row(NUDGES[4], "alex@example.com, sam@example.com", "sent"),

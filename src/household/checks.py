@@ -39,13 +39,17 @@ MONTHLY = 45  # a max_gap_days at most this (a statement month and its lag), or 
 WHEN_USED = "when_used"  # an open card kept unused: listed, never due
 SERVICES = ("paypal", "amazon", "venmo", "apple", "google")
 # What to download for an account, by the reader that took its last file (source_documents.parser): the kind
-# of file and how to name it, {account} being the account's id. The inbox knows a file by what is in it, so
-# its name matters only where the file doesn't say whose it is.
+# of file and how to name it. The inbox knows a file by what is in it, so its name matters only where the
+# file doesn't say whose it is: there the account's last four in the name says (ingest.resolve_account).
 DOWNLOADS = {
     "ofx": "File: OFX or QFX (Quicken or Web Connect), under any name",
-    "usaa_csv": "File: CSV, with {account} in its name ({account}.csv)",
+    "usaa_csv": "File: CSV, one account a file, named usaa_<last four>.csv",
     "boa_csv": "File: CSV, one statement a file, under the bank's own name (it ends in the card's last four)",
 }
+# and for an account whose last four the ledger doesn't have, which can't be named that way: {account} is its id
+UNNUMBERED = {"usaa_csv": "File: CSV, with {account} in its name ({account}.csv)"}
+# How each history is written for a person: a company's name as the company writes it
+NAMES = {"paypal": "PayPal", "amazon": "Amazon", "venmo": "Venmo", "apple": "Apple", "google": "Google"}
 # and for a history of orders that is downloaded: the export to ask for
 SERVICE_DOWNLOADS = {
     "amazon": "File: the zip from Request your data, or its Order History.csv and Refund Details.csv, under any name"
@@ -99,6 +103,25 @@ def _readers(accounts, documents):
     return readers
 
 
+def _numbered(account):
+    """An accounts row's last four digits as a file name carries them, "" when the ledger has none."""
+    from .ingest import _last4
+
+    digits = _last4(_text(account.get("last4", "")))
+    return digits if digits.isdigit() else ""
+
+
+def _shared(rows):
+    """Each institution's one way to download, when every account of it there is downloaded the same way:
+    {institution, case folded: the words}. An institution whose accounts differ, or with no words, has none,
+    and so has an account whose institution the ledger doesn't say."""
+    said = {}
+    for r in rows:
+        if r["institution"]:
+            said.setdefault(r["institution"].casefold(), set()).add(r["download"])
+    return {inst: next(iter(hows)) for inst, hows in said.items() if len(hows) == 1 and next(iter(hows))}
+
+
 def _unexplained(categorized, service, span, today):
     """How many lines a receipt from this history should have named and none did, and the newest one's day."""
     if not span or not {"date", "payee_raw", "payee_text"} <= set(categorized.columns) or categorized.empty:
@@ -148,12 +171,18 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
         status = "never downloaded" if not newest else "due" if today.date() >= falls_due(newest, gap) else "ok"
         if a["expected_docs"] == WHEN_USED and status != "ok":
             status = "download when used"
+        digits = _numbered(a)
+        how = DOWNLOADS.get(readers.get(str(acct), ""), "")
+        if not digits:
+            how = UNNUMBERED.get(readers.get(str(acct), ""), how)
         rows.append(
             {
                 "source": acct,
+                # as a person knows it: the last four on the card or statement, then the account's own name
+                "name": f"{digits}_{acct}" if digits else str(acct),
                 "kind": "account",
                 "institution": _text(a.get("institution", "")),
-                "download": DOWNLOADS.get(readers.get(str(acct), ""), "").format(account=acct),
+                "download": how.format(account=acct),
                 "newest": newest,
                 "age_days": "" if age is None else age,
                 "due_after_days": "" if gap is None else gap,
@@ -161,6 +190,9 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
                 "status": status,
             }
         )
+    shared = _shared(rows)
+    for r in rows:
+        r["institution_download"] = shared.get(r["institution"].casefold(), "")
     waits = categorized[categorized["status"] == "waiting"]
     waiting = waits["decided_by"].value_counts()
     for service in SERVICES:
@@ -179,9 +211,11 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
         rows.append(
             {
                 "source": service,
+                "name": NAMES.get(service, service),
                 "kind": "email" if service in EMAILED else "explanation",
                 "institution": "",  # a history of orders or payments: no bank's
                 "download": SERVICE_DOWNLOADS.get(service, ""),
+                "institution_download": "",
                 "newest": newest,
                 "age_days": (today - pd.Timestamp(newest)).days if newest else "",
                 "due_after_days": "",
@@ -196,9 +230,11 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
         rows,
         columns=[
             "source",
+            "name",
             "kind",
             "institution",
             "download",
+            "institution_download",
             "newest",
             "age_days",
             "due_after_days",

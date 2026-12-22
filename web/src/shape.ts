@@ -450,6 +450,7 @@ interface AttentionItem {
   date?: string; // YYYY-MM-DD, worded by the page, when the thing has a day
   link?: string; // where it opens: "budget:<category>" for a line item's drawer, "charge:<key>" for a charge's
   under?: string; // what heads it in the list, when the list has headings: a download's institution
+  underNote?: string; // what is said once under that heading: the file every account of the institution takes
 }
 
 interface Attention {
@@ -640,35 +641,39 @@ function downloadsDue(coverage: unknown[][]): AttentionItem[] {
   const header = coverage[0].map((h) => String(h).trim());
   const col = (v: unknown[], name: string): string => String(v[header.indexOf(name)] ?? "").trim();
   const headed = header.indexOf("institution") >= 0; // a table from before institutions were in it has no headings
+  const has = (name: string) => header.indexOf(name) >= 0;
   const last = (under: string) => (under === DOWNLOAD_HISTORIES ? 2 : under === DOWNLOAD_NO_INSTITUTION ? 1 : 0);
-  const items = coverage
-    .slice(1)
-    .filter((v) => DUE.indexOf(col(v, "status")) >= 0)
-    .map((v): AttentionItem => {
-      const newest = col(v, "newest").slice(0, 10);
-      const age = Number(col(v, "age_days"));
-      const waiting = Number(col(v, "waiting_lines")) || 0;
-      const reach = newest
-        ? `Has everything through ${newest}` + (age ? `, ${plural(age, "day", "days")} ago` : "")
-        : "Never downloaded";
-      const source = col(v, "source");
-      const how = header.indexOf("download") >= 0 ? col(v, "download") : ""; // the file to get, and its name
-      const item: AttentionItem = {
-        title: source.charAt(0).toUpperCase() + source.slice(1),
-        detail: reach + (waiting ? `; ${plural(waiting, "line waits", "lines wait")} for it` : "") + (how ? `. ${how}` : ""),
-      };
-      if (headed)
-        item.under = col(v, "kind") === "account" ? col(v, "institution") || DOWNLOAD_NO_INSTITUTION : DOWNLOAD_HISTORIES;
-      return item;
-    });
-  if (!headed) return items;
+  const underOf = (v: unknown[]) =>
+    col(v, "kind") === "account" ? col(v, "institution") || DOWNLOAD_NO_INSTITUTION : DOWNLOAD_HISTORIES;
+  const due = coverage.slice(1).filter((v) => DUE.indexOf(col(v, "status")) >= 0);
   // one institution's accounts together and in order, the institutions in order, then the histories
-  return items.slice().sort((a, b) => {
-    const x = a.under || "";
-    const y = b.under || "";
-    return (
-      last(x) - last(y) || x.toLowerCase().localeCompare(y.toLowerCase()) || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0)
-    );
+  if (headed)
+    due.sort((a, b) => {
+      const x = underOf(a);
+      const y = underOf(b);
+      const p = col(a, "source");
+      const q = col(b, "source");
+      return last(x) - last(y) || x.toLowerCase().localeCompare(y.toLowerCase()) || (p < q ? -1 : p > q ? 1 : 0);
+    });
+  return due.map((v): AttentionItem => {
+    const newest = col(v, "newest").slice(0, 10);
+    const age = Number(col(v, "age_days"));
+    const waiting = Number(col(v, "waiting_lines")) || 0;
+    const reach = newest
+      ? `Has everything through ${newest}` + (age ? `, ${plural(age, "day", "days")} ago` : "")
+      : "Never downloaded";
+    const source = col(v, "source");
+    // the file to get, and its name: once under the institution when all its accounts take the same
+    const once = headed && has("institution_download") ? col(v, "institution_download") : "";
+    const how = once || !has("download") ? "" : col(v, "download");
+    const item: AttentionItem = {
+      // as a person knows it (an account's last four and its id, a company's name), when the table says
+      title: (has("name") && col(v, "name")) || source.charAt(0).toUpperCase() + source.slice(1),
+      detail: reach + (waiting ? `; ${plural(waiting, "line waits", "lines wait")} for it` : "") + (how ? `. ${how}` : ""),
+    };
+    if (headed) item.under = underOf(v);
+    if (once) item.underNote = once;
+    return item;
   });
 }
 

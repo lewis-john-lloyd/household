@@ -400,6 +400,7 @@ REPORTS = (
             "name",
             "group",
             "under",  # a heading within the group, when it has them: a download's institution
+            "under_note",  # what is said once under that heading: the file every account of the institution takes
             "item",
             "detail",
             "show_from",
@@ -550,17 +551,21 @@ REPORTS = (
         {"kind": ("transfer", "card_payment", "reversal")},
     ),
     Table("transfers_unmatched", ("txn_id", "date", "account_id", "amount", "payee_raw", "run_id")),
-    # each account or history: an account's institution heads its downloads in the weekly email and on Status,
-    # and download says the kind of file to get and how to name it; a history that comes by email (kind email)
+    # each account or history, with the name a person knows it by (an account's last four and its id, a
+    # company's name): an account's institution heads its downloads in the weekly email and on Status, and
+    # download says the kind of file to get and how to name it, institution_download saying it once for an
+    # institution whose accounts all download the same way; a history that comes by email (kind email)
     # is never a download, waiting_since is the oldest line waiting for one of its receipts, and
     # unexplained_lines counts the recent lines a receipt should have named and none did
     Table(
         "coverage",
         (
             "source",
+            "name",
             "kind",
             "institution",
             "download",
+            "institution_download",
             "newest",
             "age_days",
             "due_after_days",

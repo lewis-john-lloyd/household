@@ -85,29 +85,42 @@ test("the email holds only the things whose dates take in today, by section and 
   const m = s.sent[0];
   assert.equal(m.to, "alex@example.com");  // no one is set to get these yet: they come to the owner, marked
   assert.equal(m.subject, "Household: 2 things to do this weekend");
-  assert.equal(m.body.split("\n\n").slice(0, 2).join("\n\n"), "BOOKS UPKEEP\n\nDownload into the inbox\n" +
-    "- BLUE PUMP FUEL card: has everything through September 30, 2026 (no one is set to get this) " +
-    "(https://views.example/exec?view=status)");
-  assert.match(m.body, /Answer in Review\n- 2 questions: covering 5 lines/);
+  // a group's things all open one place, so the link is said once, at the group's head
+  assert.equal(m.body.split("\n\n").slice(0, 2).join("\n\n"), "BOOKS UPKEEP\n\n" +
+    "Download into the inbox (https://views.example/exec?view=status)\n" +
+    "- BLUE PUMP FUEL card: has everything through September 30, 2026 (no one is set to get this)");
+  assert.match(m.body, /Answer in Review \(https:\/\/views.example\/exec\?view=edit&tab=review\)\n- 2 questions: covering 5 lines/);
   assert.doesNotMatch(m.body, /FSA|W-4/);
   assert.match(m.body, /No one is set to get 2 of these, so they come to you: choose who gets each on Status, Alerts/);
-  assert.match(m.htmlBody, /<a href="https:\/\/views.example\/exec\?view=edit&amp;tab=review">Open<\/a>/);
+  assert.match(m.htmlBody, /Answer in Review <a [^>]*href="https:\/\/views.example\/exec\?view=edit&amp;tab=review">Open<\/a><\/h3>/);
+  assert.equal(m.htmlBody.split(">Open</a>").length - 1, 2);  // one for each group, none on the lines
+});
+
+test("things in one group that open different places each keep their own link", () => {
+  const row = (item, link) => ["home_tests", "Home", "Home tests", "Test again", item, "due again", "2026-10-01", "", link, "",
+                               "unassigned", "r2"];
+  const s = script({ tabs: { nudges: [HEAD, row("Radon", "https://views.example/a"), row("Well water", "https://views.example/b")],
+                             run_log: runLog("2026-11-01T10:00:00+00:00", "2026-11-01T10:05:00+00:00") } });
+  s.context.weekly();
+  assert.match(s.sent[0].body, /Test again\n- Radon: due again \(no one is set to get this\) \(https:\/\/views.example\/a\)\n- Well water: .*\/b\)/);
 });
 
 test("downloads sit under their institution, each institution's accounts together", () => {
-  const head = HEAD.slice(0, 4).concat(["under"], HEAD.slice(4));
-  const due = (source, under) => ["download_" + source, "Books upkeep", source, "Download into the inbox", under, source,
-                                  "has everything through September 30, 2026", "2026-10-30", "", "", "", "unassigned", "r2"];
-  const nudges = [head, due("checking", "Acme Bank"), due("card", "Willow St Bank"), due("savings", "Acme Bank"),
+  const head = HEAD.slice(0, 4).concat(["under", "under_note"], HEAD.slice(4));
+  const any = "File: OFX or QFX, under any name";
+  const due = (source, under, note = "") => ["download_" + source, "Books upkeep", source, "Download into the inbox", under,
+                                             note, source, "has everything through September 30, 2026", "2026-10-30", "", "",
+                                             "", "unassigned", "r2"];
+  const nudges = [head, due("checking", "Acme Bank", any), due("card", "Willow St Bank"), due("savings", "Acme Bank", any),
                   due("paypal", "Order & payment histories"),
-                  ["review", "Books upkeep", "Review questions", "Answer in Review", "", "2 questions", "covering 5 lines",
+                  ["review", "Books upkeep", "Review questions", "Answer in Review", "", "", "2 questions", "covering 5 lines",
                    "2026-10-01", "", "", "", "unassigned", "r2"]];
   const s = script({ tabs: { nudges, run_log: runLog("2026-11-01T10:00:00+00:00", "2026-11-01T10:05:00+00:00") } });
   s.context.weekly();
   const lines = s.sent[0].body.split("\n");
   assert.deepEqual(lines.slice(lines.indexOf("Download into the inbox"), lines.indexOf("Answer in Review") + 2), [
     "Download into the inbox",
-    "Acme Bank:",
+    "Acme Bank: File: OFX or QFX, under any name",  // what every account of it takes, said once
     "- checking: has everything through September 30, 2026 (no one is set to get this)",
     "- savings: has everything through September 30, 2026 (no one is set to get this)",
     "Willow St Bank:",
@@ -119,8 +132,8 @@ test("downloads sit under their institution, each institution's accounts togethe
     "- 2 questions: covering 5 lines (no one is set to get this)",
   ]);
   const html = s.sent[0].htmlBody;
-  assert.match(html, /<\/h3><p [^>]*>Acme Bank<\/p><ul [^>]*><li><b>checking<\/b>.*<li><b>savings<\/b>.*?<\/li><\/ul><p [^>]*>Willow St Bank<\/p>/);
-  assert.match(html, /<p [^>]*>Order &amp; payment histories<\/p>/);
+  assert.match(html, /<\/h3><p [^>]*><b>Acme Bank<\/b><br>File: OFX or QFX, under any name<\/p><ul [^>]*><li><b>checking<\/b>.*<li><b>savings<\/b>.*?<\/li><\/ul><p [^>]*><b>Willow St Bank<\/b><\/p>/);
+  assert.match(html, /<p [^>]*><b>Order &amp; payment histories<\/b><\/p>/);
   assert.equal(html.split("<ul").length, html.split("</ul>").length);  // every list is closed
 });
 
@@ -168,9 +181,9 @@ test("files a month in the inbox ask for ingest, and ones ingest refused say why
 const own = (name, mark, createdTime, said) => Object.assign(file(name, createdTime, "application/json"),
   { properties: { household: mark }, description: said === undefined ? "" : JSON.stringify(said) });
 const EMAILED = [
-  ["emailed_paypal", "Books upkeep", "paypal", "Categorize lines no emailed receipt came for", "paypal",
+  ["emailed_paypal", "Books upkeep", "PayPal", "Categorize lines no emailed receipt came for", "PayPal",
    "no line has waited long for its emails", "", "", "", "", "unassigned", "r2"],
-  ["emailed_venmo", "Books upkeep", "venmo", "Categorize lines no emailed receipt came for", "venmo",
+  ["emailed_venmo", "Books upkeep", "Venmo", "Categorize lines no emailed receipt came for", "Venmo",
    "no line has waited long for its emails", "", "", "", "", "unassigned", "r2"],
 ];
 

@@ -92,10 +92,11 @@ def test_coverage_lists_what_is_due():
 def test_coverage_says_the_file_each_account_takes_from_the_reader_that_took_its_last():
     accounts = pd.DataFrame(
         [
-            {"account_id": "checking", "institution": "Acme Bank", "type": "checking"},
-            {"account_id": "savings", "institution": "acme bank", "type": "savings"},
-            {"account_id": "card", "institution": "Willow St Bank", "type": "credit_card"},
-            {"account_id": "spare", "institution": "", "type": "checking"},
+            {"account_id": "checking", "institution": "Acme Bank", "type": "checking", "last4": "0042"},
+            {"account_id": "savings", "institution": "acme bank", "type": "savings", "last4": 77.0},  # as a Sheet may
+            {"account_id": "card", "institution": "Willow St Bank", "type": "credit_card", "last4": "0055"},
+            {"account_id": "loose", "institution": "Willow St Bank", "type": "checking", "last4": ""},
+            {"account_id": "spare", "institution": "", "type": "checking", "last4": ""},
         ]
     ).assign(expected_docs="monthly_statement", max_gap_days=45, closed="")
 
@@ -107,6 +108,7 @@ def test_coverage_says_the_file_each_account_takes_from_the_reader_that_took_its
             took("checking", "ofx", "2001-02-01T00:00:00+00:00"),
             took("checking", "usaa_csv", "2001-03-01T00:00:00+00:00"),  # the later file decides
             took("card", "boa_csv", "2001-02-01T00:00:00+00:00"),
+            took("loose", "usaa_csv", "2001-02-01T00:00:00+00:00"),
             took("", "pay_statement", "2001-04-01T00:00:00+00:00"),  # not a download of an account's
         ]
     )
@@ -114,12 +116,27 @@ def test_coverage_says_the_file_each_account_takes_from_the_reader_that_took_its
     txns = pd.DataFrame(columns=["date", "account_id"])
     balances = pd.DataFrame(columns=["as_of", "account_id", "balance"])
     out = checks.coverage(accounts, txns, balances, documents, none, {}, "2001-03-15")
-    how = out.set_index("source")["download"]
-    assert how["checking"] == "File: CSV, with checking in its name (checking.csv)"
+    by = out.set_index("source")
+    how = by["download"]
+    assert how["checking"] == "File: CSV, one account a file, named usaa_<last four>.csv"
     # nothing has come for savings yet: it takes what its institution's other account takes
-    assert how["savings"] == "File: CSV, with savings in its name (savings.csv)"
+    assert how["savings"] == how["checking"]
     assert how["card"].startswith("File: CSV, one statement a file, under the bank's own name")
+    # an account whose last four the ledger doesn't have is named by its id instead
+    assert how["loose"] == "File: CSV, with loose in its name (loose.csv)"
     assert how["spare"] == ""  # no file and no institution: nothing to go by
+    # an institution whose accounts all download the same way says it once; one whose accounts differ doesn't
+    once = by["institution_download"]
+    assert once["checking"] == once["savings"] == how["checking"]
+    assert once["card"] == once["loose"] == once["spare"] == once["amazon"] == ""
+    # each is named as a person knows it: an account by its last four and its id, a company as it writes itself
+    assert by["name"].loc[["checking", "savings", "loose", "paypal", "amazon"]].tolist() == [
+        "0042_checking",
+        "0077_savings",
+        "loose",
+        "PayPal",
+        "Amazon",
+    ]
 
 
 def test_coverage_counts_the_lines_a_receipt_should_have_named_and_did_not():

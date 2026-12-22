@@ -416,6 +416,29 @@ test("downloads due sit under their institution, the histories after the account
       ["Order histories", "Amazon"],
     ],
   );
+  // a table that names each thing and says an institution's one file: the name as given, the file once
+  const any = "File: OFX or QFX (Quicken or Web Connect), under any name";
+  const named: unknown[][] = [
+    ["source", "name", "kind", "institution", "download", "institution_download", "newest", "age_days", "status"],
+    ["savings", "0077_savings", "account", "Willow St Bank", any, any, "2001-01-31", 30, "due"],
+    ["card", "0055_card", "account", "Willow St Bank", any, any, "2001-01-31", 30, "due"],
+    ["checking", "0042_checking", "account", "Acme Bank", "File: CSV", "", "2001-01-31", 30, "due"],
+    ["amazon", "Amazon", "explanation", "", "File: the zip", "", "2001-01-31", 30, "due"],
+  ];
+  assert.deepEqual(
+    shape.parseStatus(RUN_LOG, RUN_NOTES, named, REVIEW).attention.filter((a) => a.key === "downloads_due")[0].items,
+    [
+      { title: "0042_checking", detail: "Has everything through 2001-01-31, 30 days ago. File: CSV", under: "Acme Bank" },
+      { title: "0055_card", detail: "Has everything through 2001-01-31, 30 days ago", under: "Willow St Bank", underNote: any },
+      {
+        title: "0077_savings",
+        detail: "Has everything through 2001-01-31, 30 days ago",
+        under: "Willow St Bank",
+        underNote: any,
+      },
+      { title: "Amazon", detail: "Has everything through 2001-01-31, 30 days ago. File: the zip", under: "Order histories" },
+    ],
+  );
   // a line says the file to get and how to name it, when the table says
   assert.deepEqual(
     downloads.items.filter((i) => i.title === "Card" || i.title === "Savings").map((i) => i.detail),

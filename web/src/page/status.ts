@@ -322,7 +322,11 @@ function attentionCard(a: Attention, waiting?: boolean) {
     a.items.forEach(function (i) {
       if ((i.under || "") !== under) {
         under = i.under || "";
-        if (under) list.appendChild(el("li", under, "thing-under")); // the institution these downloads are at
+        if (under) {
+          var head = el("li", under, "thing-under"); // the institution these downloads are at
+          if (i.underNote) head.appendChild(el("span", i.underNote)); // and the file all its accounts take
+          list.appendChild(head);
+        }
       }
       var li = el("li");
       if (i.link && /^(budget|charge|txn):/.test(i.link)) {

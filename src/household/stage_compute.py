@@ -612,13 +612,13 @@ def _checks(c: Compute, books, effective, categorized):
     for row in missed.to_dict("records"):
         say(
             log,
-            f"receipts: {row['source']}: {int(row['unexplained_lines'])} lines in the last {checks.UNEXPLAINED_DAYS} "
+            f"receipts: {row['name']}: {int(row['unexplained_lines'])} lines in the last {checks.UNEXPLAINED_DAYS} "
             f"days had no emailed receipt, the newest on {row['unexplained_latest']}",
             "WARN",
         )
     c.things["receipts_missing"] = [
         {
-            "title": str(row["source"]),
+            "title": str(row["name"]),
             "date": str(row["unexplained_latest"]),  # worded by the page
             "detail": f"{logs.counted(int(row['unexplained_lines']), 'line')} in the last {checks.UNEXPLAINED_DAYS} "
             "days had no emailed receipt. Forward its receipts here if they go to another mailbox; if they came "

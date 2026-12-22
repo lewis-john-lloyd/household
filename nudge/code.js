@@ -37,7 +37,6 @@ const EXPORTER_STATUS = "exporter_status";  // the receipt exporter's status fil
 const EXPORTER_SEARCHES = "receipt_searches";  // and its searches file: there is an exporter when this exists
 const EXPORTER_LATE = 3;  // as inbox.py: days without a finished run before the exporter is worth a word
 const EMAILED_KEY = /^emailed_(.+)$/;  // a history whose receipts come by email has a line item under this key
-const SERVICE_NAMES = { paypal: "PayPal", venmo: "Venmo", apple: "Apple", google: "Google", amazon: "Amazon" };
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 const SECTION_ORDER = ["Taxes and benefits", "Books upkeep", "Spending", "Home", "System"];  // as nudges.py
 const GROUP_ORDER = [  // the actions in a section in order; nudges.py names the ones that come from Reports
@@ -89,7 +88,8 @@ function longDate(text) {
 /** The nudges compute published whose dates take in today, each with who gets it. */
 function reportItems(nudges, today) {
   return nudges.filter((n) => n.show_from && n.show_from <= today && (!n.show_until || n.show_until >= today))
-    .map((n) => ({ key: n.key || "", section: n.section || "", group: n.group, under: n.under || "", item: n.item,
+    .map((n) => ({ key: n.key || "", section: n.section || "", group: n.group, under: n.under || "",
+                   underNote: n.under_note || "", item: n.item,
                    detail: n.detail, link: n.link || "", to: n.to || "", routing: n.routing || "unassigned" }));
 }
 
@@ -199,7 +199,7 @@ function receiptsNote(status, nudges, today) {
   const names = [];
   for (const n of nudges) {
     const m = EMAILED_KEY.exec(n.key || "");
-    const name = m ? SERVICE_NAMES[m[1]] || m[1] : "";
+    const name = m ? n.name || n.item || m[1] : "";  // as compute names the company
     if (name && names.indexOf(name) < 0) names.push(name);
   }
   const listed = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names.join("");
@@ -265,6 +265,10 @@ function compose(items, today, note) {
   let group = null;
   let under = "";
   let listed = false;  // a list is open
+  // a group whose things all open the same place says so once, at its head, not on every line
+  const links = {};
+  for (const i of sorted) (links[groupOf(i)] = links[groupOf(i)] || []).push(i.link || "");
+  const shared = (i) => (links[groupOf(i)].every((l) => l === links[groupOf(i)][0]) ? links[groupOf(i)][0] : "");
   const endList = () => {
     if (listed) html.push("</ul>");
     listed = false;
@@ -285,23 +289,30 @@ function compose(items, today, note) {
       if (group !== null) text.push("");
       group = i.group;
       under = "";
-      text.push(group);
-      html.push('<h3 style="font-size:16px;margin:12px 0 6px">' + escapeHtml(group) + "</h3>");
+      const open = shared(i);
+      text.push(group + (open ? " (" + open + ")" : ""));
+      html.push('<h3 style="font-size:16px;margin:12px 0 6px">' + escapeHtml(group) +
+                (open ? ' <a style="font-size:14px;font-weight:normal;margin-left:6px" href="' + escapeHtml(open) + '">Open</a>' : "") +
+                "</h3>");
     }
     if ((i.under || "") !== under) {
       endList();
       under = i.under || "";
       if (under) {
-        text.push(under + ":");
-        html.push('<p style="margin:10px 0 2px;font-weight:bold;color:#49454f">' + escapeHtml(under) + "</p>");
+        // what is true of every line under the heading (the file an institution's accounts all take), once
+        const note = i.underNote || "";
+        text.push(under + ":" + (note ? " " + note : ""));
+        html.push('<p style="margin:10px 0 2px;color:#49454f"><b>' + escapeHtml(under) + "</b>" +
+                  (note ? "<br>" + escapeHtml(note) : "") + "</p>");
       }
     }
     if (!listed) html.push(LIST);
     listed = true;
     const mark = i.unassigned ? " (no one is set to get this)" : "";
-    text.push("- " + i.item + ": " + i.detail + mark + (i.link ? " (" + i.link + ")" : ""));
+    const own = shared(i) ? "" : i.link;  // its own link only when the group's things open different places
+    text.push("- " + i.item + ": " + i.detail + mark + (own ? " (" + own + ")" : ""));
     html.push("<li><b>" + escapeHtml(i.item) + "</b>: " + escapeHtml(i.detail) + escapeHtml(mark) +
-              (i.link ? ' <a href="' + escapeHtml(i.link) + '">Open</a>' : "") + "</li>");
+              (own ? ' <a href="' + escapeHtml(own) + '">Open</a>' : "") + "</li>");
   }
   text.push("");
   endList();

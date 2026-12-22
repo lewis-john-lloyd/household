@@ -332,6 +332,24 @@ def test_downloads_come_under_their_institution_the_histories_after_the_accounts
         "has everything through September 30, 2026. File: CSV, with savings in its name (savings.csv)"
     )
     assert said["card"] == "has everything through September 30, 2026"
+    # an institution whose accounts all take the same file says it once, under its name, and each thing is
+    # called what coverage calls it
+    any_name = "File: OFX or QFX (Quicken or Web Connect), under any name"
+    named = coverage.assign(
+        name=["0077_savings", "Amazon", "0042_checking", "spare", "0055_card", "0066_house", "PayPal"],
+        download=[any_name, "File: the zip", "File: CSV", "", any_name, "File: CSV", ""],
+        institution_download=[any_name, "", "File: CSV", "", any_name, "File: CSV", ""],
+    )
+    rows = nudges.build(date(2026, 11, 6), params(), coverage=named)
+    assert rows[["under", "under_note", "item", "detail"]].values.tolist() == [
+        ["acme bank", "File: CSV", "0042_checking", "has everything through September 30, 2026"],
+        ["Willow St Bank", any_name, "0055_card", "has everything through September 30, 2026"],
+        ["Willow St Bank", any_name, "0077_savings", "has everything through September 30, 2026"],
+        ["Institution not set", "", "spare", "has everything through September 30, 2026"],
+        ["Order histories", "", "Amazon", "has everything through September 30, 2026. File: the zip"],
+    ]
+    every = nudges.build(date(2026, 11, 6), params(), coverage=named, everything=True).set_index("key")
+    assert every.at["emailed_paypal", "item"] == "PayPal" and every.at["download_house", "name"] == "0066_house"
     # a table from before institutions were in it keeps its order and has no headings
     old = nudges.build(date(2026, 11, 6), params(), coverage=coverage.drop(columns=["kind", "institution"]))
     assert old[["under", "item"]].values.tolist() == [

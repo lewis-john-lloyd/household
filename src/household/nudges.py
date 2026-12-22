@@ -36,7 +36,19 @@ from . import hometests, medical, projection, recurring, settings
 STALE_DAYS = 30
 LEAD_DAYS = 30
 NOTE_YEAR = re.compile(r"\bfsa\s*(20\d\d)\b", re.IGNORECASE)
-COLUMNS = ["key", "section", "name", "group", "under", "item", "detail", "show_from", "show_until", "link"]
+COLUMNS = [
+    "key",
+    "section",
+    "name",
+    "group",
+    "under",
+    "under_note",
+    "item",
+    "detail",
+    "show_from",
+    "show_until",
+    "link",
+]
 # what heads a download that has no institution: a history of orders, and an account whose institution the
 # ledger doesn't say (the views' Status says the same: web/src/shape.ts)
 HISTORIES = "Order histories"
@@ -137,6 +149,12 @@ def _by_institution(coverage):
         out.append(r | {"under": (named or NO_INSTITUTION) if kind == "account" else HISTORIES})
     last = {NO_INSTITUTION: 1, HISTORIES: 2}
     return sorted(out, key=lambda r: (last.get(r["under"], 0), r["under"].casefold(), str(r["source"])))
+
+
+def _said(value):
+    """A cell's words, "" for an empty one (a table read back may hand an empty cell back as nan)."""
+    text = str(value if value is not None else "").strip()
+    return "" if text.lower() == "nan" else text
 
 
 def alert_key(*parts):
@@ -263,7 +281,7 @@ def build(
     rows = []
     quiet = {}  # key: (group, name, detail, link) of each line item, said when nothing is due for it
 
-    def add(group, item, detail, show_from, show_until=None, link="", key=None, name=None, under=""):
+    def add(group, item, detail, show_from, show_until=None, link="", key=None, name=None, under="", under_note=""):
         rows.append(
             {
                 "key": key or group,
@@ -271,6 +289,7 @@ def build(
                 "name": name or item,
                 "group": GROUPS[group],
                 "under": under,
+                "under_note": under_note,
                 "item": item,
                 "detail": detail,
                 "show_from": _iso(show_from),
@@ -438,19 +457,20 @@ def build(
 
     if coverage is not None and len(coverage):
         for r in _by_institution(coverage):
+            called = _said(r.get("name")) or str(r["source"])  # as a person knows it (coverage.name)
             if r.get("kind") == "email":
                 # its receipts come by email, so nothing is downloaded: what can need a person is a line that
                 # has waited a month for a receipt that may never come
                 emailed_key = alert_key("emailed", r["source"])
                 search = _view(params, "edit", "search")
-                line("emailed", emailed_key, r["source"], "no line has waited long for its emails", search)
+                line("emailed", emailed_key, called, "no line has waited long for its emails", search)
                 count = int(float(r.get("waiting_lines") or 0))
                 since = _day(r.get("waiting_since", ""))
                 shown = since + timedelta(days=coverage_checks.WAITED) if since else None
                 if count and shown and (everything or today >= shown):
                     add(
                         "emailed",
-                        r["source"],
+                        called,
                         f"{_lines(count)} {'has' if count == 1 else 'have'} waited since {since:%B} {since.day}, "
                         f"{since.year} for an emailed receipt, which the receipt exporter brings by itself; "
                         f"give {'it' if count == 1 else 'them'} a category in Search if none is coming",
@@ -472,7 +492,7 @@ def build(
                 if missed >= coverage_checks.UNEXPLAINED_MIN and latest:
                     add(
                         "receipts",
-                        r["source"],
+                        called,
                         f"{_lines(missed)} in the last {coverage_checks.UNEXPLAINED_DAYS} days had no emailed "
                         f"receipt, the newest on {latest:%B} {latest.day}, {latest.year}. If the receipts went to "
                         "another mailbox, forward them to this one; if they came here, the sender may have changed "
@@ -486,20 +506,22 @@ def build(
                 continue
             source_key = alert_key("download", r["source"])
             under = r["under"]
-            line("download", source_key, r["source"], "nothing waits for it", _view(params, "status"), under)
+            line("download", source_key, called, "nothing waits for it", _view(params, "status"), under)
             newest = _day(r.get("newest", ""))
             waiting = int(float(r.get("waiting_lines") or 0))
             if r["status"] not in ("due", "never downloaded") and not (everything and newest):
                 continue
-            how = str(r.get("download") or "").strip()  # the kind of file to get and how to name it
-            how = "" if how.lower() in ("", "nan") else f". {how}"
+            # the kind of file to get and how to name it: once under the institution when every account of it
+            # takes the same, else on the line
+            once = _said(r.get("institution_download"))
+            how = "" if once or not _said(r.get("download")) else f". {_said(r.get('download'))}"
             if newest:
                 # said from the day it falls due: once a month its data doesn't reach the end of is over
                 gap = str(r.get("due_after_days") or "").strip()
                 gap = "" if gap.lower() == "nan" else gap
                 add(
                     "download",
-                    r["source"],
+                    called,
                     f"has everything through {newest:%B} {newest.day}, {newest.year}"
                     + (f"; {_lines(waiting)} {'waits' if waiting == 1 else 'wait'} for it" if waiting else "")
                     + how,
@@ -507,16 +529,18 @@ def build(
                     link=_view(params, "status"),
                     key=source_key,
                     under=under,
+                    under_note=once,
                 )
             elif waiting:
                 add(
                     "download",
-                    r["source"],
+                    called,
                     f"never downloaded; {_lines(waiting)} {'waits' if waiting == 1 else 'wait'} for it{how}",
                     today,
                     link=_view(params, "status"),
                     key=source_key,
                     under=under,
+                    under_note=once,
                 )
 
     line("review", "review", "Review questions", "no questions", _view(params, "edit", "review"))

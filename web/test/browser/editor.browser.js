@@ -213,7 +213,11 @@ test("status: the receipt exporter's last run sits with the runs, and is left ou
 });
 
 test("status: downloads due are listed under their institution", async () => {
-  const thing = (title, under) => ({ title, detail: "Has everything through 2001-01-31", under });
+  const thing = (title, under) =>
+    Object.assign(
+      { title, detail: "Has everything through 2001-01-31", under },
+      under === "Acme Bank" ? { underNote: "File: CSV" } : {},
+    );
   const page = await open(
     "window.__answers.getStatus.attention = [{ key: 'downloads_due', label: 'downloads due', count: 3, note: '', action: ''," +
       " detail: [], flags: [], items: " +
@@ -226,7 +230,7 @@ test("status: downloads due are listed under their institution", async () => {
     await page.$$eval("#status-attention ul.things li", (lis) =>
       lis.map((li) => (li.className === "thing-under" ? "[" + li.textContent + "]" : li.querySelector("strong").textContent)),
     ),
-    ["[Acme Bank]", "Checking", "Savings", "[Willow St Bank]", "Card"],
+    ["[Acme BankFile: CSV]", "Checking", "Savings", "[Willow St Bank]", "Card"], // the file all its accounts take, once
   );
   assert.deepEqual(page.errors, []);
   await page.close();

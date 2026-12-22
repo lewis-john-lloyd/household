@@ -179,7 +179,7 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
             {
                 "source": acct,
                 # as a person knows it: the account's own name, then the last four on the card or statement
-                "name": f"{acct}_{digits}" if digits else str(acct),
+                "name": f"{acct} (x{digits})" if digits else str(acct),
                 "kind": "account",
                 "institution": _text(a.get("institution", "")),
                 "download": how.format(account=acct),

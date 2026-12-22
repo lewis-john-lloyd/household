@@ -336,20 +336,20 @@ def test_downloads_come_under_their_institution_the_histories_after_the_accounts
     # called what coverage calls it
     any_name = "File: OFX or QFX (Quicken or Web Connect), under any name"
     named = coverage.assign(
-        name=["savings_0077", "Amazon", "checking_0042", "spare", "card_0055", "house_0066", "PayPal"],
+        name=["savings (x0077)", "Amazon", "checking (x0042)", "spare", "card (x0055)", "house (x0066)", "PayPal"],
         download=[any_name, "File: the zip", "File: CSV", "", any_name, "File: CSV", ""],
         institution_download=[any_name, "", "File: CSV", "", any_name, "File: CSV", ""],
     )
     rows = nudges.build(date(2026, 11, 6), params(), coverage=named)
     assert rows[["under", "under_note", "item", "detail"]].values.tolist() == [
-        ["acme bank", "File: CSV", "checking_0042", "has everything through September 30, 2026"],
-        ["Willow St Bank", any_name, "card_0055", "has everything through September 30, 2026"],
-        ["Willow St Bank", any_name, "savings_0077", "has everything through September 30, 2026"],
+        ["acme bank", "File: CSV", "checking (x0042)", "has everything through September 30, 2026"],
+        ["Willow St Bank", any_name, "card (x0055)", "has everything through September 30, 2026"],
+        ["Willow St Bank", any_name, "savings (x0077)", "has everything through September 30, 2026"],
         ["Institution not set", "", "spare", "has everything through September 30, 2026"],
         ["Order histories", "", "Amazon", "has everything through September 30, 2026. File: the zip"],
     ]
     every = nudges.build(date(2026, 11, 6), params(), coverage=named, everything=True).set_index("key")
-    assert every.at["emailed_paypal", "item"] == "PayPal" and every.at["download_house", "name"] == "house_0066"
+    assert every.at["emailed_paypal", "item"] == "PayPal" and every.at["download_house", "name"] == "house (x0066)"
     # a table from before institutions were in it keeps its order and has no headings
     old = nudges.build(date(2026, 11, 6), params(), coverage=coverage.drop(columns=["kind", "institution"]))
     assert old[["under", "item"]].values.tolist() == [

@@ -420,18 +420,23 @@ test("downloads due sit under their institution, the histories after the account
   const any = "File: OFX or QFX (Quicken or Web Connect), under any name";
   const named: unknown[][] = [
     ["source", "name", "kind", "institution", "download", "institution_download", "newest", "age_days", "status"],
-    ["savings", "savings_0077", "account", "Willow St Bank", any, any, "2001-01-31", 30, "due"],
-    ["card", "card_0055", "account", "Willow St Bank", any, any, "2001-01-31", 30, "due"],
-    ["checking", "checking_0042", "account", "Acme Bank", "File: CSV", "", "2001-01-31", 30, "due"],
+    ["savings", "savings (x0077)", "account", "Willow St Bank", any, any, "2001-01-31", 30, "due"],
+    ["card", "card (x0055)", "account", "Willow St Bank", any, any, "2001-01-31", 30, "due"],
+    ["checking", "checking (x0042)", "account", "Acme Bank", "File: CSV", "", "2001-01-31", 30, "due"],
     ["amazon", "Amazon", "explanation", "", "File: the zip", "", "2001-01-31", 30, "due"],
   ];
   assert.deepEqual(
     shape.parseStatus(RUN_LOG, RUN_NOTES, named, REVIEW).attention.filter((a) => a.key === "downloads_due")[0].items,
     [
-      { title: "checking_0042", detail: "Has everything through 2001-01-31, 30 days ago. File: CSV", under: "Acme Bank" },
-      { title: "card_0055", detail: "Has everything through 2001-01-31, 30 days ago", under: "Willow St Bank", underNote: any },
+      { title: "checking (x0042)", detail: "Has everything through 2001-01-31, 30 days ago. File: CSV", under: "Acme Bank" },
       {
-        title: "savings_0077",
+        title: "card (x0055)",
+        detail: "Has everything through 2001-01-31, 30 days ago",
+        under: "Willow St Bank",
+        underNote: any,
+      },
+      {
+        title: "savings (x0077)",
         detail: "Has everything through 2001-01-31, 30 days ago",
         under: "Willow St Bank",
         underNote: any,

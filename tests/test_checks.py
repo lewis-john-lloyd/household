@@ -131,8 +131,8 @@ def test_coverage_says_the_file_each_account_takes_from_the_reader_that_took_its
     assert once["card"] == once["loose"] == once["spare"] == once["amazon"] == ""
     # each is named as a person knows it: an account by its id and its last four, a company as it writes itself
     assert by["name"].loc[["checking", "savings", "loose", "paypal", "amazon"]].tolist() == [
-        "checking_0042",
-        "savings_0077",
+        "checking (x0042)",
+        "savings (x0077)",
         "loose",
         "PayPal",
         "Amazon",

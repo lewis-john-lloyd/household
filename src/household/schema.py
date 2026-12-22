@@ -551,10 +551,21 @@ REPORTS = (
     ),
     Table("transfers_unmatched", ("txn_id", "date", "account_id", "amount", "payee_raw", "run_id")),
     # each account or history a download keeps up: an account's institution heads its downloads in the weekly
-    # email and on Status
+    # email and on Status, and download says the kind of file to get and how to name it
     Table(
         "coverage",
-        ("source", "kind", "institution", "newest", "age_days", "due_after_days", "waiting_lines", "status", "run_id"),
+        (
+            "source",
+            "kind",
+            "institution",
+            "download",
+            "newest",
+            "age_days",
+            "due_after_days",
+            "waiting_lines",
+            "status",
+            "run_id",
+        ),
     ),
     Table(
         "balance_check",

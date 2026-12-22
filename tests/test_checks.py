@@ -79,8 +79,44 @@ def test_coverage_lists_what_is_due():
     assert out.loc["paypal", "status"] == "ok"
     assert (out.loc["venmo", "waiting_lines"], out.loc["venmo", "status"]) == (1, "never downloaded")
     assert out.loc["amazon", "status"] == "not used"
+    # nothing has come for these accounts, so nothing says what kind of file they take; a history says its own
+    assert out.loc["checking", "download"] == "" and out.loc["amazon", "download"].startswith("File: the zip from")
+    assert out.loc["venmo", "download"] == "No file: the receipt exporter brings Venmo's emails"
     # an account says whose it is; a history of orders or payments is no bank's
     assert list(out["institution"])[:3] == ["Acme Bank", "", ""] and out.loc["paypal", "institution"] == ""
+
+
+def test_coverage_says_the_file_each_account_takes_from_the_reader_that_took_its_last():
+    accounts = pd.DataFrame(
+        [
+            {"account_id": "checking", "institution": "Acme Bank", "type": "checking"},
+            {"account_id": "savings", "institution": "acme bank", "type": "savings"},
+            {"account_id": "card", "institution": "Willow St Bank", "type": "credit_card"},
+            {"account_id": "spare", "institution": "", "type": "checking"},
+        ]
+    ).assign(expected_docs="monthly_statement", max_gap_days=45, closed="")
+
+    def took(account, parser, at):
+        return {"account_id": account, "covers_to": "2001-01-31", "parser": parser, "received_at": at}
+
+    documents = pd.DataFrame(
+        [
+            took("checking", "ofx", "2001-02-01T00:00:00+00:00"),
+            took("checking", "usaa_csv", "2001-03-01T00:00:00+00:00"),  # the later file decides
+            took("card", "boa_csv", "2001-02-01T00:00:00+00:00"),
+            took("", "pay_statement", "2001-04-01T00:00:00+00:00"),  # not a download of an account's
+        ]
+    )
+    none = pd.DataFrame(columns=["status", "decided_by"])
+    txns = pd.DataFrame(columns=["date", "account_id"])
+    balances = pd.DataFrame(columns=["as_of", "account_id", "balance"])
+    out = checks.coverage(accounts, txns, balances, documents, none, {}, "2001-03-15")
+    how = out.set_index("source")["download"]
+    assert how["checking"] == "File: CSV, with checking in its name (checking.csv)"
+    # nothing has come for savings yet: it takes what its institution's other account takes
+    assert how["savings"] == "File: CSV, with savings in its name (savings.csv)"
+    assert how["card"].startswith("File: CSV, one statement a file, under the bank's own name")
+    assert how["spare"] == ""  # no file and no institution: nothing to go by
 
 
 def test_balances_must_imply_one_opening():

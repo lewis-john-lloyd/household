@@ -346,16 +346,19 @@ test("the categorization breakdown groups who decided, then what waits", () => {
 });
 
 test("downloads due sit under their institution, the histories after the accounts, as the weekly email has them", () => {
-  const due = (source: string, kind: string, institution: string) =>
-    [source, kind, institution, "2001-01-31", 30, "", 0].concat(["due", "r2"]);
+  const due = (source: string, kind: string, institution: string, download = "") =>
+    [source, kind, institution, download, "2001-01-31", 30, "", 0].concat(["due", "r2"]);
   const coverage: unknown[][] = [
-    ["source", "kind", "institution", "newest", "age_days", "due_after_days", "waiting_lines", "status", "run_id"],
+    ["source", "kind", "institution", "download", "newest", "age_days", "due_after_days", "waiting_lines"].concat([
+      "status",
+      "run_id",
+    ]),
     due("savings", "account", "Willow St Bank"),
     due("paypal", "explanation", ""),
     due("checking", "account", "acme bank"),
     due("spare", "account", ""),
-    due("card", "account", "Willow St Bank"),
-    ["house", "account", "acme bank", "2001-02-28", 2, "", 0, "ok", "r2"],
+    due("card", "account", "Willow St Bank", "File: OFX or QFX (Quicken or Web Connect), under any name"),
+    ["house", "account", "acme bank", "", "2001-02-28", 2, "", 0, "ok", "r2"],
   ];
   const downloads = shape.parseStatus(RUN_LOG, RUN_NOTES, coverage, REVIEW).attention.filter((a) => a.key === "downloads_due")[0];
   assert.deepEqual(
@@ -366,6 +369,14 @@ test("downloads due sit under their institution, the histories after the account
       ["Willow St Bank", "Savings"],
       ["Institution not set", "Spare"],
       ["Order and payment histories", "Paypal"],
+    ],
+  );
+  // a line says the file to get and how to name it, when the table says
+  assert.deepEqual(
+    downloads.items.filter((i) => i.title === "Card" || i.title === "Savings").map((i) => i.detail),
+    [
+      "Has everything through 2001-01-31, 30 days ago. File: OFX or QFX (Quicken or Web Connect), under any name",
+      "Has everything through 2001-01-31, 30 days ago",
     ],
   );
 });

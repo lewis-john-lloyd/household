@@ -38,6 +38,22 @@ SPENDING_TYPES = ("checking", "savings", "credit_card")
 MONTHLY = 45  # a max_gap_days at most this (a statement month and its lag), or blank, is the month-end rule
 WHEN_USED = "when_used"  # an open card kept unused: listed, never due
 SERVICES = ("paypal", "amazon", "venmo", "apple", "google")
+# What to download for an account, by the reader that took its last file (source_documents.parser): the kind
+# of file and how to name it, {account} being the account's id. The inbox knows a file by what is in it, so
+# its name matters only where the file doesn't say whose it is.
+DOWNLOADS = {
+    "ofx": "File: OFX or QFX (Quicken or Web Connect), under any name",
+    "usaa_csv": "File: CSV, with {account} in its name ({account}.csv)",
+    "boa_csv": "File: CSV, one statement a file, under the bank's own name (it ends in the card's last four)",
+}
+# and for a history of orders or payments: the export to ask for, or that its emails are read as they come
+SERVICE_DOWNLOADS = {
+    "paypal": "No file: the receipt exporter brings PayPal's emails (its activity download, a QIF, is still read)",
+    "amazon": "File: the zip from Request your data, or its Order History.csv and Refund Details.csv, under any name",
+    "venmo": "No file: the receipt exporter brings Venmo's emails",
+    "apple": "No file: the receipt exporter brings Apple's emailed receipts",
+    "google": "File: Google Takeout's zips with Google Pay and Google Play Store chosen, under any name",
+}
 TOLERANCE = 0.005
 PAY_WINDOW = (-3, 5)  # days from a stub's pay date to its deposit's posting date
 PAYCHECK_COLUMNS = ["date", "person", "employer", "amount", "txn_id", "account_id", "payee_raw", "status"]
@@ -53,6 +69,29 @@ def _text(value):
     return "" if value is None or (isinstance(value, float) and pd.isna(value)) else str(value).strip()
 
 
+def _readers(accounts, documents):
+    """Each account's reader: the one that took its latest file, else the latest one that took a file for
+    another account at its institution (one bank's downloads are one kind), else none."""
+    docs = documents[documents["parser"].astype(str).isin(DOWNLOADS)] if "parser" in documents.columns else None
+    if docs is None or docs.empty:
+        return {}
+    docs = docs.assign(_at=docs["received_at"].astype(str), _to=docs["covers_to"].astype(str))
+    latest = docs.sort_values(["_at", "_to"], kind="stable").groupby(docs["account_id"].astype(str)).tail(1)
+    own = dict(zip(latest["account_id"].astype(str), zip(latest["_at"], latest["parser"].astype(str))))
+    at = {}
+    for a in accounts.to_dict("records"):
+        institution = _text(a.get("institution", "")).casefold()
+        found = own.get(str(a["account_id"]))
+        if institution and found and found > at.get(institution, ("", "")):
+            at[institution] = found
+    readers = {}
+    for a in accounts.to_dict("records"):
+        found = own.get(str(a["account_id"])) or at.get(_text(a.get("institution", "")).casefold())
+        if found:
+            readers[str(a["account_id"])] = found[1]
+    return readers
+
+
 def falls_due(newest, gap=None):
     """The first day a download whose data runs through newest is due: the day after the month it doesn't
     reach the end of ends, or, with a gap of more than a month, the day newest is more than gap days old."""
@@ -65,6 +104,7 @@ def falls_due(newest, gap=None):
 def coverage(accounts, transactions, balances, documents, categorized, explained_coverage, today):
     today = pd.Timestamp(today or date.today())
     rows = []
+    readers = _readers(accounts, documents)
     live = accounts[
         accounts["expected_docs"].isin(["monthly_statement", WHEN_USED])
         & accounts["type"].isin(SPENDING_TYPES)
@@ -92,6 +132,7 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
                 "source": acct,
                 "kind": "account",
                 "institution": _text(a.get("institution", "")),
+                "download": DOWNLOADS.get(readers.get(str(acct), ""), "").format(account=acct),
                 "newest": newest,
                 "age_days": "" if age is None else age,
                 "due_after_days": "" if gap is None else gap,
@@ -110,6 +151,7 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
                 "source": service,
                 "kind": "explanation",
                 "institution": "",  # a history of orders or payments: no bank's
+                "download": SERVICE_DOWNLOADS.get(service, ""),
                 "newest": newest,
                 "age_days": (today - pd.Timestamp(newest)).days if newest else "",
                 "due_after_days": "",
@@ -119,7 +161,17 @@ def coverage(accounts, transactions, balances, documents, categorized, explained
         )
     return pd.DataFrame(
         rows,
-        columns=["source", "kind", "institution", "newest", "age_days", "due_after_days", "waiting_lines", "status"],
+        columns=[
+            "source",
+            "kind",
+            "institution",
+            "download",
+            "newest",
+            "age_days",
+            "due_after_days",
+            "waiting_lines",
+            "status",
+        ],
     )
 
 

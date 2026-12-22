@@ -439,6 +439,8 @@ def build(
             waiting = int(float(r.get("waiting_lines") or 0))
             if r["status"] not in ("due", "never downloaded") and not (everything and newest):
                 continue
+            how = str(r.get("download") or "").strip()  # the kind of file to get and how to name it
+            how = "" if how.lower() in ("", "nan") else f". {how}"
             if newest:
                 # said from the day it falls due: once a month its data doesn't reach the end of is over
                 gap = str(r.get("due_after_days") or "").strip()
@@ -447,7 +449,8 @@ def build(
                     "download",
                     r["source"],
                     f"has everything through {newest:%B} {newest.day}, {newest.year}"
-                    + (f"; {_lines(waiting)} {'waits' if waiting == 1 else 'wait'} for it" if waiting else ""),
+                    + (f"; {_lines(waiting)} {'waits' if waiting == 1 else 'wait'} for it" if waiting else "")
+                    + how,
                     coverage_checks.falls_due(newest, int(float(gap)) if gap else None),
                     link=_view(params, "status"),
                     key=source_key,
@@ -457,7 +460,7 @@ def build(
                 add(
                     "download",
                     r["source"],
-                    f"never downloaded; {_lines(waiting)} {'waits' if waiting == 1 else 'wait'} for it",
+                    f"never downloaded; {_lines(waiting)} {'waits' if waiting == 1 else 'wait'} for it{how}",
                     today,
                     link=_view(params, "status"),
                     key=source_key,

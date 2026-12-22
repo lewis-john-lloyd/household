@@ -323,6 +323,13 @@ def test_downloads_come_under_their_institution_the_histories_after_the_accounts
         "Order and payment histories",
         "",
     )
+    # a line says the kind of file to get and how to name it, when coverage says
+    said = coverage.assign(download=["File: CSV, with savings in its name (savings.csv)"] + [""] * 6)
+    said = nudges.build(date(2026, 11, 6), params(), coverage=said).set_index("item")["detail"]
+    assert said["savings"] == (
+        "has everything through September 30, 2026. File: CSV, with savings in its name (savings.csv)"
+    )
+    assert said["card"] == "has everything through September 30, 2026"
     # a table from before institutions were in it keeps its order and has no headings
     old = nudges.build(date(2026, 11, 6), params(), coverage=coverage.drop(columns=["kind", "institution"]))
     assert old[["under", "item"]].values.tolist() == [

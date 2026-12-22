@@ -639,9 +639,10 @@ function downloadsDue(coverage: unknown[][]): AttentionItem[] {
         ? `Has everything through ${newest}` + (age ? `, ${plural(age, "day", "days")} ago` : "")
         : "Never downloaded";
       const source = col(v, "source");
+      const how = header.indexOf("download") >= 0 ? col(v, "download") : ""; // the file to get, and its name
       const item: AttentionItem = {
         title: source.charAt(0).toUpperCase() + source.slice(1),
-        detail: reach + (waiting ? `; ${plural(waiting, "line waits", "lines wait")} for it` : ""),
+        detail: reach + (waiting ? `; ${plural(waiting, "line waits", "lines wait")} for it` : "") + (how ? `. ${how}` : ""),
       };
       if (headed)
         item.under = col(v, "kind") === "explanation" ? DOWNLOAD_HISTORIES : col(v, "institution") || DOWNLOAD_NO_INSTITUTION;

@@ -5128,7 +5128,8 @@ test("a line's page says who it was for and what it was part of, and a split par
       ["household", ""],
     ],
   );
-  // who a part was for is asked only of an owned type
+  // who a part was for is asked only of an owned type (each picker's box to type in stands over it a moment later)
+  await page.waitForFunction(() => document.querySelectorAll("#edit-body .split-row .pick-box").length === 6);
   assert.equal(await row(0).locator(".pick-box").nth(1).isVisible(), true);
   assert.equal(await row(2).locator(".pick-box").nth(1).isVisible(), false);
   await row(1).locator("select").nth(1).selectOption("");

@@ -5233,7 +5233,7 @@ test("search finds lines by type and event, and gives the lines found an owner a
   const search = {
     lines: [
       L("t1", "2026-03-04", -30, "QUILL & INK", "kids", { type: "hobby", ownerBy: "you", event: "The lake", eventId: "lake" }),
-      L("t2", "2026-03-03", -20, "QUILL & INK", "hobby", { ownerBy: "ask" }),
+      L("t2", "2026-03-03", -20, "QUILL & INK", "hobby", { ownerBy: "ask", needsOwner: true }),
       L("t3", "2026-03-02", -50, "ACME GROCER", "food"),
     ],
     groups: { food: "living", hobby: "fun", kids: "family", family: "family" },
@@ -5252,7 +5252,20 @@ test("search finds lines by type and event, and gives the lines found an owner a
   const cell = (id) => page.textContent(`#flows-search tr.search-row:has-text('${id}') td:nth-child(5)`);
   const rowOf = (n) => page.locator("#flows-search tr.search-row").nth(n).locator("td:nth-child(5)").textContent();
   assert.match(await rowOf(0), /^KidsFamily, Hobby, part of The lake, by rule$/); // filed under who, what it is beside it
-  assert.match(await rowOf(1), /^HobbyFun, no owner yet, by rule$/);
+  assert.match(await rowOf(1), /^HobbyFun, open in review: no owner yet, by rule$/);
+  // and it is found as open in review, with the lines that have no category
+  await page.evaluate(() => {
+    searchState.query.status = "open";
+    drawSearch();
+  });
+  assert.equal(await page.locator("#flows-search tr.search-row").count(), 1);
+  assert.match(await rowOf(0), /no owner yet/);
+  assert.match(await page.textContent("#flows-search .search-chips"), /Status.*Open in review/);
+  await page.evaluate(() => {
+    searchState.query.status = "any";
+    drawSearch();
+  });
+  assert.equal(await page.locator("#flows-search tr.search-row").count(), 3);
   assert.match(await rowOf(2), /^FoodLiving, by rule$/);
   void cell;
   // found by what was bought, whoever it was filed under

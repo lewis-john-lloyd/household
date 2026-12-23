@@ -254,6 +254,7 @@ var ICONS: Record<string, string> = {
 };
 var CARD_ICON: Record<string, string> = {
   review_open_lines: "edit",
+  review_unowned_lines: "edit",
   downloads_due: "download",
   stubs_missing: "download",
   funds_unclassified: "trending",

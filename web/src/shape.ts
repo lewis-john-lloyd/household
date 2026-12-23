@@ -534,6 +534,7 @@ const RUN_NOTES_COLUMNS = ["run_id", "stage", "at", "n", "message"];
 // "view:<view>" or "view:<view>/<part of it>"
 const CHECKS: [string, string, string, string | RegExp, string][] = [
   ["review_open_lines", "line needs a category", "lines need a category", "categories since", "review"],
+  ["review_unowned_lines", "line needs an owner", "lines need an owner", "owners:", "review"],
   ["downloads_due", "download due", "downloads due", "coverage:", ""],
   [
     "receipts_missing",
@@ -716,10 +717,14 @@ function reviewNote(review: unknown[][]): string {
   const kind = review[0].map((h) => String(h).trim()).indexOf("kind");
   const rows = review.slice(1);
   if (!rows.length) return "";
-  const merchants = kind < 0 ? 0 : rows.filter((v) => String(v[kind]) === "payee").length;
+  const of = (...kinds: string[]): number => (kind < 0 ? 0 : rows.filter((v) => kinds.indexOf(String(v[kind])) >= 0).length);
+  const merchants = of("payee");
+  const whose = of("owner", "owner_line"); // who a line of an owned type was for (owners.py)
   return (
     `${plural(rows.length, "question", "questions")}: ${plural(merchants, "merchant", "merchants")} answered once for all their lines, ` +
-    `${plural(rows.length - merchants, "single line", "single lines")}.`
+    `${plural(rows.length - merchants - whose, "single line", "single lines")}` +
+    (whose ? `, ${whose} asking who something was for` : "") +
+    "."
   );
 }
 
@@ -1396,6 +1401,7 @@ interface SearchLine {
   type: string; // what was bought: the category unless the line is filed under who it was for
   typeSplit: string; // a split's parts by type, in the order of split
   ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
+  needsOwner: boolean; // of an owned type with no owner yet: open in review, though what it is has been decided
   event: string; // the name of the event it is tagged with, "" for none
   eventId: string;
 }
@@ -1494,6 +1500,7 @@ function searchPage(
       type: r.type || r.category || "",
       typeSplit: r.type_splits || r.splits || "",
       ownerBy: r.owner_by || "",
+      needsOwner: r.owner_by === "ask",
       event: r.event ? eventName[r.event] || r.event : "",
       eventId: r.event || "",
     };

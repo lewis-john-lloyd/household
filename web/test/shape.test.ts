@@ -295,6 +295,42 @@ const REVIEW: unknown[][] = [
   ["t9", "hobby", 1, "line", "r2"],
 ];
 
+test("status counts a line with no owner yet as needing review, and says what the questions are", () => {
+  const log: unknown[][] = [
+    RUN_LOG[0],
+    ["r2", "2001-03-02T07:00:00+00:00", "compute", JSON.stringify({ review_open_lines: 1, review_unowned_lines: 7 })],
+  ];
+  const notes: unknown[][] = [
+    RUN_NOTES[0],
+    [
+      "r2",
+      "compute",
+      "2001-03-02T07:00:00+00:00",
+      0,
+      "owners: 7 lines of an owned type wait to be told who they were for (7 hobby); 0 events, 0 lines tagged",
+    ],
+  ];
+  const review: unknown[][] = [
+    REVIEW[0],
+    ["t9", "hobby", 1, "line", "r2"],
+    ["who:QUILL & INK", "", 6, "owner", "r2"],
+    ["who:t8", "", 1, "owner_line", "r2"],
+  ];
+  const status = shape.parseStatus(log, notes, [], review);
+  assert.deepEqual(
+    status.attention.map((a) => [a.label, a.count, a.action]),
+    [
+      ["line needs a category", 1, "review"],
+      ["lines need an owner", 7, "review"],
+    ],
+  );
+  assert.equal(
+    status.attention[0].note,
+    "3 questions: 0 merchants answered once for all their lines, 1 single line, 2 asking who something was for.",
+  );
+  assert.match(status.attention[1].detail.join(" "), /7 lines of an owned type wait to be told who they were for \(7 hobby\)/);
+});
+
 test("status says when the receipt exporter last ran, and makes a card when it stopped or receipts did", () => {
   const log = (summary: Record<string, unknown>): unknown[][] => [
     RUN_LOG[0],
@@ -1867,6 +1903,9 @@ test("search finds, groups and sorts by type and by event", () => {
   assert.deepEqual(found({ type: "^household$" }), ["t3"]);
   assert.deepEqual(found({ event: "lake" }), ["t1", "t3"]); // by the event's name or id
   assert.deepEqual(found({ ownerBy: "^ask$" }), ["t2"]);
+  // a line with no owner yet is open in review, beside the one with no category
+  const open = page.lines.filter(shape.compileSearch({ text: {}, status: "open" }, page.groups).test).map((l) => l.id);
+  assert.deepEqual(open.sort(), ["t2", "t4"]);
   assert.deepEqual(
     shape.groupSearch(page.lines, "event", page.groups).map((g) => [g.key, g.lines.length]),
     [

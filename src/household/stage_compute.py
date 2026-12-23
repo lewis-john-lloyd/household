@@ -480,10 +480,12 @@ def _categories(c: Compute, books, categorized):
     retired = owners.rules_into_retired(books["rules"], settings.household(books["parameters"]), c.today)
     counts["unowned_lines"], counts["retired_rules"] = len(unowned), len(retired)
     if len(unowned) or len(happened):
+        waiting = unowned.groupby("type")["txn_id"].count().sort_values(ascending=False, kind="stable")
         say(
             log,
-            f"owners: {len(unowned)} lines of an owned type wait to be told who they were for; "
-            f"{len(happened)} events, {int((recent['event'] != '').sum())} lines tagged",
+            f"owners: {len(unowned)} lines of an owned type wait to be told who they were for"
+            + (" (" + ", ".join(f"{n} {kind}" for kind, n in waiting.items()) + ")" if len(waiting) else "")
+            + f"; {len(happened)} events, {int((recent['event'] != '').sum())} lines tagged",
         )
     for pattern, category in retired:
         say(
@@ -1396,6 +1398,8 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
         "rows": len(actuals),
         "subscription_price_changes": len(changed),
         "review_open_lines": counts["open_lines"],
+        # lines of an owned type no one has said the owner of: they need review as much as a line with no category
+        "review_unowned_lines": counts.get("unowned_lines", 0),
         "downloads_due": len(checked["to_get"]),
         "receipts_missing": len(checked["missed"]),
         "balances_off": len(checked["off"]),

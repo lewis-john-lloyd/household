@@ -628,7 +628,7 @@ function drawSearch() {
       if (d.groups[filed]) tags.push(pretty(d.groups[filed]));
       var kind = cat.changed ? cat.category : l.type;
       if (!l.split && kind && kind !== filed && kind !== "split") tags.push(pretty(kind)); // what was bought
-      if (l.ownerBy === "ask" && !whose.owner) tags.push("no owner yet");
+      if (l.ownerBy === "ask" && !whose.owner) tags.push("open in review: no owner yet");
       if (l.ownerBy === "default" && !whose.changed) tags.push("default owner");
       if (part.name) tags.push("part of " + part.name);
       if (once.oneOff) tags.push("one-off");

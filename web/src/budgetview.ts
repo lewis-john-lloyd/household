@@ -770,7 +770,8 @@ function compileSearch(
   if (query.status && query.status !== "any") {
     var status = query.status;
     tests.push(function (line) {
-      return line.status === status;
+      // a line with no owner yet is open in review too: Review asks who it was for
+      return status === "open" ? line.status === "open" || !!line.needsOwner : line.status === status;
     });
   }
   return {

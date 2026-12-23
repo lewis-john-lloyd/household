@@ -158,6 +158,14 @@ def test_review_asks_who_an_owned_line_was_for_and_compute_files_it_there(sessio
     assert (first["questions"], first["open_lines"]) == (1, 2)
     assert queue[["key", "kind", "guessed_by"]].values.tolist() == [["who:QUILL & INK", "owner", "hobby"]]
 
+    # until someone says, the lines need review: compute counts them for the status page, by what they are
+    lines = []
+    waiting = engine.compute_all(
+        session, session.root, "legacy-key", legacy_year=2001, run_id="run-1b", log=lines.append
+    )
+    assert (waiting["review_unowned_lines"], waiting["review_open_lines"]) == (2, 0)
+    assert any("2 lines of an owned type wait to be told who they were for (2 hobby)" in line for line in lines)
+
     tab = ledger.worksheet("review").rows
     tab[1][tab[0].index("answer")] = "kids"
     second = engine.review(session, session.root, log=None, now="2026-11-01T00:00:00")
@@ -166,7 +174,8 @@ def test_review_asks_who_an_owned_line_was_for_and_compute_files_it_there(sessio
     assert made[["proposal_key", "kind", "note"]].values.tolist() == [["owner:QUILL & INK", "owner", "kids"]]
 
     lines = []
-    engine.compute_all(session, session.root, "legacy-key", legacy_year=2001, run_id="run-2", log=lines.append)
+    done = engine.compute_all(session, session.root, "legacy-key", legacy_year=2001, run_id="run-2", log=lines.append)
+    assert done["review_unowned_lines"] == 0
     book = session.sheets.files["reports"]
 
     def report(name):

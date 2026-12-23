@@ -76,6 +76,7 @@ USAA = (
     '2001-01-05,"Grocer","GROCER   STORE 12  ANYTOWN",Groceries,30.00,Posted\n'
     '2001-01-07,"Card Payment","CARD PAYMENT",Credit Card Payment,-55.00,Posted\n'
     '2001-01-08,"Cafe","CAFE",Category Pending,4.00,Pending\n'
+    '2001-01-09,"Fuel","BLUE PUMP FUEL",Category Pending,20.00,Declined\n'  # refused: no money moved
 )
 
 
@@ -114,11 +115,14 @@ def test_ofx_checks(change, message):
         ofx.parse(change(sgml(CHECKING)))
 
 
-def test_usaa_csv_leaves_out_pending_and_keeps_bank_hints():
+def test_usaa_csv_leaves_out_pending_and_declined_and_keeps_bank_hints():
     assert identify(USAA) is usaa_csv
     r = usaa_csv.parse(USAA)
     t = r.tables["transactions"]
-    assert len(t) == 3 and r.notes == ["USAA: 3 posted, 1 pending left out"]
+    assert len(t) == 3 and r.notes == ["USAA: 3 posted, 1 pending left out, 1 declined left out"]
+    assert usaa_csv.parse(USAA.replace("Declined", "Posted").replace(",Pending", ",Posted")).notes == ["USAA: 5 posted"]
+    with pytest.raises(ParseError, match="unknown status"):  # a status nothing says is money or not
+        usaa_csv.parse(USAA.replace("Declined", "Reversed"))
     assert t["payee_raw"][0] == "GROCER STORE 12 ANYTOWN" and t["note"][0] == "Grocer | Groceries"
     assert r.card_charges_positive and r.account_hint == ""
 

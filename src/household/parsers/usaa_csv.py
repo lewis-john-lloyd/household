@@ -10,7 +10,10 @@ ledger. On a card download a charge is positive and a payment or refund
 negative, so the inbox flips card amounts (CARD_CHARGES_POSITIVE).
 
 Pending rows are left out: their description, category and sometimes date
-change when they post, and the posted row arrives in a later download.
+change when they post, and the posted row arrives in a later download. A
+declined row is left out too: the charge was refused, so no money moved and
+no posted row ever follows. Any other status is refused, since nothing says
+whether it is money.
 Posted rows carry no id, so the inbox keys them on account, date, amount and
 original description, with an occurrence count for identical rows on one day.
 
@@ -29,7 +32,7 @@ NAME = "usaa_csv"
 KIND = "bank_download"
 HEADER = ("Date", "Description", "Original Description", "Category", "Amount", "Status")
 CARD_CHARGES_POSITIVE = True
-STATUSES = {"Posted", "Pending"}
+STATUSES = {"Posted", "Pending", "Declined"}  # only Posted rows are money; the other two are left out
 
 
 def sniff(text: str) -> bool:
@@ -83,7 +86,9 @@ def parse(text: str) -> Result:
         ],
     )
     dates = sorted(txns["date"])
-    pending = len(rows) - len(posted)
+    pending = sum(r["Status"] == "Pending" for r in rows)
+    declined = sum(r["Status"] == "Declined" for r in rows)
+    left = [f"{n} {what} left out" for n, what in ((pending, "pending"), (declined, "declined")) if n]
     return Result(
         kind=KIND,
         parser=NAME,
@@ -93,5 +98,5 @@ def parse(text: str) -> Result:
         tables={"transactions": txns},
         keys={"transactions": ["txn_id"]},
         card_charges_positive=CARD_CHARGES_POSITIVE,
-        notes=[f"USAA: {len(txns)} posted" + (f", {pending} pending left out" if pending else "")],
+        notes=[", ".join([f"USAA: {len(txns)} posted", *left])],
     )

@@ -245,8 +245,16 @@
       .flow-bar span { display: block; height: 100%; border-radius: 3px; }
       .flow-column.came .flow-bar span { background: var(--success); }
       .flow-column.taxes .flow-bar span { background: var(--error); }
-      .flow-column.went .flow-bar span { background: var(--primary); }
+      .flow-column.went .flow-bar span, .flow-column.put-away .flow-bar span { background: var(--primary); }
       .flow-through { grid-column: 1 / -1; margin: 0; }
+      .flow-note { margin: 12px 0 0; }
+      .spend-bars rect.back { opacity: 0.55; cursor: pointer; }
+      ul.flow-parts { list-style: none; margin: 6px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--outline-variant);
+        display: grid; gap: 4px; color: var(--on-surface-variant); font-size: 13px; }
+      ul.flow-parts[hidden] { display: none; }
+      ul.flow-parts li { display: flex; justify-content: space-between; gap: 12px; }
+      ul.flow-parts .n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+      ul.stock-lines li.sum { border-top: 1px solid var(--outline-variant); padding-top: 8px; font-weight: 500; }
 
       /* taxes */
       #taxes-body { display: grid; gap: 16px; padding-top: 8px; }

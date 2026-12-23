@@ -47,6 +47,9 @@ SETTINGS = {
     "category=principal, from the amortization schedule, and each escrow part as category=its monthly amount, "
     "sharing what the payment leaves after principal and interest (mortgage_interest=interest, "
     "mortgage_principal=principal, pmi=50, property_tax=200, home_insurance=50)",
+    "pay_line": "Whether a deduction on a pay stub is a benefit or a saving, where its name doesn't say "
+    "(pay_line:<the deduction's name, lower case, other characters as _> = benefit or saving): a retirement "
+    "plan or an HSA is a saving by its name, and anything else a benefit",
     "account_renamed": "An account's new name (account_renamed:<its id> = the new id): the views and reports show "
     "the new one, and a file named with either one finds the account",
     "legacy_account": "The old investments workbook's readings kept under one account that belong to another "
@@ -347,6 +350,8 @@ def check(params):
             out.append((key, v, "is not a number of months (1 to 600)"))
         elif base in SHARES and not re.fullmatch(r"(0(\.\d+)?|1(\.0+)?|\d{1,2}(\.\d+)?%|100%)", v):
             out.append((key, v, "is not a share (0.5, or 50%)"))
+        elif base == "pay_line" and v.lower() not in ("benefit", "saving"):
+            out.append((key, v, "is not benefit or saving"))
         elif base == "match_true_up" and v.lower() not in ("yes", "no"):
             out.append((key, v, "is not yes or no"))
         elif base in ("birth_date", "hsa_established", "next_bonus_date"):

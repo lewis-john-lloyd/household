@@ -169,9 +169,11 @@ function getFlows(
   level: string,
 ): { rows: SankeyRow[]; dropped: SankeyRow[]; totals: NodeTotal[]; summary: FlowSummary } {
   allow_();
-  const { rows, dropped } = toSankeyRows(readFlows_(), period, level);
+  const flows = readFlows_();
+  const { rows, dropped } = toSankeyRows(flows, period, level);
   const totals = nodeTotals(rows);
-  return { rows, dropped, totals, summary: flowSummary(totals) };
+  // the period's detail rows are not flows: a node's parts, for the cards
+  return { rows, dropped, totals, summary: flowSummary(totals, toSankeyRows(flows, period, "detail").rows, level) };
 }
 
 /** The transactions behind one budget line: that period's (through a day, when given), in those categories. */

@@ -521,14 +521,17 @@ function planRate(
 // Spending month by month, by group or by category (the Over time part of Where the money went): what was spent,
 // from daily_actuals, never what was budgeted. Keys come in order of their spending over all the months the book
 // holds, whatever the range shown, so a key keeps its place (and its color) when the range or the filter changes.
-// A month's total is its spending in every key; percents are of that total. One-offs can be left out. Spending a
-// refund pushes below zero in a month counts as nothing in that month's stack, and is told in `below`.
+// A month's total is what was spent less what came back, whichever way it is stacked: the same by group as by
+// category. A key that got more back than it spent in a month has nothing in that month's stack above the line
+// and its money back in `below`, drawn under it; `spent` is the stack above the line, which percents are of.
+// One-offs can be left out.
 interface SpendOverTime {
   months: string[]; // YYYY-MM, every month from the first to the last
-  keys: string[]; // every group (or category) with spending, most spent first over the whole book
+  keys: string[]; // every group (or category) with spending or money back, most spent first over the whole book
   values: Record<string, number[]>; // key -> spending per month (0 when below zero)
-  totals: number[]; // per month, of every key
-  below: Record<string, number[]>; // key -> what refunds took below zero, per month
+  totals: number[]; // per month: every key's spending less every key's money back
+  spent: number[]; // per month: every key's spending, the money back left out
+  below: Record<string, number[]>; // key -> what came back beyond what was spent, per month
 }
 
 function spendingOverTime(
@@ -559,7 +562,10 @@ function spendingOverTime(
     });
   var keys = Object.keys(net)
     .filter(function (k) {
-      return everCents[k] > 0;
+      // a key that only ever got money back still counts: it takes from the month's total
+      return Object.keys(net[k]).some(function (m) {
+        return net[k][m] !== 0;
+      });
     })
     .sort(function (a, b) {
       return everCents[b] - everCents[a] || (a < b ? -1 : 1);
@@ -575,18 +581,24 @@ function spendingOverTime(
   var first = opts.from && all.length && opts.from > all[0] ? opts.from : all[0];
   var last = opts.to && all.length && opts.to < all[all.length - 1] ? opts.to : all[all.length - 1];
   for (var m = first; all.length && m <= last; m = shiftPeriod(m, 1)) months.push(m);
-  var out: SpendOverTime = { months: months, keys: keys, values: {}, totals: months.map(() => 0), below: {} };
+  var zeros = function () {
+    return months.map(() => 0);
+  };
+  var out: SpendOverTime = { months: months, keys: keys, values: {}, totals: zeros(), spent: zeros(), below: {} };
   keys.forEach(function (k) {
     out.values[k] = months.map(function (month, i) {
       var c = net[k][month] || 0;
-      if (c < 0) (out.below[k] = out.below[k] || months.map(() => 0))[i] = -c / 100;
-      out.totals[i] += Math.max(c, 0);
+      if (c < 0) (out.below[k] = out.below[k] || zeros())[i] = -c / 100;
+      out.totals[i] += c;
+      out.spent[i] += Math.max(c, 0);
       return Math.max(c, 0) / 100;
     });
   });
-  out.totals = out.totals.map(function (c) {
+  var dollars = function (c: number) {
     return c / 100;
-  });
+  };
+  out.totals = out.totals.map(dollars);
+  out.spent = out.spent.map(dollars);
   return out;
 }
 

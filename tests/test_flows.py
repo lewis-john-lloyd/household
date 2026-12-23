@@ -78,13 +78,44 @@ def test_pay_splits_into_taxes_deductions_and_net_pay():
     assert e[(gross, "social security")] == 200.0
     assert e[(gross, "medicare")] == 50.0
     assert e[(gross, "state tax")] == 150.0
-    assert e[(gross, "pre-tax: 401K Pretax")] == 400.0
-    assert e[(gross, "post-tax: Group Term Life")] == 10.0
+    assert e[(gross, "saving: 401(k) pre-tax (alex)")] == 400.0  # put away, named for its plan and its taxes
+    assert e[(gross, "benefit: Group Term Life")] == 10.0  # every other deduction is a benefit paid for
     assert e[(gross, "net pay")] == 2712.5  # the reimbursement rides on the check
     assert e[("net pay", "accounts")] == 2712.5
     assert ("pay", "accounts") not in e  # the deposit is the net pay, counted once
     assert e[("accounts", "food")] == 1000.0
     assert e[("accounts", "to cash balances")] == 1712.5
+    out = flows.build(pd.DataFrame(PAY), txns, CATEGORIES)
+    g = edges(out, "2026-03", "group")
+    assert (g[(gross, "taxes")], g[(gross, "retirement and HSA")], g[(gross, "benefits")]) == (900.0, 400.0, 10.0)
+    # each deduction's node lists the stub's own lines, which are not flows
+    assert edges(out, "2026-03", "detail") == {
+        ("saving: 401(k) pre-tax (alex)", "401K Pretax (alex, pre-tax)"): 400.0,
+        ("benefit: Group Term Life", "Group Term Life (alex, post-tax)"): 10.0,
+    }
+
+
+def test_a_deduction_is_a_saving_by_its_name_or_by_a_setting():
+    node = flows.deduction_node
+    assert node("Bonus 401K Pre", "pre_tax", "alex") == ("saving: 401(k) pre-tax (alex)", "retirement and HSA")
+    assert node("401K After-Tax", "post_tax", "alex")[0] == "saving: 401(k) after-tax (alex)"
+    assert node("Roth 401k", "post_tax", "sam")[0] == "saving: 401(k) Roth (sam)"
+    assert node("403b", "pre_tax", "sam")[0] == "saving: 403(b) pre-tax (sam)"
+    assert (
+        node("HSA Employee", "pre_tax", "alex")[0]
+        == node("HSA ER Update", "pre_tax", "alex")[0]
+        == "saving: HSA (alex)"
+    )
+    assert node("Pension Plan", "pre_tax", "sam")[0] == "saving: Pension Plan (sam)"
+    # a spending account is spent within the year, and care and cover are paid for: benefits
+    for line in ("FSA Dependent", "Ltd Purpose FSA", "Medical", "Vol Life EE", "LongTerm Dis"):
+        assert node(line, "pre_tax", "alex") == (f"benefit: {line}", "benefits")
+    # a name that says nothing, or says it wrong, is set right by a pay_line setting
+    kinds = flows.line_kinds({"pay_line:savings_plan_b": "saving", "pay_line:Thrift 401 Loan": "benefit", "other": "x"})
+    assert kinds == {"savings_plan_b": "saving", "thrift_401_loan": "benefit"}
+    assert node("Savings Plan B", "post_tax", "sam", kinds)[0] == "saving: Savings Plan B (sam)"
+    assert node("Thrift 401 Loan", "post_tax", "sam", kinds) == ("benefit: Thrift 401 Loan", "benefits")
+    assert flows.line_kinds({"pay_line:x": "maybe"}) == {}
 
 
 def test_other_income_savings_splits_and_balancing():
@@ -243,23 +274,64 @@ def test_savings_flow_both_ways_and_money_back_nets_over_the_period():
     assert group[("from savings", "accounts")] == 5000.0 and group[("money back", "accounts")] == 3000.0
 
 
-def test_vested_shares_go_to_savings_not_a_deduction():
-    vest = stub(
-        "2026-03-13",
-        "alex",
-        [
-            ("Regular Pay", "income", 4000.0),
-            ("Stock Units", "income", 10000.0),
-            ("Federal Income Tax", "tax", 3000.0),
-            ("Stock Offset", "post_tax", 7000.0),
-        ],
+VEST = [("Stock Units", "income", 1000.0), ("Federal Income Tax", "tax", 300.0), ("Employee Medicare", "tax", 20.0)]
+
+
+def test_stock_that_vests_is_its_own_flow_apart_from_the_cash():
+    # a vest comes on a stub of its own: its value, the taxes taken from the shares, the shares kept
+    stubs = pd.DataFrame(
+        stub("2026-03-13", "alex", [("Regular Pay", "income", 400.0), ("Federal Income Tax", "tax", 50.0)])
+        + [dict(r, stub_id="vest1") for r in stub("2026-03-13", "alex", VEST + [("Stock Offset", "post_tax", 680.0)])]
+        + stub("2026-03-13", "sam", [("Salary", "income", 300.0)])
     )
-    txns = frame([txn(1, "2026-03-14", 4000.0, "pay", payee="ACME PAYROLL")])
-    e = edges(flows.build(pd.DataFrame(vest), txns, CATEGORIES), "2026-03")
-    assert e[("gross pay (alex)", "vested shares (to savings)")] == 7000.0
-    assert e[("gross pay (alex)", "net pay")] == 4000.0
-    g = edges(flows.build(pd.DataFrame(vest), txns, CATEGORIES), "2026-03", "group")
-    assert g[("gross pay (alex)", "savings")] == 7000.0
+    txns = frame([txn(1, "2026-03-14", 350.0, "pay", payee="ACME PAYROLL")])
+    out = flows.build(stubs, txns, CATEGORIES)
+    e = edges(out, "2026-03")
+    assert e[("stock vested (alex)", "stock: withheld for taxes")] == 320.0
+    assert e[("stock vested (alex)", "stock: shares kept")] == 680.0
+    # the cash pay carries only its own taxes, and is called what it is for someone also paid in stock
+    assert e[("salary and bonus (alex)", "federal tax")] == 50.0
+    assert e[("salary and bonus (alex)", "net pay")] == 350.0
+    assert ("salary and bonus (alex)", "medicare") not in e
+    assert e[("gross pay (sam)", "net pay")] == 300.0
+    assert not [k for k in e if "vested shares" in k[1] or k[0] == "gross pay (alex)"]
+    g = edges(out, "2026-03", "group")
+    assert g[("stock vested (alex)", "stock: shares kept")] == 680.0 and g[("salary and bonus (alex)", "taxes")] == 50.0
+    # a stub that mixes the two still balances: what its taxes and the shares kept leave is pay
+    mixed = stub(
+        "2026-03-13", "alex", [("Regular Pay", "income", 400.0)] + VEST + [("Stock Offset", "post_tax", 680.0)]
+    )
+    m = edges(flows.build(pd.DataFrame(mixed), txns, CATEGORIES), "2026-03")
+    assert (
+        m[("stock vested (alex)", "stock: shares kept")] == 680.0 and m[("salary and bonus (alex)", "net pay")] == 400.0
+    )
+
+
+def test_a_year_read_from_year_to_date_takes_the_vests_taxes_off_each_tax():
+    # two vests in the year, one stub of them missing: the year-to-date lines still hold both
+    stubs = pd.DataFrame(
+        ytd_stub("2026-02-13", "alex", "Acme Inc", "v1", [
+            ("Stock Units", "income", 1000.0, "1000"),
+            ("Federal Income Tax", "tax", 300.0, "350"),
+            ("Employee Medicare", "tax", 20.0, "26"),
+            ("Stock Offset", "post_tax", 680.0, "680"),
+        ])
+        + ytd_stub("2026-10-09", "alex", "Acme Inc", "p9", [
+            ("Regular Pay", "income", 400.0, "4000"),
+            ("Stock Units", "income", 0.0, "2000"),
+            ("Federal Income Tax", "tax", 50.0, "1100"),
+            ("Employee Medicare", "tax", 6.0, "100"),
+            ("Stock Offset", "post_tax", 0.0, "1360"),
+        ])
+    )  # fmt: skip
+    txns = frame([txn(1, "2026-01-05", -10.0, "food"), txn(2, "2026-10-10", 344.0, "pay", payee="ACME INC")])
+    year = edges(flows.build(stubs, txns, CATEGORIES), "2026")
+    assert year[("stock vested (alex)", "stock: shares kept")] == 1360.0
+    assert year[("stock vested (alex)", "stock: withheld for taxes")] == 640.0  # the vests less the shares kept
+    # split between the taxes as the vest stub on file splits its own: 600 federal and 40 Medicare
+    assert year[("salary and bonus (alex)", "federal tax")] == 500.0
+    assert year[("salary and bonus (alex)", "medicare")] == 60.0
+    assert year[("salary and bonus (alex)", "net pay")] == 3440.0  # 4,000 of cash pay less its 560 of taxes
 
 
 def test_a_share_sale_adds_only_its_gain_or_loss_and_the_proceeds_come_from_savings():
@@ -300,6 +372,10 @@ def test_a_share_sale_adds_only_its_gain_or_loss_and_the_proceeds_come_from_savi
         )
     group = edges(out, "2026-06", "group")
     assert group[("from savings", "capital losses")] == 15.0
+    # what the plan's sales brought in is a detail of the stock, by the day of the sale: not a flow
+    assert edges(out, "2026-06", "detail") == {("stock: sold", "proceeds"): 900.0}
+    assert edges(out, "2026", "detail") == {("stock: sold", "proceeds"): 960.0}
+    assert "2026-07" not in set(out.loc[out["level"] == "detail", "period"])
     gains = flows.build(pd.DataFrame(), txns, cats, sales.assign(gain=["20", "5", "0", "0"]))
     assert edges(gains, "2026-06")[("capital gains", "capital gains (to savings)")] == 25.0
     assert edges(gains, "2026-06", "group")[("capital gains", "savings")] == 25.0

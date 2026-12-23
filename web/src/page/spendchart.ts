@@ -75,24 +75,42 @@ function drawSpendOverTime() {
   var nameOf = function (k: string) {
     return k === "" ? "Other" : pretty(k);
   };
-  // each month's parts, the shown keys most spent first from the bottom, then Other on top
-  var other = data.months.map(function (_, i) {
-    var rest = data.totals[i];
-    shown.forEach(function (k) {
-      rest -= data.values[k][i];
+  // each month's parts, the shown keys most spent first from the bottom, then Other on top; and under the line,
+  // what came back beyond what was spent, the same way
+  var rest = function (all: number[], of: (k: string, i: number) => number) {
+    return data.months.map(function (_, i) {
+      var left = all[i];
+      shown.forEach(function (k) {
+        left -= of(k, i);
+      });
+      return Math.max(Math.round(left * 100) / 100, 0);
     });
-    return Math.max(Math.round(rest * 100) / 100, 0);
+  };
+  var backOf = function (k: string, i: number) {
+    return (data.below[k] || [])[i] || 0;
+  };
+  var other = rest(data.spent, function (k, i) {
+    return data.values[k][i];
   });
-  var stack = shown.concat(
-    other.some(function (v) {
-      return v > 0;
-    })
-      ? [""]
-      : [],
+  var otherBack = rest(
+    data.months.map(function (_, i) {
+      return data.spent[i] - data.totals[i];
+    }),
+    backOf,
   );
+  var some = function (v: number) {
+    return v > 0;
+  };
+  var stack = shown.concat(other.some(some) || otherBack.some(some) ? [""] : []);
   var valueOf = function (k: string, i: number) {
     return k === "" ? other[i] : data.values[k][i];
   };
+  var belowOf = function (k: string, i: number) {
+    return k === "" ? otherBack[i] : backOf(k, i);
+  };
+  var anyBack = data.months.some(function (_, i) {
+    return data.spent[i] - data.totals[i] > 0.004;
+  });
 
   var cols = el("div", null, "over-cols");
   box.appendChild(cols);
@@ -111,6 +129,11 @@ function drawSpendOverTime() {
         range +
         (spend.withoutOneOffs ? ", without lines marked one-off" : "") +
         ". " +
+        (anyBack
+          ? spend.percent
+            ? "Shares are of what was spent; money back is left out of them. "
+            : "A month's total is what was spent less what came back, which is drawn under the line. "
+          : "") +
         (spend.by === "group" ? "Choose a group's bar to see its categories." : "Choose a bar to see its lines.") +
         (book.oneOffs === undefined ? " One-offs can be left out after the next run." : ""),
       "support",
@@ -124,7 +147,7 @@ function drawSpendOverTime() {
   });
   main.appendChild(legend);
   main.appendChild(
-    spendBars(data, stack, valueOf, colorOf, nameOf, function (k, month) {
+    spendBars(data, stack, valueOf, belowOf, colorOf, nameOf, function (k, month) {
       if (k === "") return;
       if (spend.by === "group") {
         spend.by = "category";
@@ -135,7 +158,7 @@ function drawSpendOverTime() {
       openSpendLines(k, month, valueOf(k, data.months.indexOf(month)));
     }),
   );
-  main.appendChild(spendTable(data, stack, valueOf, colorOf, nameOf));
+  main.appendChild(spendTable(data, stack, valueOf, belowOf, colorOf, nameOf));
   cols.appendChild(spendPicker(data, picked, context));
 }
 
@@ -222,6 +245,7 @@ function spendBars(
   data: SpendOverTime,
   stack: string[],
   valueOf: (k: string, i: number) => number,
+  belowOf: (k: string, i: number) => number,
   colorOf: (k: string) => string,
   nameOf: (k: string) => string,
   choose: (k: string, month: string) => void,
@@ -237,12 +261,21 @@ function spendBars(
     return e;
   };
   var share = function (v: number, i: number) {
-    return data.totals[i] > 0 ? (v / data.totals[i]) * 100 : 0;
+    return data.spent[i] > 0 ? (v / data.spent[i]) * 100 : 0;
+  };
+  var back = function (i: number) {
+    return Math.max(data.spent[i] - data.totals[i], 0); // what came back that month, drawn under the line
   };
   var shown = function (k: string, i: number) {
     return spend.percent ? share(valueOf(k, i), i) : valueOf(k, i);
   };
-  var hi = spend.percent ? 100 : Math.max.apply(null, data.totals.concat([1]));
+  var hi = spend.percent ? 100 : Math.max.apply(null, data.spent.concat([1]));
+  var lo = spend.percent
+    ? 0
+    : Math.max.apply(
+        null,
+        data.months.map((_, i) => back(i)),
+      );
   var step = spend.percent ? 25 : Math.pow(10, Math.floor(Math.log10(hi / 4)));
   if (!spend.percent)
     [1, 2, 2.5, 5, 10].some(function (k) {
@@ -253,11 +286,12 @@ function spendBars(
       return false;
     });
   var top = spend.percent ? 100 : Math.ceil((hi * 1.05) / step) * step;
+  var bottom = lo > 0 ? Math.ceil((lo * 1.05) / step) * step : 0; // how far under the line the axis runs
   var width = Math.max(Math.min(byId("flows-overtime").clientWidth - (window.innerWidth > 900 ? 360 : 48), 1100), 320),
     height = 320;
   var mg = { top: 12, right: 8, bottom: 28, left: 52 };
   var y = function (v: number) {
-    return mg.top + ((top - v) / top) * (height - mg.top - mg.bottom);
+    return mg.top + ((top - v) / (top + bottom)) * (height - mg.top - mg.bottom);
   };
   var svg = svgEl("svg", {
     viewBox: "0 0 " + width + " " + height,
@@ -267,11 +301,13 @@ function spendBars(
       "Spending each month, stacked by " + (spend.by === "group" ? "group" : "category") + "; the months are in the table below",
   });
   wrap.appendChild(svg);
-  var label = function (v: number) {
+  var label = function (v: number): string {
     if (spend.percent) return Math.round(v) + "%";
+    if (v < 0) return "-" + label(-v);
     return v >= 1e6 ? "$" + (v / 1e6).toFixed(1) + "M" : v >= 1000 ? "$" + Math.round(v / 100) / 10 + "k" : "$" + Math.round(v);
   };
-  for (var t = 0; t <= top + 0.001; t += step) {
+  for (var t = -bottom; t <= top + 0.001; t += step) {
+    if (Math.abs(t) < step / 1000) t = 0;
     svgEl("line", { x1: mg.left, x2: width - mg.right, y1: y(t), y2: y(t), class: t === 0 ? "zero" : "grid" }, svg);
     svgEl("text", { x: mg.left - 8, y: y(t) + 4, "text-anchor": "end", class: "axis" }, svg).textContent = label(t);
   }
@@ -311,6 +347,34 @@ function spendBars(
       });
       up += v;
     });
+    // under the line: what came back beyond what was spent, a part for each key it came back to
+    var backs = spend.percent
+      ? []
+      : stack.filter(function (k) {
+          return belowOf(k, i) > 0;
+        });
+    var down = 0;
+    backs.forEach(function (k, p) {
+      var v = belowOf(k, i);
+      var h = y(-(down + v)) - y(-down);
+      var seg = svgEl(
+        "rect",
+        {
+          x: x,
+          width: bw,
+          y: y(-down) + (h > 3 ? 1 : 0),
+          height: Math.max(h - (h > 6 ? 2 : h > 3 ? 1 : 0), 0.5),
+          fill: colorOf(k),
+          rx: p === backs.length - 1 ? Math.min(2, bw / 2) : 0,
+          class: "back",
+        },
+        col,
+      );
+      seg.addEventListener("click", function () {
+        choose(k, month);
+      });
+      down += v;
+    });
     var crowded = i > 0 && i < (every === 1 ? 1 : every === 3 ? 2 : 4); // too near the first month's label
     if (!crowded && (i === 0 || (every === 12 ? month.slice(5) === "01" : every === 3 ? /-(01|04|07|10)$/.test(month) : true))) {
       var text =
@@ -343,7 +407,15 @@ function spendBars(
     hit.addEventListener("mouseenter", function () {
       tip.textContent = "";
       tip.appendChild(
-        el("div", monthWords(month) + (month === now ? ", so far" : "") + ": " + money.format(data.totals[i]), "strong"),
+        el(
+          "div",
+          monthWords(month) +
+            (month === now ? ", so far" : "") +
+            ": " +
+            money.format(data.totals[i]) +
+            (back(i) > 0.004 ? ", after " + money.format(back(i)) + " back" : ""),
+          "strong",
+        ),
       );
       parts
         .slice()
@@ -362,9 +434,9 @@ function spendBars(
           row.appendChild(figures);
           tip.appendChild(row);
         });
-      Object.keys(data.below).forEach(function (k) {
-        if (data.below[k][i])
-          tip.appendChild(el("div", nameOf(k) + ": refunds " + money.format(data.below[k][i]) + " more than spent", "support"));
+      stack.forEach(function (k) {
+        if (belowOf(k, i) > 0)
+          tip.appendChild(el("div", nameOf(k) + ": " + money.format(belowOf(k, i)) + " more back than spent", "support"));
       });
       if (!parts.length) tip.appendChild(el("div", "Nothing spent"));
       tip.hidden = false;
@@ -386,6 +458,7 @@ function spendTable(
   data: SpendOverTime,
   stack: string[],
   valueOf: (k: string, i: number) => number,
+  belowOf: (k: string, i: number) => number,
   colorOf: (k: string) => string,
   nameOf: (k: string) => string,
 ) {
@@ -411,8 +484,13 @@ function spendTable(
     tr.appendChild(el("td", monthWords(data.months[i])));
     stack.forEach(function (k) {
       var v = valueOf(k, i);
+      // dollars: what was spent less what came back, so the row adds up to its total
       tr.appendChild(
-        el("td", spend.percent ? (data.totals[i] ? Math.round((v / data.totals[i]) * 100) + "%" : "–") : money.format(v), "num"),
+        el(
+          "td",
+          spend.percent ? (data.spent[i] ? Math.round((v / data.spent[i]) * 100) + "%" : "–") : money.format(v - belowOf(k, i)),
+          "num",
+        ),
       );
     });
     tr.appendChild(el("td", money.format(data.totals[i]), "num"));
@@ -430,8 +508,9 @@ function spendPicker(data: SpendOverTime, picked: Record<string, number>, contex
   box.appendChild(el("p", "Up to " + SPEND_MAX + " drawn; the rest are Other. Most spent first, over the range.", "support"));
   var inRange: Record<string, number> = {};
   data.keys.forEach(function (k) {
-    inRange[k] = data.values[k].reduce(function (a, b) {
-      return a + b;
+    // over the range: what was spent less what came back
+    inRange[k] = data.values[k].reduce(function (a, b, i) {
+      return a + b - ((data.below[k] || [])[i] || 0);
     }, 0);
   });
   var acts = el("div", null, "spend-pick-acts");

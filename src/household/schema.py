@@ -1085,7 +1085,11 @@ REPORTS = (
     Table("giving", ("month", "key", "name", "category", "given", "gifts", "deductible", "run_id")),
     # each gift line's recipient (giving.gift_lines), for the views to list a recipient's gifts
     Table("gift_lines", ("txn_id", "month", "key", "category", "from_key", "run_id")),
-    Table("flows", ("period", "level", "source", "target", "amount", "run_id"), {"level": ("category", "group")}),
+    # level detail is not a flow: the parts of a category-level node (a pay deduction's own stub lines, what
+    # the stock plan's sales brought in)
+    Table(
+        "flows", ("period", "level", "source", "target", "amount", "run_id"), {"level": ("category", "group", "detail")}
+    ),
     Table(
         "categorized",
         (

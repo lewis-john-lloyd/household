@@ -768,7 +768,11 @@ def _flows(c: Compute, books, categorized):
     """The Sankey's flows by month and year (flows.py)."""
     ledger, reports, run_id, log = c.ledger, c.reports, c.run_id, c.log
     money = flows.build(
-        read_ledger(ledger, "paystubs"), categorized, books["categories"], read_ledger(ledger, "equity_sales")
+        read_ledger(ledger, "paystubs"),
+        categorized,
+        books["categories"],
+        read_ledger(ledger, "equity_sales"),
+        flows.line_kinds(settings.household(books["parameters"])),
     )
     sheets.replace_table(reports, schema.table(schema.REPORTS, "flows"), money.assign(run_id=run_id))
     say(log, f"flows: {money['period'].nunique()} months and years for the Sankey view")

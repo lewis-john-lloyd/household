@@ -24,7 +24,7 @@ const shape = new Function(
     checks?: unknown[][],
   ) => Status;
   findLine: (values: unknown[][], id: string) => Line | null;
-  flowSummary: (totals: NodeTotal[]) => FlowSummary;
+  flowSummary: (totals: NodeTotal[], detail?: [string, string, number][], level?: string) => FlowSummary;
   reviewLines: (values: unknown[][], key: string, skip?: string[]) => ReviewLine[];
   subscriptionsPage: (values: unknown[][]) => SubscriptionsPage;
   chargeLines: (values: unknown[][]) => ChargeLine[];
@@ -524,19 +524,27 @@ test("findLine gives one whole line, a split with all its parts and the items it
   assert.equal(shape.findLine(values, "t9"), null);
 });
 
-test("the flow summary sorts nodes into where money came from, taxes, where it went, and stops on the way", () => {
+test("the flow summary sorts nodes into cash in, taxes, benefits, savings, where it went, and stops on the way", () => {
   const node = (name: string, into: number, out: number): NodeTotal => ({ name, into, out, total: Math.max(into, out) });
-  const s = shape.flowSummary([
+  const totals = [
     node("gross pay (alex)", 0, 5000),
     node("from savings: brokerage", 0, 900),
     node("net pay", 3500, 3500),
     node("accounts", 4400, 4400),
     node("federal tax", 800, 0),
-    node("pre-tax: 401k", 700, 0),
+    node("saving: 401(k) pre-tax (alex)", 400, 0),
+    node("saving: HSA (alex)", 100, 0),
+    node("benefit: Medical", 200, 0),
     node("food", 600, 0),
     node("to cash balances", 1200, 0),
     node("kids", 2600, 0),
-  ]);
+  ];
+  const detail: [string, string, number][] = [
+    ["saving: 401(k) pre-tax (alex)", "401K Pretax (alex, pre-tax)", 150],
+    ["saving: 401(k) pre-tax (alex)", "Bonus 401K Pre (alex, pre-tax)", 250],
+    ["benefit: Medical", "Medical (alex, pre-tax)", 200],
+  ];
+  const s = shape.flowSummary(totals, detail);
   assert.deepEqual(
     s.income.map((i) => i.name),
     ["gross pay (alex)"],
@@ -545,13 +553,21 @@ test("the flow summary sorts nodes into where money came from, taxes, where it w
     s.other.map((i) => i.name),
     ["from savings: brokerage"],
   );
-  assert.deepEqual(
-    s.taxes.map((i) => [i.name, i.amount]),
-    [
-      ["federal tax", 800],
-      ["pre-tax: 401k", 700],
-    ],
-  );
+  assert.deepEqual(s.taxes, [{ name: "federal tax", amount: 800 }]);
+  assert.deepEqual(shape.flowSummary([node("taxes", 90, 0)]).taxes, [{ name: "taxes paid directly", amount: 90 }]);
+  // a saving under its plan's name, with the stub's lines it is made of, biggest first
+  assert.deepEqual(s.savings, [
+    {
+      name: "401(k) pre-tax (alex)",
+      amount: 400,
+      parts: [
+        { name: "Bonus 401K Pre (alex, pre-tax)", amount: 250 },
+        { name: "401K Pretax (alex, pre-tax)", amount: 150 },
+      ],
+    },
+    { name: "HSA (alex)", amount: 100 },
+  ]);
+  assert.deepEqual(s.benefits, [{ name: "Medical", amount: 200, parts: [{ name: "Medical (alex, pre-tax)", amount: 200 }] }]);
   assert.deepEqual(
     s.went.map((i) => i.name),
     ["kids", "to cash balances", "food"],
@@ -563,46 +579,94 @@ test("the flow summary sorts nodes into where money came from, taxes, where it w
       ["net pay", 3500],
     ],
   );
+  assert.deepEqual([s.stock, s.deductions, s.earned, s.stockTax], [[], [], 0, 0]);
+  // by group, the two groups' own names are the cards; a category that happens to be called so is spending
+  const grouped = [node("benefits", 200, 0), node("retirement and HSA", 500, 0), node("taxes", 800, 0)];
+  const g = shape.flowSummary(grouped, [], "group");
+  assert.deepEqual([g.benefits[0].amount, g.savings[0].amount, g.taxes[0].amount, g.went.length], [200, 500, 800, 0]);
+  assert.deepEqual(
+    shape.flowSummary(grouped).went.map((i) => i.name),
+    ["retirement and HSA", "benefits"],
+  );
+  // a report from before deductions were told apart keeps them in a card of their own
+  const old = shape.flowSummary([node("pre-tax: 401k", 700, 0), node("post-tax deductions", 50, 0)]);
+  assert.deepEqual(
+    old.deductions.map((i) => i.name),
+    ["pre-tax: 401k", "post-tax deductions"],
+  );
 });
 
-test("shares sold count only their gain or loss as income; the proceeds and money back are other money in", () => {
+test("stock has its own lines: vested, withheld in shares, kept, then sold against what was kept", () => {
   const node = (name: string, into: number, out: number): NodeTotal => ({ name, into, out, total: Math.max(into, out) });
-  const s = shape.flowSummary([
-    node("gross pay (alex)", 0, 5000),
+  const totals = [
+    node("salary and bonus (alex)", 0, 400),
+    node("gross pay (sam)", 0, 300),
+    node("stock vested (alex)", 0, 1000),
+    node("stock: withheld for taxes", 320, 0),
+    node("stock: shares kept", 680, 0),
     node("from savings: stock_sales", 0, 900),
-    node("capital gains", 0, 25),
-    node("capital gains (to savings)", 25, 0),
+    node("capital gains", 0, 20),
+    node("capital gains (to savings)", 20, 0),
     node("food (money back)", 0, 30),
     node("from cash balances", 0, 70),
-    node("accounts", 6000, 6000),
-    node("food", 6000, 0),
-  ]);
+    node("accounts", 1700, 1700),
+    node("food", 1700, 0),
+  ];
+  const s = shape.flowSummary(totals, [["stock: sold", "proceeds", 900]]);
+  // the cash cards hold no stock: not the vest as income, not the shares kept as where money went, not the gain
   assert.deepEqual(
     s.income.map((i) => [i.name, i.amount]),
     [
-      ["gross pay (alex)", 5000],
-      ["capital gains", 25],
+      ["salary and bonus (alex)", 400],
+      ["gross pay (sam)", 300],
     ],
   );
   assert.deepEqual(
     s.other.map((i) => i.name),
     ["from savings: stock_sales", "from cash balances", "food (money back)"],
   );
-  assert.ok(s.went.some((i) => i.name === "capital gains (to savings)"));
-  const lost = shape.flowSummary([
-    node("gross pay (alex)", 0, 5000),
-    node("from savings: capital losses", 0, 15),
-    node("capital losses", 15, 0),
-  ]);
   assert.deepEqual(
-    lost.income.map((i) => [i.name, i.amount]),
+    s.went.map((i) => i.name),
+    ["food"],
+  );
+  assert.deepEqual([s.earned, s.stockTax], [1700, 320]);
+  assert.deepEqual(
+    s.stock.map((i) => [i.name, i.amount]),
     [
-      ["gross pay (alex)", 5000],
-      ["capital losses", -15],
+      ["vested (alex)", 1000],
+      ["withheld for taxes, in shares", -320],
+      ["shares kept", 680],
+      ["sold", -900],
+      ["gain on sales", 20],
+      ["shares drawn down", 200], // sold 900, of which 20 was gain: 880 of vest value, against 680 kept
     ],
   );
-  assert.deepEqual(lost.other, []);
-  assert.deepEqual(lost.went, []);
+  // a loss, and fewer shares sold than kept
+  const lost = shape.flowSummary(
+    [
+      node("stock vested (alex)", 0, 1000),
+      node("stock: withheld for taxes", 320, 0),
+      node("stock: shares kept", 680, 0),
+      node("from savings: capital losses", 0, 15),
+      node("capital losses", 15, 0),
+    ],
+    [["stock: sold", "proceeds", 100]],
+  );
+  assert.deepEqual(
+    lost.stock.slice(3).map((i) => [i.name, i.amount]),
+    [
+      ["sold", -100],
+      ["loss on sales", -15],
+      ["shares added", 565],
+    ],
+  );
+  assert.deepEqual([lost.income, lost.other, lost.went], [[], [], []]);
+  // no sale in the period: the card ends at the shares kept
+  const quiet = shape.flowSummary(totals.slice(0, 5));
+  assert.deepEqual(
+    quiet.stock.map((i) => i.name),
+    ["vested (alex)", "withheld for taxes, in shares", "shares kept"],
+  );
 });
 
 test("a merchant question's open lines, newest first, for answering one by one", () => {
@@ -1275,16 +1339,44 @@ test("spending over time: each month's spending by group or category, one-offs o
   );
   const g = shape.spendingOverTime(book, "group", {});
   assert.deepEqual(g.months, ["2026-01", "2026-02", "2026-03"]); // a month with nothing still has its place
-  assert.deepEqual(g.keys, ["home", "fun"]); // most spent first; car netted below zero over the book
+  assert.deepEqual(g.keys, ["home", "fun", "car"]); // most spent first; car got more back than it spent
   assert.deepEqual(g.values.home, [40, 0, 50]);
-  assert.deepEqual(g.totals, [40, 0, 130]);
-  assert.deepEqual(shape.spendingOverTime(book, "group", { withoutOneOffs: true }).totals, [40, 0, 80]);
+  // a month's total is what was spent less what came back; above the line is what was spent
+  assert.deepEqual(
+    [g.totals, g.spent],
+    [
+      [70, 0, 90],
+      [70, 0, 130],
+    ],
+  );
+  assert.deepEqual(g.below, { car: [0, 0, 40] });
+  assert.deepEqual(shape.spendingOverTime(book, "group", { withoutOneOffs: true }).totals, [70, 0, 40]);
   // a group opened into its categories, and a range: the keys keep their order from the whole book
   const c = shape.spendingOverTime(book, "category", { group: "home", from: "2026-02" });
   assert.deepEqual([c.months, c.keys, c.values.food], [["2026-02", "2026-03"], ["food"], [0, 50]]);
   const p = shape.spendingOverTime(book, "category", {});
-  assert.deepEqual(p.keys, ["food", "hobby"]);
-  assert.deepEqual(p.below, {}); // petrol never spent more than it got back, so it is no key at all
+  assert.deepEqual(p.keys, ["food", "hobby", "petrol"]);
+  // however it is stacked, each month comes to the same: money back in one category is not lost in the other view
+  assert.deepEqual([p.totals, p.spent], [g.totals, g.spent]);
+  const mixed = shape.budgetBook(
+    [],
+    [
+      ["date", "category", "spend"],
+      ["2026-01-05", "food", 40],
+      ["2026-01-06", "restaurant", -15], // money back in one category of a group that spent in another
+    ],
+    [],
+    [
+      ["category", "group"],
+      ["food", "home"],
+      ["restaurant", "home"],
+    ],
+  );
+  const byGroup = shape.spendingOverTime(mixed, "group", {});
+  const byCategory = shape.spendingOverTime(mixed, "category", {});
+  assert.deepEqual([byGroup.totals, byCategory.totals], [[25], [25]]);
+  assert.deepEqual([byGroup.spent, byCategory.spent], [[25], [40]]); // by category the 15 back is under the line
+  assert.deepEqual(byCategory.below, { restaurant: [15] });
 });
 
 test("spending over time keeps a refund month at zero and says how far below it went", () => {
@@ -1304,7 +1396,7 @@ test("spending over time keeps a refund month at zero and says how far below it 
     [
       [30, 0],
       [0, 10],
-      [30, 0],
+      [30, -10],
     ],
   );
   assert.equal(book.oneOffs, undefined); // a Reports tab from before the one_off column

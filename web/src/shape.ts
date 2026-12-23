@@ -1175,44 +1175,57 @@ function chargeLines(values: unknown[][]): ChargeLine[] {
 }
 
 /**
- * The flow chart's nodes by what they are to the household, for the summary beside the chart:
- *   income   what was earned: pay (vested shares at their value included), other income, and the net gain on
- *            shares sold, or the net loss as a negative line
- *   other    money in that wasn't earned: shares sold and other money drawn from savings (their value came in
- *            as income when they vested), money back, cash already in the accounts
- *   taxes    taxes and the deductions taken from pay
- *   went     where it ended up: each category, savings, the shares that vested, cash left in the accounts
- *   through  the stops on the way (net pay, accounts), each with the amount that passed through
- * A source only sends money on and an end only receives it, so a node's direction says which it is.
+ * The flow chart's nodes by what they are to the household, for the cards beside the chart. The cards are about
+ * cash; stock has a card of its own, since it is paid in shares, taxed in shares, and only becomes money to spend
+ * when it is sold:
+ *   income     what was earned in cash: pay, other income
+ *   other      money in that wasn't earned: money drawn from savings (shares sold among it, as the bank has it),
+ *              money back, cash already in the accounts
+ *   taxes      the taxes on cash pay, and tax paid from the accounts
+ *   benefits   what pay bought before it was paid out: cover, care, the spending accounts
+ *   savings    what was put away from pay: a retirement plan, an HSA
+ *   deductions an older report's deductions, which it doesn't say are benefits or savings
+ *   went       where the cash ended up: each category, savings, cash left in the accounts
+ *   stock      the stock's own lines, in order and signed: vested, less the taxes withheld in shares, the shares
+ *              kept; then what the plan's sales brought in, their gain or loss, and whether more was sold than kept
+ *   through    the stops on the way (net pay, accounts), each with the amount that passed through
+ * A source only sends money on and an end only receives it, so a node's direction says which it is. An item that
+ * is several of a stub's lines (a plan's contributions, one benefit for two people) lists them as its parts.
  */
 interface FlowItem {
   name: string;
   amount: number;
+  parts?: FlowItem[];
 }
 
 interface FlowSummary {
   income: FlowItem[];
   other: FlowItem[];
   taxes: FlowItem[];
+  benefits: FlowItem[];
+  savings: FlowItem[];
+  deductions: FlowItem[];
   went: FlowItem[];
+  stock: FlowItem[];
   through: FlowItem[];
+  earned: number; // cash income and the stock that vested, together: what was earned in all (0 with no stock)
+  stockTax: number; // the taxes withheld from vests, in shares
 }
 
-const TAX_NODES = [
-  "federal tax",
-  "state tax",
-  "social security",
-  "medicare",
-  "taxes",
-  "pre-tax deductions",
-  "post-tax deductions",
-];
+const TAX_NODES = ["federal tax", "state tax", "social security", "medicare", "taxes"];
+const BENEFIT = "benefit: ";
+const SAVING = "saving: ";
+const GROUP_BENEFITS = "benefits";
+const GROUP_SAVINGS = "retirement and HSA";
+const OLD_DEDUCTIONS = ["pre-tax deductions", "post-tax deductions"];
 const FROM_SAVINGS = "from savings";
 const LOSSES = "capital losses";
-
-function isTaxOrDeduction(name: string): boolean {
-  return TAX_NODES.indexOf(name) >= 0 || name.indexOf("pre-tax: ") === 0 || name.indexOf("post-tax: ") === 0;
-}
+const GAINS = "capital gains";
+const GAINS_KEPT = "capital gains (to savings)";
+const STOCK_PAY = "stock vested (";
+const STOCK_TAX = "stock: withheld for taxes";
+const SHARES_KEPT = "stock: shares kept";
+const STOCK_SOLD = "stock: sold";
 
 function notEarned(name: string): boolean {
   return (
@@ -1224,23 +1237,82 @@ function notEarned(name: string): boolean {
   );
 }
 
-function flowSummary(totals: NodeTotal[]): FlowSummary {
-  const out: FlowSummary = { income: [], other: [], taxes: [], went: [], through: [] };
-  for (const t of totals) {
-    if (t.name === LOSSES)
-      out.income.push({ name: t.name, amount: -roundCents(t.into) }); // what sales lost
-    else if (t.name === FROM_SAVINGS + ": " + LOSSES)
-      continue; // the shares' value the loss took, not money in
-    else if (t.into > 0 && t.out > 0) out.through.push({ name: t.name, amount: roundCents(Math.max(t.into, t.out)) });
-    else if (t.out > 0) (notEarned(t.name) ? out.other : out.income).push({ name: t.name, amount: roundCents(t.out) });
-    else if (t.into > 0) (isTaxOrDeduction(t.name) ? out.taxes : out.went).push({ name: t.name, amount: roundCents(t.into) });
+/** The cards from each node's total; detail is the period's detail rows (a node and one of its parts). */
+function flowSummary(totals: NodeTotal[], detail: SankeyRow[] = [], level: string = "category"): FlowSummary {
+  const out: FlowSummary = {
+    income: [],
+    other: [],
+    taxes: [],
+    benefits: [],
+    savings: [],
+    deductions: [],
+    went: [],
+    stock: [],
+    through: [],
+    earned: 0,
+    stockTax: 0,
+  };
+  const parts = new Map<string, FlowItem[]>();
+  let sold = 0;
+  for (const [node, part, amount] of detail) {
+    if (node === STOCK_SOLD) sold += amount;
+    else parts.set(node, (parts.get(node) ?? []).concat([{ name: part, amount: roundCents(amount) }]));
   }
   const biggest = (a: FlowItem, b: FlowItem): number => b.amount - a.amount || a.name.localeCompare(b.name);
-  out.income.sort(biggest);
-  out.other.sort(biggest);
-  out.taxes.sort(biggest);
-  out.went.sort(biggest);
-  out.through.sort(biggest);
+  // an item under a shorter name, with the stub's lines it is made of when they say more than its name does
+  const item = (node: string, name: string, amount: number): FlowItem => {
+    const made = (parts.get(node) ?? []).slice().sort(biggest);
+    return made.length ? { name, amount, parts: made } : { name, amount };
+  };
+  const vested: FlowItem[] = [];
+  let kept = 0;
+  let gain = 0;
+  const byGroup = level === "group";
+  for (const t of totals) {
+    const n = t.name;
+    if (n === LOSSES) gain -= t.into;
+    else if (n === GAINS) gain += t.out;
+    else if (n === GAINS_KEPT || n === FROM_SAVINGS + ": " + LOSSES)
+      continue; // the other end of a gain or a loss
+    else if (n.indexOf(STOCK_PAY) === 0) vested.push({ name: n.slice("stock ".length), amount: roundCents(t.out) });
+    else if (n === STOCK_TAX) out.stockTax += t.into;
+    else if (n === SHARES_KEPT) kept += t.into;
+    else if (t.into > 0 && t.out > 0) out.through.push({ name: n, amount: roundCents(Math.max(t.into, t.out)) });
+    else if (t.out > 0) (notEarned(n) ? out.other : out.income).push({ name: n, amount: roundCents(t.out) });
+    else if (t.into > 0) {
+      const amount = roundCents(t.into);
+      // by category, "taxes" is the household's own category of that name: tax paid from the accounts
+      if (TAX_NODES.indexOf(n) >= 0) out.taxes.push({ name: n === "taxes" && !byGroup ? "taxes paid directly" : n, amount });
+      else if (n.indexOf(BENEFIT) === 0) out.benefits.push(item(n, n.slice(BENEFIT.length), amount));
+      else if (n.indexOf(SAVING) === 0) out.savings.push(item(n, n.slice(SAVING.length), amount));
+      else if (byGroup && n === GROUP_BENEFITS) out.benefits.push({ name: n, amount });
+      else if (byGroup && n === GROUP_SAVINGS) out.savings.push({ name: n, amount });
+      else if (OLD_DEDUCTIONS.indexOf(n) >= 0 || n.indexOf("pre-tax: ") === 0 || n.indexOf("post-tax: ") === 0)
+        out.deductions.push({ name: n, amount });
+      else out.went.push({ name: n, amount });
+    }
+  }
+  (["income", "other", "taxes", "benefits", "savings", "deductions", "went", "through"] as const).forEach((k) =>
+    out[k].sort(biggest),
+  );
+  out.stockTax = roundCents(out.stockTax);
+  kept = roundCents(kept);
+  gain = roundCents(gain);
+  sold = roundCents(sold);
+  const all = vested.reduce((a, v) => a + v.amount, 0);
+  if (all > 0) {
+    out.earned = roundCents(out.income.reduce((a, i) => a + i.amount, 0) + all);
+    vested.sort(biggest).forEach((v) => out.stock.push(v));
+    out.stock.push({ name: "withheld for taxes, in shares", amount: -out.stockTax });
+    out.stock.push({ name: "shares kept", amount: kept });
+  }
+  if (sold > 0) out.stock.push({ name: "sold", amount: -sold });
+  if (gain) out.stock.push({ name: gain > 0 ? "gain on sales" : "loss on sales", amount: gain });
+  if (sold > 0) {
+    // what the shares sold were worth when they vested, against the shares kept: sold more than kept, or less
+    const drawn = roundCents(sold - gain - kept);
+    out.stock.push({ name: drawn > 0 ? "shares drawn down" : "shares added", amount: Math.abs(drawn) });
+  }
   return out;
 }
 

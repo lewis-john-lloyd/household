@@ -2661,13 +2661,60 @@ const FLOWS =
   "window.__answers.getFlows = { rows: [['accounts', 'food', 80], ['accounts', 'hobby', 20]], dropped: []," +
   "  totals: [{ name: 'accounts', into: 0, out: 100, total: 100 }, { name: 'food', into: 80, out: 0, total: 80 }," +
   "    { name: 'hobby', into: 20, out: 0, total: 20 }]," +
-  "  summary: { income: [], other: [], taxes: [], went: [{ name: 'food', amount: 80 }, { name: 'hobby', amount: 20 }], through: [] } };" +
+  "  summary: { income: [], other: [], taxes: [], benefits: [], savings: [], deductions: [], stock: [], earned: 0, stockTax: 0," +
+  "    went: [{ name: 'food', amount: 80 }, { name: 'hobby', amount: 20 }], through: [] } };" +
   "window.__answers.getLines = [{ id: 't1', date: '2001-10-04', account: 'a1', payee: 'ACME GROCER', category: 'food', amount: -50," +
   "    split: '', items: [], key: 'ACME GROCER', note: '', one_off: false }," +
   "  { id: 't2', date: '2001-10-09', account: 'a1', payee: 'WILLOW ST', category: 'food', amount: -30, split: '', items: []," +
   "    key: 'WILLOW ST', note: '', one_off: false }];" +
   "window.__answers.getEditor.categories = [{ category: 'food', group: 'living', priority: 'high' }," +
   "  { category: 'household', group: 'home', priority: 'medium' }];";
+
+test("the table keeps cash and stock apart, and taxes, benefits and savings in cards of their own", async () => {
+  const page = await open(
+    SANKEY +
+      FLOWS +
+      "Object.assign(window.__answers.getFlows.summary, {" +
+      "  income: [{ name: 'salary and bonus (alex)', amount: 400 }], earned: 1400, stockTax: 320," +
+      "  taxes: [{ name: 'federal tax', amount: 50 }]," +
+      "  benefits: [{ name: 'Medical', amount: 30, parts: [{ name: 'Medical (alex, pre-tax)', amount: 30 }] }]," +
+      "  savings: [{ name: '401(k) pre-tax (alex)', amount: 40, parts: [{ name: 'Bonus 401K Pre (alex, pre-tax)', amount: 25 }," +
+      "    { name: '401K Pretax (alex, pre-tax)', amount: 15 }] }]," +
+      "  stock: [{ name: 'vested (alex)', amount: 1000 }, { name: 'withheld for taxes, in shares', amount: -320 }," +
+      "    { name: 'shares kept', amount: 680 }, { name: 'sold', amount: -900 }, { name: 'gain on sales', amount: 20 }," +
+      "    { name: 'shares drawn down', amount: 200 }] });",
+  );
+  await page.click("#view-flows");
+  await page.click("#flows-tabs button[data-tab='table']");
+  await page.waitForSelector("#flow-stock");
+  const heads = await page.$$eval("#flow-summary .flow-column h2", (hs) => hs.map((h) => h.textContent));
+  assert.deepEqual(heads, ["Income, in cash", "Taxes, on cash pay", "Benefits", "Retirement and HSA", "Went to", "Stock"]);
+  assert.match(await page.textContent(".flow-column.came"), /With the stock that vested, \$1,400 was earned in all\./); // leak-guard: allow (made up)
+  assert.match(await page.textContent(".flow-column.taxes"), /And \$320 was withheld from vests, in shares: see Stock\./); // leak-guard: allow (made up)
+  const stock = await page.$$eval("#flow-stock .flow-items li", (ls) => ls.map((l) => l.textContent));
+  assert.deepEqual(stock, [
+    "vested (alex)$1,000", // leak-guard: allow (made up)
+    "withheld for taxes, in shares-$320", // leak-guard: allow (made up)
+    "shares kept$680", // leak-guard: allow (made up)
+    "sold-$900", // leak-guard: allow (made up)
+    "gain on sales$20", // leak-guard: allow (made up)
+    "shares drawn down$200", // leak-guard: allow (made up)
+  ]);
+  // a saving made of two of the stub's lines opens to them; a benefit that is one line of its own name does not
+  const saved = page.locator(".flow-column.put-away li.opens");
+  assert.equal(await saved.getAttribute("aria-expanded"), "false");
+  await saved.click();
+  assert.equal(await saved.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(await page.$$eval(".flow-column.put-away .flow-parts li", (ls) => ls.map((l) => l.textContent)), [
+    "Bonus 401K Pre (alex, pre-tax)$25", // leak-guard: allow (made up)
+    "401K Pretax (alex, pre-tax)$15", // leak-guard: allow (made up)
+  ]);
+  await saved.press("Enter");
+  assert.equal(await saved.getAttribute("aria-expanded"), "false");
+  assert.equal(await page.locator(".flow-column.taxes li.opens").count(), 0);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
 
 test("where money went opens its lines, from the table or the chart, each with its fixes", async () => {
   const page = await open(
@@ -4560,6 +4607,54 @@ test("over time: each month's spending stacked by group, as dollars or shares, o
   await foot(14);
   await page.waitForSelector("aside.drawer");
   assert.match(await page.textContent("aside.drawer"), /Food.*November 2026: \$60 spent, one-offs left out\./s); // leak-guard: allow (made up)
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("over time: a month comes to the same by group and by category, money back drawn under the line", async () => {
+  // made up: a month where one category of a group got more back than it spent
+  const book = {
+    groups: { food: "living", household: "living", petrol: "car" },
+    recurring: [],
+    targets: [],
+    days: [
+      ["2026-09-03", "food", 60],
+      ["2026-10-03", "food", 60],
+      ["2026-10-05", "household", -25],
+      ["2026-10-06", "petrol", 20],
+    ],
+    oneOffs: [],
+  };
+  const page = await open(
+    `window.today = () => "2026-11-13"; window.__answers.getLines = []; window.__answers.getBudgetBook = ${JSON.stringify({ tracked: [], charges: [], book })};`,
+    { now: "2026-11-13T12:00:00Z" },
+  );
+  await page.click("#view-flows");
+  await page.click("#flows-tabs button:has-text('Over time')");
+  await page.waitForSelector("#flows-overtime .spend-bars");
+  const tip = async () => {
+    await page.hover("#flows-overtime .spend-month:nth-of-type(2) .hit");
+    return page.textContent("#flows-overtime .tip");
+  };
+  // by group the money back comes off its group, so nothing is under the line
+  assert.match(await tip(), /^October 2026: \$55Car\$20/); // leak-guard: allow (made up)
+  assert.equal(await page.locator("#flows-overtime .spend-bars rect.back").count(), 0);
+  // by category the month still comes to the same, with the money back under the line and said
+  await page.click("#flows-overtime button:has-text('Categories')");
+  assert.match(await tip(), /^October 2026: \$55, after \$25 back/); // leak-guard: allow (made up)
+  assert.match(await tip(), /Household: \$25 more back than spent/); // leak-guard: allow (made up)
+  assert.equal(await page.locator("#flows-overtime .spend-bars rect.back").count(), 1);
+  assert.match(
+    await page.textContent("#flows-overtime .spend-chart .support"),
+    /less what came back, which is drawn under the line/,
+  );
+  assert.match(await page.textContent("#flows-overtime .spend-plot svg"), /-\$/); // the axis runs under zero
+  // the table's row adds up to its total, and the list beside it nets the money back too
+  await page.click("#flows-overtime .spend-table summary");
+  assert.deepEqual(
+    await page.$$eval("#flows-overtime .spend-table tbody tr:nth-child(1) td", (t) => t.map((x) => x.textContent.trim())),
+    ["October 2026", "$60", "$20", "-$25", "$55"], // leak-guard: allow (made up)
+  );
   assert.deepEqual(page.errors, []);
   await page.close();
 });

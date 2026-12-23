@@ -7,13 +7,29 @@ function drawFlowSummary(s: FlowSummary) {
       return a + i.amount;
     }, 0);
   };
+  var stock = s.stock.length > 0;
   (
     [
-      ["Income", s.income, "came"],
-      ["Other money in", s.other, "came"],
-      ["Taxes and deductions", s.taxes, "taxes"],
-      ["Went to", s.went, "went"],
-    ] as [string, FlowItem[], string][]
+      // with stock paid apart, these cards are about cash, and say so where it could be taken otherwise
+      [
+        s.earned ? "Income, in cash" : "Income",
+        s.income,
+        "came",
+        s.earned ? "With the stock that vested, " + money.format(s.earned) + " was earned in all." : "",
+      ],
+      ["Other money in", s.other, "came", ""],
+      [
+        s.stockTax ? "Taxes, on cash pay" : "Taxes",
+        s.taxes,
+        "taxes",
+        s.stockTax ? "And " + money.format(s.stockTax) + " was withheld from vests, in shares: see Stock." : "",
+      ],
+      ["Benefits", s.benefits, "taxes", ""],
+      ["Retirement and HSA", s.savings, "put-away", ""],
+      // a report from before deductions were told apart: run the engine to split them
+      ["Deductions", s.deductions, "taxes", "The next run of the engine tells benefits from savings."],
+      ["Went to", s.went, "went", ""],
+    ] as [string, FlowItem[], string, string][]
   ).forEach(function (c) {
     if (!c[1].length) return;
     var panel = el("section", null, "panel flow-column " + c[2]);
@@ -25,17 +41,19 @@ function drawFlowSummary(s: FlowSummary) {
     var list = el("ul", null, "flow-items");
     c[1].forEach(function (i) {
       var li = el("li");
-      if (c[2] === "went") {
-        // where it went opens its lines, each with its fixes (evidence.ts)
+      var opens = function (go: () => void) {
         li.classList.add("opens");
         li.tabIndex = 0;
         li.setAttribute("role", "button");
-        li.setAttribute("aria-haspopup", "dialog");
-        var go = function () {
-          openFlowLines(i.name, i.amount);
-        };
         li.onclick = go;
         li.onkeydown = onEnter(go);
+      };
+      if (c[0] === "Went to") {
+        // where it went opens its lines, each with its fixes (evidence.ts)
+        li.setAttribute("aria-haspopup", "dialog");
+        opens(function () {
+          openFlowLines(i.name, i.amount);
+        });
       }
       var label = el("div", null, "flow-label");
       label.appendChild(el("span", i.name));
@@ -57,11 +75,32 @@ function drawFlowSummary(s: FlowSummary) {
         ": " +
         money.format(i.amount) +
         (i.amount > 0 && total > 0 ? ", " + Math.round((100 * i.amount) / total) + "% of " + c[0].toLowerCase() : "");
+      var made = i.parts || [];
+      if (made.length > 1 || (made.length === 1 && made[0].name.indexOf(i.name) !== 0)) {
+        // the stub's own lines behind it, shown on a click
+        var lines = el("ul", null, "flow-parts");
+        lines.hidden = true;
+        made.forEach(function (part) {
+          var row = el("li");
+          row.appendChild(el("span", part.name));
+          row.appendChild(el("span", money.format(part.amount), "n"));
+          lines.appendChild(row);
+        });
+        li.appendChild(lines);
+        li.setAttribute("aria-expanded", "false");
+        opens(function () {
+          lines.hidden = !lines.hidden;
+          li.setAttribute("aria-expanded", String(!lines.hidden));
+        });
+        li.title += ". Choose it for the pay stubs' own lines.";
+      }
       list.appendChild(li);
     });
     panel.appendChild(list);
+    if (c[3]) panel.appendChild(el("p", c[3], "support flow-note"));
     box.appendChild(panel);
   });
+  if (stock) box.appendChild(stockCard(s));
   if (s.through.length) {
     box.appendChild(
       el(
@@ -77,6 +116,38 @@ function drawFlowSummary(s: FlowSummary) {
       ),
     );
   }
+}
+
+// Stock, apart from the cash: what vested, the taxes taken from it in shares, the shares kept; then what the
+// plan's sales brought in, and whether more was sold than kept. Each line is signed as it moves the shares held.
+function stockCard(s: FlowSummary) {
+  var panel = el("section", null, "panel flow-column stock");
+  panel.id = "flow-stock";
+  var head = el("div", null, "flow-head");
+  head.appendChild(el("h2", "Stock"));
+  panel.appendChild(head);
+  var list = el("ul", null, "flow-items stock-lines");
+  var why: Record<string, string> = {
+    "shares kept":
+      "What vested, less the shares withheld for taxes: the shares that reached the brokerage, at their value that day.",
+    sold: "What the stock plan's sales brought in, by the day of each sale. The cash reaches the bank as money from savings.",
+    "shares drawn down": "The shares sold, at what they were worth when they vested, were more than the shares kept.",
+    "shares added": "The shares kept were more than the shares sold, at what those were worth when they vested.",
+  };
+  s.stock.forEach(function (i) {
+    var li = el("li", null, i.name === "shares kept" || i.name === "shares drawn down" || i.name === "shares added" ? "sum" : "");
+    var label = el("div", null, "flow-label");
+    label.appendChild(el("span", i.name));
+    label.appendChild(el("span", money.format(i.amount), "n"));
+    li.appendChild(label);
+    if (why[i.name]) li.title = why[i.name];
+    list.appendChild(li);
+  });
+  panel.appendChild(list);
+  panel.appendChild(
+    el("p", "Paid in shares and taxed in shares, so it is kept apart from the cash in the other cards.", "support flow-note"),
+  );
+  return panel;
 }
 
 var flowsTab = "sankey",

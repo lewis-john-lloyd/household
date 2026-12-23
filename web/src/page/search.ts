@@ -736,17 +736,23 @@ function searchBulk(found: SearchLine[], d: SearchPage) {
     return !l.split;
   });
   var many = found.length > MAX_CHANGE_EDITS;
-  var names: Record<string, string> = { "": "Move these lines to…" };
+  // with types filed under who they were for, a category says what a line is; who it was for is asked below
+  var typed = ownedTypes().length > 0;
+  var names: Record<string, string> = { "": typed ? "Say what these lines are…" : "Move these lines to…" };
   d.categories.forEach(function (c) {
     names[c] = pretty(c);
   });
   var to = choice([""].concat(d.categories), "", names);
   to.setAttribute("aria-label", "Category for the lines found");
+  // a category no longer used is not offered
+  Array.prototype.slice.call(to.options).forEach(function (o: HTMLOptionElement) {
+    if (categoryUse(o.value) === "retired") o.remove();
+  });
   bar.appendChild(to);
   var said = el("span", "", "support");
   var moveButton = bar.appendChild(
     button(
-      "Move " + whole.length.toLocaleString("en-US") + (whole.length === 1 ? " line" : " lines"),
+      (typed ? "Set " : "Move ") + whole.length.toLocaleString("en-US") + (whole.length === 1 ? " line" : " lines"),
       function () {
         if (!to.value) {
           said.textContent = "Pick a category first.";

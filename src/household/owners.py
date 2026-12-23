@@ -121,13 +121,22 @@ def retire(categorized, retired, since):
     return out
 
 
-def apply(categorized, decided, household):
+def apply(categorized, decided, household, categories=None):
     """categorized with each line's type, its line item as category, and how its owner was found.
 
     Adds type (what was bought; a split line's biggest part), type_splits (a split line's parts by type, in
     the order of splits) and owner_by ("" for a line that is its own line item, else you, merchant, default
-    or ask). owner and event, a person's answers for the line, come with the transactions."""
+    or ask). owner and event, a person's answers for the line, come with the transactions.
+
+    categories, when given, are the categories in force: an answer that names anything a line can't be given
+    to (may_own: a category since removed, retired, or made an owned type) is passed over as if it had not
+    been given, so the line falls to the next answer or is asked about again, and problems() says so."""
     cfg = settings(household)
+    valid = None if categories is None else may_own(categories, household)
+
+    def ok(owner):
+        return bool(owner) and (valid is None or owner in valid)
+
     out = retire(categorized, cfg["retired"], cfg["since"]).copy()
     for column in ("owner", "event"):
         out[column] = out[column].astype(str).str.strip().replace("nan", "") if column in out else ""
@@ -138,13 +147,16 @@ def apply(categorized, decided, household):
     if out.empty:
         return out
     owned, since = cfg["owned"], cfg["since"]
-    by_merchant = answers(decided)
+    by_merchant = {k: v for k, v in answers(decided).items() if ok(v)}
     index = categorize._by_first_word(by_merchant)
+    default = cfg["default"] if ok(cfg["default"]) else ""
     recent = (out["date"].astype(str) >= since) & (out["era"] != "legacy") if since else False
     decided_rows = out["status"] == "decided"
     for i in out.index[decided_rows]:
         split, mine = out.at[i, "splits"], out.at[i, "owner"]
+        mine = mine if ok(mine) else ""
         parts = _parts(split) if split else [(out.at[i, "category"], "", 0.0)]
+        parts = [(kind, own if ok(own) else "", v) for kind, own, v in parts]
         late = bool(since) and bool(recent[i])
         wants = [kind in owned and late and not own for kind, own, _ in parts]  # parts with no owner of their own
         named = any(own for _, own, _ in parts)
@@ -156,8 +168,8 @@ def apply(categorized, decided, household):
             owner, how = mine, YOU
         elif hit is not None:
             owner, how = by_merchant[hit], MERCHANT
-        elif any(wants) and cfg["default"]:
-            owner, how = cfg["default"], DEFAULT
+        elif any(wants) and default:
+            owner, how = default, DEFAULT
         elif any(wants):
             owner, how = "", ASK
         else:
@@ -171,6 +183,68 @@ def apply(categorized, decided, household):
             out.at[i, "category"], out.at[i, "type"] = items[biggest], parts[biggest][0]
         elif owner:
             out.at[i, "category"] = owner
+    return out
+
+
+def problems(effective, decided, household, categories, events):
+    """What in the owners' settings and answers can't be used, in words, one per problem: a setting that names
+    a category the ledger doesn't have, an owner that is not a line item a line can be given to, and a tag
+    that names no event. Each is passed over (apply), never guessed at, so each is said."""
+    cfg, out = settings(household), []
+    known = {str(c).strip() for c in categories}
+    valid = may_own(categories, household)
+    listed = names((household or {}).get(OWNERS))
+    for key, named in ((OWNED_TYPES, cfg["owned"]), (RETIRED, cfg["retired"]), (OWNERS, listed)):
+        missing = sorted(named - known)
+        if missing:
+            out.append(
+                f"{key} names {', '.join(missing)}, not a category in the ledger: it does nothing until it is one"
+            )
+    if cfg["owned"] and not cfg["since"]:
+        out.append(f"{OWNED_TYPES} is set and {OWNED_FROM} is not: no line is filed under who it was for until it is")
+    if cfg["default"] and cfg["default"] not in valid:
+        out.append(
+            f"{DEFAULT_OWNER} is {cfg['default']}, which a line can't be given to: lines with no owner are asked about"
+        )
+    unusable = sorted(listed & known - valid)
+    if unusable:
+        out.append(f"{OWNERS} names {', '.join(unusable)}, which a line can't be given to")
+    merchants = sorted(k for k, v in answers(decided).items() if v not in valid)
+    if merchants:
+        out.append(
+            f"{len(merchants)} merchants' standing owners are no longer line items a line can be given to, "
+            f"so their lines are asked about again: {', '.join(merchants[:5])}"
+            + (", ..." if len(merchants) > 5 else "")
+        )
+    if effective is not None and len(effective):
+        text = lambda column: (  # noqa: E731
+            effective[column].astype(str).str.strip().replace("nan", "")
+            if column in effective
+            else pd.Series("", index=effective.index)
+        )
+        owner = text("owner").str.lower()
+        lost = int(((owner != "") & ~owner.isin(valid)).sum())
+        parts = sum(
+            1
+            for s in text("split")
+            if AT in s
+            and any(
+                p.split()[0].partition(AT)[2] not in valid for p in s.lower().replace(",", ";").split(";") if AT in p
+            )
+        )
+        if lost or parts:
+            out.append(
+                f"{lost} lines and {parts} splits name an owner that is no longer a line item a line can be given to: "
+                "each is treated as having none"
+            )
+        event = text("event")
+        standing = set(events_in_force(events)["event_id"])
+        dangling = event[(event != "") & ~event.isin(standing)]
+        if len(dangling):
+            out.append(
+                f"{len(dangling)} lines are tagged with an event that is not in the list "
+                f"({', '.join(sorted(set(dangling))[:5])}): the tag counts toward nothing until the event is added again"
+            )
     return out
 
 

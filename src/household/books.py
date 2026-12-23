@@ -164,4 +164,6 @@ def categorize_books(books):
         )
         out = mortgage.split_payments(out, sched, splits)
     # what each line is stays its type; who it was for becomes its line item (owners.py)
-    return owners.apply(out, books["decisions"], settings.household(books["parameters"]))
+    return owners.apply(
+        out, books["decisions"], settings.household(books["parameters"]), books["categories"]["category"]
+    )

@@ -477,16 +477,27 @@ def _categories(c: Compute, books, categorized):
     happened = owners.event_totals(categorize.actual_rows(recent), read_ledger(c.ledger, "events"))
     sheets.replace_table(reports, schema.table(schema.REPORTS, "events"), happened.assign(run_id=run_id))
     unowned = recent[recent["owner_by"] == owners.ASK]
-    retired = owners.rules_into_retired(books["rules"], settings.household(books["parameters"]), c.today)
+    household = settings.household(books["parameters"])
+    retired = owners.rules_into_retired(books["rules"], household, c.today)
     counts["unowned_lines"], counts["retired_rules"] = len(unowned), len(retired)
-    if len(unowned) or len(happened):
+    defaulted = int((recent["owner_by"] == owners.DEFAULT).sum())
+    if len(unowned) or len(happened) or defaulted:
         waiting = unowned.groupby("type")["txn_id"].count().sort_values(ascending=False, kind="stable")
         say(
             log,
             f"owners: {len(unowned)} lines of an owned type wait to be told who they were for"
             + (" (" + ", ".join(f"{n} {kind}" for kind, n in waiting.items()) + ")" if len(waiting) else "")
+            + (f"; {defaulted} filed under the default owner" if defaulted else "")
             + f"; {len(happened)} events, {int((recent['event'] != '').sum())} lines tagged",
         )
+    for problem in owners.problems(
+        books["effective"],
+        books["decisions"],
+        household,
+        books["categories"]["category"],
+        read_ledger(c.ledger, "events"),
+    ):
+        say(log, logs.warn(f"owners: {problem}"))
     for pattern, category in retired:
         say(
             log,

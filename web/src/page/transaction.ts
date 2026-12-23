@@ -276,6 +276,22 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
       "filled",
     ),
   );
+  // a merchant's standing answer is taken back where it shows: its lines are then asked about again
+  if (t.ownerBy === "merchant" && t.key) {
+    var standing = editTarget({ kind: "owner", key: t.key, owner: "" });
+    var gone = edited(standing) && !String(edited(standing)!.edit.owner);
+    actions.appendChild(
+      button(
+        gone ? "Keep " + t.key + "'s standing answer" : "Stop filing " + t.key + "'s lines under " + pretty(t.category),
+        function () {
+          if (gone) unstage(standing);
+          else stage({ kind: "owner", key: t.key, owner: "" }, "every " + t.key + " line: asked who it was for again");
+          done();
+        },
+        "text",
+      ),
+    );
+  }
   form.appendChild(actions);
   form.appendChild(error);
   box.appendChild(form);

@@ -1421,20 +1421,20 @@ test("spending over time: each month's spending by group or category, one-offs o
     [
       ["date", "category", "spend"],
       ["2026-01-05", "food", 40],
-      ["2026-01-06", "restaurant", -15], // money back in one category of a group that spent in another
+      ["2026-01-06", "household", -15], // money back in one category of a group that spent in another
     ],
     [],
     [
       ["category", "group"],
       ["food", "home"],
-      ["restaurant", "home"],
+      ["household", "home"],
     ],
   );
   const byGroup = shape.spendingOverTime(mixed, "group", {});
   const byCategory = shape.spendingOverTime(mixed, "category", {});
   assert.deepEqual([byGroup.totals, byCategory.totals], [[25], [25]]);
   assert.deepEqual([byGroup.spent, byCategory.spent], [[25], [40]]); // by category the 15 back is under the line
-  assert.deepEqual(byCategory.below, { restaurant: [15] });
+  assert.deepEqual(byCategory.below, { household: [15] });
 });
 
 test("spending over time keeps a refund month at zero and says how far below it went", () => {

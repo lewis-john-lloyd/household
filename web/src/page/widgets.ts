@@ -197,12 +197,16 @@ function eventChoice(day: string, value?: string | null, blank?: string) {
       select.dispatchEvent(new Event("change"));
     });
   });
+  // found by typing part of its name, like every other picker
+  setTimeout(function () {
+    if (select.isConnected) typeToChoose(select);
+  }, 0);
   return select;
 }
 
 // A name and a day for a new event, under the control that asked for it.
 function newEventForm(after: HTMLElement, day: string, made: (id: string, name: string, date: string) => void) {
-  var host = (after.closest("label") || after) as HTMLElement;
+  var host = (after.closest("label") || after.closest(".pick-box") || after) as HTMLElement; // under the whole control
   var old = host.parentNode!.querySelector(".new-event");
   if (old) old.remove();
   var form = el("div", null, "new-event edit");

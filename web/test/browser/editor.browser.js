@@ -5156,6 +5156,16 @@ test("a line's page says who it was for and what it was part of, and a split par
     "2001-03-03 PAGE TURNER BOOKS -$60.00: for Family", // leak-guard: allow (made up)
     "2001-03-03 PAGE TURNER BOOKS -$60.00: no event", // leak-guard: allow (made up)
   ]);
+  // a standing answer is taken back where it shows, and the taking back undone there
+  await page.evaluate(() => {
+    window.__answers.getTransaction.ownerBy = "merchant";
+    window.__answers.getTransaction.owner = "";
+    openTransaction("t3");
+  });
+  await page.click(`${whose} button:has-text("Stop filing PAGE TURNER BOOKS's lines under Kids")`);
+  assert.equal((await staged(page)).pop(), "every PAGE TURNER BOOKS line: asked who it was for again");
+  await page.click(`${whose} button:has-text("Keep PAGE TURNER BOOKS's standing answer")`);
+  assert.equal((await staged(page)).length, 3);
   // for every line from the merchant: a standing answer
   await page.evaluate(() => openTransaction("t3"));
   await page.waitForSelector("#edit-body .owner-chips");
@@ -5275,6 +5285,13 @@ test("search finds lines by type and event, and gives the lines found an owner a
   await page.waitForFunction(() => document.querySelectorAll("#flows-search tr.search-row").length === 2);
   // the lines found given an owner and an event in one step
   await page.click("#flows-search button:has-text('Bulk edit')");
+  // a category says what the lines are, and one no longer used is not offered
+  assert.deepEqual(
+    await page.$$eval("#flows-search .search-bulk select[aria-label='Category for the lines found'] option", (o) =>
+      o.map((x) => x.textContent),
+    ),
+    ["Say what these lines are…", "Family", "Food", "Hobby", "Kids"],
+  );
   await page.selectOption("#flows-search .search-bulk-whose select[aria-label='Who the lines found were for']", "kids");
   await page.selectOption("#flows-search .search-bulk-whose select[aria-label='The event the lines found were part of']", "lake");
   await page.click("#flows-search .search-bulk-whose button:has-text('Keep for 2 lines')");

@@ -261,3 +261,46 @@ def test_merchant_answers_are_separate_from_what_the_merchant_is():
     decided = pd.concat([category_decisions(("QUILL & INK", "hobby")), owner_decisions(("QUILL & INK", "kids"))])
     out = lines(rows, decided=decided)
     assert (out.at["t1", "type"], out.at["t1", "category"], out.at["t1", "owner_by"]) == ("hobby", "kids", "merchant")
+
+
+def test_an_answer_that_can_no_longer_be_used_is_passed_over_and_said():
+    rows = [
+        txn(1, "2026-03-01", "QUILL & INK", -30.0, "hobby"),
+        txn(2, "2026-03-02", "WILLOW ST", -10.0, "hobby"),
+        txn(3, "2026-03-03", "PAGE TURNER BOOKS", -40.0),
+        txn(4, "2026-03-04", "ACME GROCER", -50.0, "food"),
+    ]
+    corrected = corrections(
+        ("t1", "owner", "gifts"),  # an owned type since: not who anything is for
+        ("t3", "split", "hobby@petrol 30; household 10"),  # not a category
+        ("t4", "event", "gone"),
+    )
+    decided = owner_decisions(("WILLOW ST", "misc"))
+    household = HOUSEHOLD | {
+        "default_owner": "hobby",
+        "retired_categories": "misc, travel",
+        "owners": "kids, gifts, family",
+    }
+    effective = compute.effective_transactions(frame(history() + rows), corrected)
+    out = categorize.categorize(effective, decisions=decided, categories=CATEGORIES + ["petrol"])
+    out = owners.apply(out, decided, household, CATEGORIES).set_index("txn_id")
+    # each falls through to being asked about, under what it is
+    assert list(out.loc[["t1", "t2", "t3"], "owner_by"]) == ["ask", "ask", "ask"]
+    assert list(out.loc[["t1", "t2"], "category"]) == ["hobby", "hobby"]
+    assert out.at["t3", "splits"] == "hobby -30.00; household -10.00"
+    said = owners.problems(effective, decided, household, CATEGORIES, None)
+    assert said == [
+        "retired_categories names travel, not a category in the ledger: it does nothing until it is one",
+        "default_owner is hobby, which a line can't be given to: lines with no owner are asked about",
+        "owners names gifts, which a line can't be given to",
+        "1 merchants' standing owners are no longer line items a line can be given to, so their lines are asked "
+        "about again: WILLOW ST",
+        "1 lines and 1 splits name an owner that is no longer a line item a line can be given to: each is treated "
+        "as having none",
+        "1 lines are tagged with an event that is not in the list (gone): the tag counts toward nothing until the "
+        "event is added again",
+    ]
+    assert owners.problems(effective.iloc[0:0], None, {"owned_types": "hobby"}, CATEGORIES, None) == [
+        "owned_types is set and owned_from is not: no line is filed under who it was for until it is"
+    ]
+    assert owners.problems(effective.iloc[0:0], None, HOUSEHOLD, CATEGORIES, None) == []

@@ -274,17 +274,18 @@ function openFlowLines(name: string, amount: number) {
   var whole = average ? period.slice(0, 4) : period;
   var days = periodDays(whole);
   var byGroup = level === "group";
+  var byType = level === "type";
   var d = drawer(
     pretty(name),
     (average ? "Each month of " + whole + " on average: " : periodName(whole) + ": ") +
       money.format(amount) +
-      (byGroup ? ", every category in the group." : ".") +
+      (byGroup ? ", every category in the group." : byType ? ", whoever it was for." : ".") +
       (average ? " These are the year's lines; the average is a twelfth of them." : ""),
   );
   var box = el("div", "Loading…", "drawer-section support");
   box.id = "flow-lines";
   d.appendChild(box);
-  if (!byGroup) {
+  if (!byGroup && !byType) {
     // a category's budget is one click on: its drawer on the Budget page
     var link = button(
       "Open its budget",
@@ -298,10 +299,10 @@ function openFlowLines(name: string, amount: number) {
     );
     d.insertBefore(link, box);
   }
-  d.insertBefore(searchLink(byGroup ? "group" : "category", name, days[0], days[1]), box);
+  d.insertBefore(searchLink(byGroup ? "group" : byType ? "type" : "category", name, days[0], days[1]), box);
   cachedCall(
     "getLines",
-    [days[0], days[1], byGroup ? [] : [name], byGroup ? [name] : []],
+    [days[0], days[1], byGroup || byType ? [] : [name], byGroup ? [name] : [], byType ? [name] : []],
     function (list) {
       var draw = function () {
         box.textContent = "";

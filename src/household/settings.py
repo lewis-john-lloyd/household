@@ -47,6 +47,14 @@ SETTINGS = {
     "category=principal, from the amortization schedule, and each escrow part as category=its monthly amount, "
     "sharing what the payment leaves after principal and interest (mortgage_interest=interest, "
     "mortgage_principal=principal, pmi=50, property_tax=200, home_insurance=50)",
+    "owned_types": "The categories that say what was bought and not who it was for, separated by commas "
+    "(hobby, gifts): a line of one is filed under who it was for, and keeps the category as its type",
+    "owned_from": "The day the owned types begin, YYYY-MM-DD: lines before it stay under what they were called",
+    "default_owner": "The line item a line of an owned type goes to when no one has said who it was for; "
+    "left unset, review asks",
+    "owners": "The line items offered first when the views ask who something was for, separated by commas",
+    "retired_categories": "Categories no longer used, separated by commas: a line filed under one since "
+    "owned_from is asked about again",
     "pay_line": "Whether a deduction on a pay stub is a benefit or a saving, where its name doesn't say "
     "(pay_line:<the deduction's name, lower case, other characters as _> = benefit or saving): a retirement "
     "plan or an HSA is a saving by its name, and anything else a benefit",
@@ -354,7 +362,13 @@ def check(params):
             out.append((key, v, "is not benefit or saving"))
         elif base == "match_true_up" and v.lower() not in ("yes", "no"):
             out.append((key, v, "is not yes or no"))
-        elif base in ("birth_date", "hsa_established", "next_bonus_date"):
+        elif base in ("owned_types", "owners", "retired_categories") and not re.fullmatch(
+            r"\s*[a-z][a-z0-9_]*(\s*,\s*[a-z][a-z0-9_]*)*\s*", v
+        ):
+            out.append((key, v, "is not category names separated by commas"))
+        elif base == "default_owner" and not re.fullmatch(r"[a-z][a-z0-9_]*", v):
+            out.append((key, v, "is not a category name"))
+        elif base in ("birth_date", "hsa_established", "next_bonus_date", "owned_from"):
             try:
                 date.fromisoformat(v)
             except ValueError:

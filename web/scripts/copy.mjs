@@ -28,6 +28,7 @@ export const PAGE = [
   "list",
   "transaction",
   "edittabs",
+  "events",
   "investments",
   "home",
   "mortgagechart",

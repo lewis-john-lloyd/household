@@ -817,7 +817,9 @@ test("review: Enter keeps the answer and opens the next question, and the answer
   assert.equal(await page.textContent(".md-count"), "5 questions");
   assert.deepEqual(await page.$$eval(".md-section", (s) => s.map((x) => x.textContent)), ["Merchants", "Single lines"]);
   await page.click(".md-row:has-text('ACME GROCER')");
-  await page.focus(".md-detail select");
+  // the box to type in stands over the answer a moment after the question is drawn: Enter goes to it
+  await page.waitForSelector(".md-detail .pick-input");
+  await page.focus(".md-detail .pick-input");
   await page.keyboard.press("Enter"); // the guess is already chosen
   assert.deepEqual(await staged(page), ["every ACME GROCER line: Food"]);
   assert.equal(await heading(page), "BLUE PUMP FUEL"); // moved on
@@ -1736,6 +1738,7 @@ test("each editor part lives on the page it is about, in that page's submenu", a
     "Table",
     "Over time",
     "Search",
+    "Events",
     "Review",
     "Payee rules",
     "Duplicates",
@@ -2729,7 +2732,7 @@ test("where money went opens its lines, from the table or the chart, each with i
   await page.waitForSelector(".drawer .line-list tr[data-txn='t1']");
   assert.match(await page.textContent(".drawer h2"), /Food/);
   const asked = await page.evaluate(() => window.__calls.filter((c) => c.name === "getLines").map((c) => c.args));
-  assert.deepEqual(asked, [["2001-10-01", "2001-10-31", [], ["food"]]]); // the page opens by group
+  assert.deepEqual(asked, [["2001-10-01", "2001-10-31", [], ["food"], []]]); // the page opens by group
   // move a line to another category: the categories load only now, and the move is undone in place
   assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.name === "getEditor").length), 0);
   await page.click(".drawer tr[data-txn='t2'] button:has-text('Move')");
@@ -2768,7 +2771,7 @@ test("a year's monthly average opens the year's lines and says so", async () => 
   await page.waitForSelector(".drawer .line-list");
   assert.match(await page.textContent(".drawer"), /These are the year's lines; the average is a twelfth of them/);
   const asked = await page.evaluate(() => window.__calls.filter((c) => c.name === "getLines").map((c) => c.args));
-  assert.deepEqual(asked, [["2001-01-01", "2001-12-31", [], ["food"]]]);
+  assert.deepEqual(asked, [["2001-01-01", "2001-12-31", [], ["food"], []]]);
   assert.deepEqual(page.errors, []);
   await page.close();
 });
@@ -4986,6 +4989,332 @@ test("alerts: each line item is set for people or for no one, and the people are
     "alert_to:review": ["", { value: "alex" }],
     "alert_recipient:alex": ["", { value: "alex@example.com" }],
   });
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+// Owners and events (owners.py): hobby is a type filed under who it was for, kids and family the usual owners,
+// misc a category no longer used.
+const OWNERS =
+  "window.__answers.getEditor.categories = [" +
+  "{ category: 'family', group: 'family', priority: '', use: 'owner' }, { category: 'food', group: 'living', priority: '', use: '' }," +
+  "{ category: 'hobby', group: 'fun', priority: '', use: 'owned' }, { category: 'household', group: 'living', priority: '', use: '' }," +
+  "{ category: 'kids', group: 'family', priority: '', use: 'owner' }, { category: 'misc', group: 'other', priority: '', use: 'retired' }];" +
+  "window.__answers.getEditor.events = [" +
+  "{ event_id: 'lake', name: 'The lake', date: '2001-03-02', lines: '2', total: '90', by_type: '{\"hobby\": 70, \"household\": 20}'," +
+  '  by_line_item: \'{"kids": 60, "household": 20, "family": 10}\' },' +
+  "{ event_id: 'fair', name: 'Fair', date: '2001-08-01', lines: '0', total: '0', by_type: '{}', by_line_item: '{}' }];";
+
+test("review asks who a line of an owned type was for: a tap for the merchant, its lines only, or each line", async () => {
+  const page = await open(
+    "window.__location = { parameter: { view: 'edit', tab: 'review' } };" +
+      OWNERS +
+      "window.__answers.getEditor.review = [" +
+      "{ key: 'ACME GROCER', kind: 'payee', lines: '1', total: '-60', first: '2001-02-01', last: '2001-02-01', accounts: 'checking', " +
+      "example: 'ACME GROCER 12', guess: 'food', guessed_by: 'model', confidence: '0.9', note: '' }," +
+      "{ key: 'who:QUILL & INK', kind: 'owner', lines: '2', total: '-50', first: '2001-03-01', last: '2001-03-05', accounts: 'card', " +
+      "example: 'QUILL & INK 7', guess: '', guessed_by: 'hobby', confidence: '', note: '' }," +
+      "{ key: 'who:WILLOW ST', kind: 'owner', lines: '1', total: '-10', first: '2001-03-03', last: '2001-03-03', accounts: 'card', " +
+      "example: 'WILLOW ST', guess: '', guessed_by: 'hobby', confidence: '', note: '' }," +
+      "{ key: 'who:t9', kind: 'owner_line', lines: '1', total: '-5', first: '2001-03-04', last: '2001-03-04', accounts: 'card', " +
+      "example: '0042', guess: '', guessed_by: 'hobby', confidence: '', note: '' }];" +
+      "window.__answers.getReviewLines = [{ id: 't7', date: '2001-03-05', payee: 'QUILL & INK 7', account: 'card', amount: -20 }," +
+      " { id: 't8', date: '2001-03-01', payee: 'QUILL & INK 7', account: 'card', amount: -30 }];",
+  );
+  await page.waitForSelector("#edit:not([hidden]) .md-list");
+  assert.deepEqual(await page.$$eval(".md-section", (s) => s.map((x) => x.textContent)), ["Merchants", "Who it was for"]);
+  assert.match(await page.textContent(".md-row:has-text('QUILL & INK')"), /QUILL & INK2 lines, -\$50\.00, Hobby/); // leak-guard: allow (made up)
+  // what a line is: a category no longer used is not offered
+  await page.click(".md-row:has-text('ACME GROCER')");
+  assert.deepEqual(await page.$$eval(".md-detail select option", (o) => o.map((x) => x.value)), [
+    "",
+    "family",
+    "food",
+    "hobby",
+    "household",
+    "kids",
+  ]);
+  // who it was for: the usual owners one tap each, then every line item but the owned types and the retired
+  await page.click(".md-row:has-text('QUILL & INK')");
+  assert.match(await page.textContent(".md-detail .facts"), /What it isHobby/);
+  assert.deepEqual(await page.$$eval(".md-detail .owner-chips button", (b) => b.map((x) => x.textContent)), ["Family", "Kids"]);
+  assert.deepEqual(await page.$$eval(".md-detail select option", (o) => o.map((x) => x.value)), [
+    "",
+    "family",
+    "kids",
+    "food",
+    "household",
+  ]);
+  await page.click(".md-detail .owner-chips button:text-is('Kids')"); // the tap keeps it, for the merchant
+  assert.deepEqual(await staged(page), ["every QUILL & INK line: for Kids"]);
+  assert.equal(await heading(page), "WILLOW ST"); // moved on
+  assert.match(await page.textContent(".md-head .review-kept"), /^Kept: every QUILL & INK line: for Kids\. Undo$/);
+  await page.click(".md-head .review-kept button");
+  assert.deepEqual(await staged(page), []);
+  assert.equal(await heading(page), "QUILL & INK");
+  // for its lines asked about now only: each takes the owner, the merchant is asked again next time
+  await page.check(".md-detail .review-scope input[value='lines']");
+  await page.click(".md-detail .owner-chips button:text-is('Family')");
+  await page.waitForFunction(() => document.querySelectorAll("#pending-list li").length === 2);
+  assert.deepEqual(await staged(page), ["QUILL & INK 7 2001-03-05: for Family", "QUILL & INK 7 2001-03-01: for Family"]);
+  assert.deepEqual(await page.evaluate(() => window.__calls.filter((c) => c.name === "getReviewLines").map((c) => c.args)), [
+    ["QUILL & INK", true],
+  ]);
+  assert.equal(await page.textContent(".md-count"), "3 questions"); // its question left the list
+  await page.click(".md-head .review-kept button");
+  // each line its own owner and, where it was part of one, its event
+  await page.click(".md-detail button:has-text('Answer each line')");
+  await page.waitForSelector(".md-detail .whose-line");
+  const rows = page.locator(".md-detail .whose-line");
+  await rows.nth(0).locator("select").nth(0).selectOption("kids");
+  await rows.nth(0).locator("select").nth(1).selectOption("lake");
+  await rows.nth(1).locator("select").nth(0).selectOption("family");
+  await page.click(".md-detail #split-lines button:text-is('Keep')");
+  assert.deepEqual(await staged(page), [
+    "QUILL & INK 7 2001-03-05: for Kids",
+    "QUILL & INK 7 2001-03-05: part of The lake",
+    "QUILL & INK 7 2001-03-01: for Family",
+  ]);
+  // one line, with an event made on the spot: the event is a change of its own
+  await page.click(".md-row:has-text('0042')");
+  await page.selectOption(".md-detail label:has-text('Part of an event') select", "+new");
+  await page.fill(".md-detail .new-event label:has-text('name') input", "Science fair");
+  await page.click(".md-detail .new-event button:text-is('Add event')");
+  assert.equal(await page.inputValue(".md-detail label:has-text('Part of an event') select"), "2001-03-04_science_fair");
+  await page.click(".md-detail .owner-chips button:text-is('Kids')");
+  assert.deepEqual((await staged(page)).slice(3), [
+    "event Science fair on 2001-03-04",
+    "0042 2001-03-04: for Kids",
+    "0042 2001-03-04: part of Science fair",
+  ]);
+  await page.click("#pending-save");
+  await page.waitForFunction(() => window.__calls.some((c) => c.name === "saveChanges"));
+  const sent = await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]);
+  assert.deepEqual(sent.slice(3), [
+    { kind: "event", event_id: "2001-03-04_science_fair", name: "Science fair", date: "2001-03-04" },
+    { kind: "line", txn_id: "t9", field: "owner", value: "kids" },
+    { kind: "line", txn_id: "t9", field: "event", value: "2001-03-04_science_fair" },
+  ]);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("a line's page says who it was for and what it was part of, and a split part can name its own owner", async () => {
+  const page = await open(
+    "window.__location = { parameter: { view: 'edit', tab: 'review' } };" +
+      OWNERS +
+      "window.__answers.getTransaction = { id: 't3', date: '2001-03-03', account: 'card', payee: 'PAGE TURNER BOOKS', payeeRaw: 'PAGE TURNER BOOKS'," +
+      " amount: -60, category: 'kids', parts: [['kids', -30], ['family', -10], ['household', -20]], items: [], decidedBy: 'you, split'," +
+      " status: 'decided', note: '', key: 'PAGE TURNER BOOKS', oneOff: false, recurring: '', recurringName: '', recurringCounts: false," +
+      " source: 'csv', doc: 'd1', type: 'hobby', typeParts: [['hobby', -30], ['hobby@family', -10], ['household', -20]], owner: 'kids'," +
+      " ownerBy: 'you', event: 'lake' };",
+  );
+  await page.waitForSelector("#edit:not([hidden]) .md-list");
+  await page.evaluate(() => openTransaction("t3"));
+  await page.waitForSelector("#edit-body .split-rows");
+  assert.match(await page.textContent("#edit-body"), /Owneryou said/);
+  assert.match(await page.textContent("#edit-body"), /EventThe lake/);
+  // the split as it is written: by type, the part that went to someone else naming them
+  const row = (n) => page.locator("#edit-body .split-row").nth(n);
+  const values = async (n) => [
+    await row(n).locator("select").nth(0).inputValue(),
+    await row(n).locator("select").nth(1).inputValue(),
+  ];
+  assert.deepEqual(
+    [await values(0), await values(1), await values(2)],
+    [
+      ["hobby", ""],
+      ["hobby", "family"],
+      ["household", ""],
+    ],
+  );
+  // who a part was for is asked only of an owned type
+  assert.equal(await row(0).locator(".pick-box").nth(1).isVisible(), true);
+  assert.equal(await row(2).locator(".pick-box").nth(1).isVisible(), false);
+  await row(1).locator("select").nth(1).selectOption("");
+  assert.match(await page.textContent("#edit-body .split-status"), /one part for each person it was for/);
+  await row(1).locator("select").nth(1).selectOption("family");
+  await row(0).locator("input.amount").fill("25");
+  await row(1).locator("input.amount").fill("15");
+  await page.click("#edit-body button:text-is('Keep split')");
+  assert.deepEqual(await staged(page), [
+    "2001-03-03 PAGE TURNER BOOKS -$60.00: split hobby 25.00; hobby@family 15.00; household 20.00", // leak-guard: allow (made up)
+  ]);
+  // the owner and the event: each its own change, only what changed
+  await page.evaluate(() => openTransaction("t3"));
+  await page.waitForSelector("#edit-body .owner-chips");
+  const whose = "#edit-body section.editor-section:has(> h3:text-is('Who it was for'))";
+  assert.equal(await page.inputValue(`${whose} label:has-text('For') select`), "kids");
+  assert.equal(await page.inputValue(`${whose} label:has-text('Part of an event') select`), "lake");
+  await page.click(`${whose} button:text-is('Keep owner and event')`);
+  assert.match(await page.textContent(`${whose} form > .error`), /Nothing changed/);
+  await page.click(`${whose} .owner-chips button:text-is('Family')`);
+  await page.selectOption(`${whose} label:has-text('Part of an event') select`, "");
+  await page.click(`${whose} button:text-is('Keep owner and event')`);
+  assert.deepEqual((await staged(page)).slice(1), [
+    "2001-03-03 PAGE TURNER BOOKS -$60.00: for Family", // leak-guard: allow (made up)
+    "2001-03-03 PAGE TURNER BOOKS -$60.00: no event", // leak-guard: allow (made up)
+  ]);
+  // for every line from the merchant: a standing answer
+  await page.evaluate(() => openTransaction("t3"));
+  await page.waitForSelector("#edit-body .owner-chips");
+  await page.check(`${whose} label:has-text('For every line from PAGE TURNER BOOKS') input`);
+  await page.click(`${whose} button:text-is('Keep owner and event')`);
+  assert.equal((await staged(page)).pop(), "every PAGE TURNER BOOKS line: for Family");
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("events: each with what it cost by type and by who paid; added, renamed and removed; its lines a click away", async () => {
+  const page = await open("window.__location = { parameter: { view: 'edit', tab: 'events' } };" + OWNERS);
+  await page.waitForSelector("#edit:not([hidden]) .md-list");
+  assert.deepEqual(
+    await page.$$eval("#edit-tabs button", (b) => b.map((x) => x.textContent)).then((t) => t.includes("Events")),
+    true,
+  );
+  assert.deepEqual(await page.$$eval(".md-row", (r) => r.map((x) => x.textContent)), [
+    "Fair2001-08-01, $0.00, 0 lines", // leak-guard: allow (made up)
+    "The lake2001-03-02, $90.00, 2 lines", // leak-guard: allow (made up)
+  ]);
+  await page.click(".md-row:has-text('The lake')");
+  assert.match(await page.textContent(".md-detail"), /By what was boughtHobby\$70\.0078%Household\$20\.0022%/); // leak-guard: allow (made up)
+  assert.match(await page.textContent(".md-detail"), /By who paidKids\$60\.0067%Household\$20\.0022%Family\$10\.0011%/); // leak-guard: allow (made up)
+  await page.fill(".md-detail label:has-text('Name') input", "Lake week");
+  await page.click(".md-detail button:text-is('Keep')");
+  assert.deepEqual(await staged(page), ["event Lake week on 2001-03-02"]);
+  assert.match(await page.textContent(".md-row.selected, .md-row[aria-current='true']"), /Lake week/); // shows at once
+  await page.click(".md-add button:has-text('New event'), button:has-text('New event')");
+  await page.fill(".md-detail label:has-text('Name') input", "Camp");
+  await page.fill(".md-detail label:has-text('The day it happens') input", "2001-09-01");
+  await page.click(".md-detail button:text-is('Add event')");
+  assert.equal(await heading(page), "Camp");
+  await page.click(".md-row:has-text('Fair')");
+  await page.click(".md-detail button:has-text('Remove event')");
+  assert.deepEqual(await page.$$eval(".md-row", (r) => r.map((x) => x.textContent.replace(/20.*$/, ""))), ["Camp", "Lake week"]);
+  await page.click("#pending-save");
+  await page.waitForFunction(() => window.__calls.some((c) => c.name === "saveChanges"));
+  assert.deepEqual(await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]), [
+    { kind: "event", event_id: "lake", name: "Lake week", date: "2001-03-02" },
+    { kind: "event", event_id: "2001-09-01_camp", name: "Camp", date: "2001-09-01" },
+    { kind: "event", event_id: "fair", name: "Fair", date: "2001-08-01", remove: "TRUE" },
+  ]);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("search finds lines by type and event, and gives the lines found an owner and an event together", async () => {
+  const L = (id, date, amount, payee, category, more = {}) => ({
+    id,
+    date,
+    account: "card",
+    payee,
+    raw: payee,
+    amount,
+    category,
+    split: "",
+    items: "",
+    key: payee.toUpperCase(),
+    note: "",
+    oneOff: false,
+    decidedBy: "rule",
+    status: "decided",
+    recurring: "",
+    recurringName: "",
+    recurringCounts: false,
+    source: "csv",
+    doc: "d1",
+    type: category,
+    typeSplit: "",
+    ownerBy: "",
+    event: "",
+    eventId: "",
+    ...more,
+  });
+  const search = {
+    lines: [
+      L("t1", "2026-03-04", -30, "QUILL & INK", "kids", { type: "hobby", ownerBy: "you", event: "The lake", eventId: "lake" }),
+      L("t2", "2026-03-03", -20, "QUILL & INK", "hobby", { ownerBy: "ask" }),
+      L("t3", "2026-03-02", -50, "ACME GROCER", "food"),
+    ],
+    groups: { food: "living", hobby: "fun", kids: "family", family: "family" },
+    categories: ["family", "food", "hobby", "kids"],
+    events: [],
+    charges: [],
+    ascribed: true,
+  };
+  const page = await open(
+    "window.__location = { parameter: { view: 'flows', tab: 'search' } };" +
+      OWNERS.replace(/2001-/g, "2026-") +
+      `window.__answers.getSearch = ${JSON.stringify(search)};`,
+    { now: "2026-03-10T12:00:00Z" },
+  );
+  await page.waitForSelector("#flows-search .search-table");
+  const cell = (id) => page.textContent(`#flows-search tr.search-row:has-text('${id}') td:nth-child(5)`);
+  const rowOf = (n) => page.locator("#flows-search tr.search-row").nth(n).locator("td:nth-child(5)").textContent();
+  assert.match(await rowOf(0), /^KidsFamily, Hobby, part of The lake, by rule$/); // filed under who, what it is beside it
+  assert.match(await rowOf(1), /^HobbyFun, no owner yet, by rule$/);
+  assert.match(await rowOf(2), /^FoodLiving, by rule$/);
+  void cell;
+  // found by what was bought, whoever it was filed under
+  await page.fill("#flows-search .search-bar input", "type:^hobby$");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelectorAll("#flows-search tr.search-row").length === 2);
+  // the lines found given an owner and an event in one step
+  await page.click("#flows-search button:has-text('Bulk edit')");
+  await page.selectOption("#flows-search .search-bulk-whose select[aria-label='Who the lines found were for']", "kids");
+  await page.selectOption("#flows-search .search-bulk-whose select[aria-label='The event the lines found were part of']", "lake");
+  await page.click("#flows-search .search-bulk-whose button:has-text('Keep for 2 lines')");
+  assert.deepEqual(await staged(page), [
+    "2026-03-03 QUILL & INK -$20.00: for Kids", // leak-guard: allow (made up)
+    "2026-03-03 QUILL & INK -$20.00: part of The lake", // leak-guard: allow (made up)
+  ]); // the first line already had both
+  assert.match(
+    await page.textContent("#flows-search .search-flash"),
+    /1 given to Kids, 1 tagged The lake\. Not saved yet\. Undo/,
+  );
+  assert.match(await rowOf(1), /^KidsFamily, Hobby, part of The lake, by rule, changed, not saved$/); // as the run will file it
+  await page.click("#flows-search .search-flash button");
+  assert.deepEqual(await staged(page), []);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("cashflow and over time can be read by type: what was bought, whoever it was for", async () => {
+  const page = await open(
+    "window.__location = { parameter: { view: 'flows' } };" +
+      "window.__answers.getPeriods = ['2001-03'];" +
+      "window.__answers.getFlows = { rows: [], dropped: [], totals: [], summary: { income: [], other: [], taxes: [], benefits: []," +
+      " savings: [], deductions: [], went: [{ name: 'hobby', amount: 80 }], stock: [], through: [], earned: 0, stockTax: 0 } };" +
+      "window.__answers.getLines = [];" +
+      "window.__answers.getBudgetBook = { book: { targets: [], groups: { kids: 'family', food: 'living', hobby: 'fun' }, recurring: []," +
+      " days: [['2001-03-01', 'kids', 90], ['2001-03-02', 'food', 50], ['2001-03-03', 'hobby', 20]], oneOffs: []," +
+      " types: [['2001-03-01', 'kids', 'hobby', 60, 0]] }, tracked: [], charges: [] };",
+    { now: "2001-03-10T12:00:00Z" },
+  );
+  await page.waitForSelector("#controls:not([hidden]) #type");
+  await page.click("#type");
+  await page.waitForFunction(() => window.__calls.some((c) => c.name === "getFlows" && c.args[1] === "type"));
+  assert.equal(await page.getAttribute("#type", "aria-pressed"), "true");
+  await page.click("#flows-tabs button[data-tab='table']");
+  await page.click(
+    "#flow-summary button:has-text('Hobby'), #flow-summary [role='button']:has-text('Hobby'), #flow-summary tr:has-text('Hobby')",
+  );
+  await page.waitForSelector(".drawer h2");
+  assert.match(await page.textContent(".drawer"), /whoever it was for/);
+  assert.deepEqual(await page.evaluate(() => window.__calls.filter((c) => c.name === "getLines").map((c) => c.args)), [
+    ["2001-03-01", "2001-03-31", [], [], ["hobby"]],
+  ]);
+  assert.equal(await page.locator(".drawer button:has-text('Open its budget')").count(), 0); // a type has no budget of its own
+  await page.keyboard.press("Escape");
+  await page.click("#flows-tabs button[data-tab='overtime']");
+  await page.waitForSelector("#flows-overtime .spend-chart");
+  await page.click("#flows-overtime button:text-is('Types')");
+  assert.match(await page.textContent("#flows-overtime .spend-chart h3"), /by type \(what was bought, whoever it was for\)/);
+  assert.deepEqual(await page.$$eval("#flows-overtime .over-picks button", (b) => b.map((x) => x.textContent).slice(-3)), [
+    "Hobby$80", // leak-guard: allow (made up)
+    "Food$50", // leak-guard: allow (made up)
+    "Kids$30", // leak-guard: allow (made up)
+  ]);
   assert.deepEqual(page.errors, []);
   await page.close();
 });

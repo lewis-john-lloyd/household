@@ -6,13 +6,26 @@
 var splits: Record<string, string[]> = {};
 function splitAnswered(r: Row) {
   var ids = splits[r.key];
+  var field = reviewWho(r) ? "owner" : "category";
   return !!(
     ids &&
     ids.length &&
     ids.every(function (id) {
-      return edited("line|" + id + "|category");
+      return edited("line|" + id + "|" + field);
     })
   );
+}
+
+// A question that asks who a line of an owned type was for (owners.py), not what it is: a merchant's lines
+// ("owner") or one line ("owner_line"). Its key is "who:" and the merchant's key or the line's id.
+function reviewWho(r: Row) {
+  return r.kind === "owner" || r.kind === "owner_line";
+}
+function whoKey(r: Row) {
+  return r.key.replace(/^who:/, "");
+}
+function reviewOne(r: Row) {
+  return r.kind === "line" || r.kind === "owner_line";
 }
 
 // --- Review -----------------------------------------------------------------------------------------
@@ -23,16 +36,18 @@ var reviewFocus = false; // the next draw puts the cursor on the answer: set whe
 var reviewKept: { targets: string[]; words: string; key: string } | null = null; // the last answer, for its undo
 
 function reviewTarget(r: Row) {
+  if (r.kind === "owner_line") return "line|" + whoKey(r) + "|owner";
+  if (r.kind === "owner") return "owner|" + whoKey(r).toUpperCase();
   return r.kind === "line" ? "line|" + r.key + "|category" : "payee|" + r.key.toUpperCase();
 }
 
 function reviewAnswered(r: Row) {
-  return !!edited(reviewTarget(r)) || (r.kind !== "line" && splitAnswered(r));
+  return !!edited(reviewTarget(r)) || (!reviewOne(r) && splitAnswered(r));
 }
 
 function reviewOpen() {
   return editor!.review.filter(function (r) {
-    return r.kind === "line" || !splitAnswered(r);
+    return reviewOne(r) || !splitAnswered(r);
   });
 }
 
@@ -85,8 +100,8 @@ function reviewAlike(r: Row): Row[] {
 
 // The answer's control: the usual list of categories, the guess chosen. Typing a category's first letters
 // picks it, Enter keeps the answer and Shift+Enter passes to the next question.
-function reviewPick(form: HTMLFormElement, label: string, value: string, skip: () => void) {
-  var pick = field(form, label, categoryChoice(value));
+function reviewPick(form: HTMLFormElement, label: string, value: string, skip: () => void, control?: HTMLSelectElement) {
+  var pick = field(form, label, control || categoryChoice(value));
   pick.onkeydown = function (e) {
     if (e.key !== "Enter") return;
     e.preventDefault();
@@ -191,7 +206,7 @@ var REVIEW_FIELDS: ListField<Row>[] = [
     hint: "what the bank calls it",
     kind: "text",
     of: function (r) {
-      return r.kind === "line" ? r.example : r.key;
+      return reviewOne(r) ? r.example : whoKey(r);
     },
   },
   {
@@ -226,15 +241,16 @@ var REVIEW_FIELDS: ListField<Row>[] = [
   {
     key: "kind",
     label: "Kind",
-    hint: "a merchant or a single line",
+    hint: "a merchant, a single line, or who something was for",
     kind: "choice",
     group: true,
     choices: [
       ["payee", "Merchant"],
       ["line", "Single line"],
+      ["owner", "Who it was for"],
     ],
     of: function (r) {
-      return r.kind === "line" ? "line" : "payee";
+      return reviewWho(r) ? "owner" : r.kind === "line" ? "line" : "payee";
     },
   },
 ];
@@ -253,18 +269,18 @@ function drawReview(body: HTMLElement) {
       return r.key;
     },
     title: function (r) {
-      return r.kind === "line" ? r.example : r.key;
+      return reviewOne(r) ? r.example : whoKey(r);
     },
     sub: function (r) {
       return (
-        (r.kind === "line" ? "one line, " + r.first : r.lines === "1" ? "1 line" : r.lines + " lines") +
+        (reviewOne(r) ? "one line, " + r.first : r.lines === "1" ? "1 line" : r.lines + " lines") +
         ", " +
         cents.format(Number(r.total) || 0) +
-        (r.guess ? ", guess " + r.guess : "")
+        (reviewWho(r) ? ", " + pretty(r.guessed_by) : r.guess ? ", guess " + r.guess : "")
       );
     },
     section: function (r) {
-      return r.kind === "line" ? "Single lines" : "Merchants";
+      return reviewWho(r) ? "Who it was for" : r.kind === "line" ? "Single lines" : "Merchants";
     },
     staged: function (r) {
       return changeNote(reviewTarget(r));
@@ -272,10 +288,11 @@ function drawReview(body: HTMLElement) {
     empty:
       "Choose a question on the left to answer it. A merchant is answered once for all its lines; a single line can also be split. " +
       "Each answer opens the next question, so Enter after Enter goes through the list.",
-    none: "No questions: every line has a category.",
+    none: "No questions: every line has a category and an owner.",
     detail: function (r, panel, done) {
       reviewLast(panel, done, "phone");
-      if (r.kind === "line") reviewLine(r, panel, done);
+      if (reviewWho(r)) reviewWhose(r, panel, done);
+      else if (r.kind === "line") reviewLine(r, panel, done);
       else reviewMerchant(r, panel, done);
     },
   });
@@ -537,16 +554,15 @@ function reviewLine(r: Row, panel: HTMLElement, done: () => void) {
 // the list (splits); with some left on (choose) it stays, for the rest.
 // A merchant's open lines, less those asked about one by one (they are questions of their own).
 function reviewLinesOf(r: Row, then: (lines: ReviewLine[]) => void, failed: (why: string) => void) {
+  var who = reviewWho(r);
   var alone = editor!.review
     .filter(function (q) {
-      return q.kind === "line";
+      return q.kind === (who ? "owner_line" : "line");
     })
-    .map(function (q) {
-      return q.key;
-    });
+    .map(whoKey);
   ask(
     "getReviewLines",
-    [r.key],
+    who ? [whoKey(r), true] : [r.key],
     function (lines) {
       then(
         lines.filter(function (l) {
@@ -556,6 +572,257 @@ function reviewLinesOf(r: Row, then: (lines: ReviewLine[]) => void, failed: (why
     },
     function (e) {
       failed(String((e && e.message) || e));
+    },
+  );
+}
+
+// Who a line of an owned type was for. What it is has been settled (a meal out, a hotel night); the answer is
+// the line item that pays. A merchant's answer stands for its lines from now on, or covers only the lines
+// asked about, or each line gets its own; one line can be tagged with an event in the same step.
+function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
+  var one = r.kind === "owner_line";
+  var name = whoKey(r);
+  facts(
+    panel,
+    one
+      ? [
+          ["Date", r.first],
+          ["Amount", cents.format(Number(r.total) || 0)],
+          ["Account", r.accounts],
+          ["Bank's text", r.example],
+          ["What it is", pretty(r.guessed_by)],
+        ]
+      : [
+          ["Lines", r.lines],
+          ["Total", cents.format(Number(r.total) || 0)],
+          ["Dates", r.first === r.last ? r.first : r.first + " to " + r.last],
+          ["Accounts", r.accounts],
+          ["Spelled", r.example],
+          ["What it is", pretty(r.guessed_by)],
+        ],
+  );
+  if (r.note) panel.appendChild(el("p", r.note, "error"));
+  var target = reviewTarget(r);
+  var now = edited(target) ? edited(target)!.edit : null;
+  var form = el("form", null, "edit");
+  var held = now ? String(one ? now.value : now.owner) : "";
+  var pick = reviewPick(
+    form,
+    "Who was it for?",
+    held,
+    function () {
+      reviewMoveOn(r.key, done);
+    },
+    ownerChoice(held),
+  );
+  var chips = ownerChips(pick, function () {
+    form.requestSubmit();
+  });
+  if (chips) form.insertBefore(chips, form.firstChild);
+  var tagged = one ? edited("line|" + name + "|event") : null;
+  var event = one
+    ? field(form, "Part of an event (optional)", eventChoice(r.first, tagged ? String(tagged.edit.value) : ""))
+    : null;
+  var n = Number(r.lines) || 0;
+  var radios: HTMLInputElement[] = [];
+  if (!one) {
+    var scope = el("fieldset", null, "review-scope");
+    scope.appendChild(el("legend", "This answer is for"));
+    (
+      [
+        ["merchant", "Every " + name + " line, now and later"],
+        ["lines", (n === 1 ? "Only this line" : "Only these " + n + " lines") + "; the next one from it is asked about again"],
+      ] as [string, string][]
+    ).forEach(function (s, i) {
+      var label = el("label");
+      var radio = el("input") as HTMLInputElement;
+      radio.type = "radio";
+      radio.name = "review-scope";
+      radio.value = s[0];
+      radio.checked = i === 0;
+      label.appendChild(radio);
+      label.appendChild(document.createTextNode(" " + s[1]));
+      scope.appendChild(label);
+      radios.push(radio);
+    });
+    form.appendChild(scope);
+  }
+  var error = el("div", "", "error");
+  form.onsubmit = function (e) {
+    e.preventDefault();
+    if (!pick.value) {
+      error.textContent = "Choose who it was for.";
+      return;
+    }
+    var owner = pick.value;
+    if (one) {
+      var edits = [
+        {
+          edit: { kind: "line", txn_id: name, field: "owner", value: owner } as Edit,
+          text: reviewText(r) + " " + r.first + ": for " + pretty(owner),
+        },
+      ];
+      if (event && event.value)
+        edits.push({
+          edit: { kind: "line", txn_id: name, field: "event", value: event.value } as Edit,
+          text: reviewText(r) + " " + r.first + ": part of " + eventName(event.value),
+        });
+      reviewKeep(r, edits, reviewText(r) + " " + r.first + ": for " + pretty(owner), done);
+      return;
+    }
+    if (radios[0].checked) {
+      unstage(target);
+      var words = "every " + name + " line: for " + pretty(owner);
+      reviewKeep(r, [{ edit: { kind: "owner", key: name, owner: owner }, text: words }], words, done);
+      return;
+    }
+    error.textContent = "Getting its lines…";
+    reviewLinesOf(
+      r,
+      function (lines) {
+        if (!lines.length) {
+          error.textContent = "No lines of " + name + " are waiting in the latest compute.";
+          return;
+        }
+        error.textContent = "";
+        var next = reviewNext(r.key);
+        unstage(target);
+        var targets = lines.map(function (l) {
+          return stage(
+            { kind: "line", txn_id: l.id, field: "owner", value: owner },
+            l.payee + " " + l.date + ": for " + pretty(owner),
+          );
+        });
+        splits[r.key] = lines.map(function (l) {
+          return l.id;
+        });
+        var which = lines.length === 1 ? "the " + name + " line" : "the " + lines.length + " " + name + " lines";
+        reviewKept = { targets: targets, words: which + " only: for " + pretty(owner), key: r.key };
+        selected[editTab] = next;
+        reviewFocus = true;
+        done();
+      },
+      function (why) {
+        error.textContent = "Could not get its lines: " + why;
+      },
+    );
+  };
+  reviewActions(
+    form,
+    r,
+    done,
+    one
+      ? [
+          button(
+            "Open the whole line",
+            function () {
+              form.remove();
+              loadTransaction(name, panel, done);
+            },
+            "text",
+          ),
+        ]
+      : [
+          button(
+            "Answer each line",
+            function () {
+              form.remove();
+              whoseLines(r, panel, done);
+            },
+            "text",
+          ),
+        ],
+  );
+  form.appendChild(error);
+  panel.appendChild(form);
+}
+
+// A merchant's lines waiting for an owner, each given its own, and an event where it was part of one. A line
+// left on (choose) stays a question.
+function whoseLines(r: Row, panel: HTMLElement, done: () => void) {
+  var name = whoKey(r);
+  var box = el("div", "Loading its lines…", "support");
+  box.id = "split-lines";
+  panel.appendChild(box);
+  reviewLinesOf(
+    r,
+    function (lines) {
+      box.textContent = "";
+      box.className = "";
+      if (!lines.length) {
+        empty(box, "No lines of " + name + " are waiting in the latest compute.");
+        return;
+      }
+      section(
+        box,
+        lines.length === 1 ? "1 line" : lines.length + " lines",
+        "Say who each line was for, and the event it was part of if any; a line left on (choose) stays a question.",
+      );
+      var form = el("form", null, "edit");
+      // each line its facts on one row and its two answers under them, so a phone shows both
+      var table = el("div", null, "whose-lines");
+      var picks = lines.map(function (l) {
+        var row = el("div", null, "whose-line");
+        var what = el("div", null, "whose-what");
+        what.appendChild(el("span", l.date));
+        what.appendChild(el("span", l.payee, "whose-payee"));
+        what.appendChild(el("span", cents.format(l.amount), "num"));
+        row.appendChild(what);
+        var answers = el("div", null, "whose-answers");
+        var now = edited("line|" + l.id + "|owner");
+        var pick = ownerChoice(now ? String(now.edit.value) : "");
+        pick.setAttribute("aria-label", "Who " + l.payee + " on " + l.date + " was for");
+        answers.appendChild(pick);
+        var tag = edited("line|" + l.id + "|event");
+        var event = eventChoice(l.date, tag ? String(tag.edit.value) : "");
+        event.setAttribute("aria-label", "Event " + l.payee + " on " + l.date + " was part of");
+        answers.appendChild(event);
+        row.appendChild(answers);
+        table.appendChild(row);
+        return { line: l, pick: pick, event: event };
+      });
+      form.appendChild(table);
+      var error = el("div", "", "error");
+      var actions = el("div", null, "actions");
+      actions.appendChild(
+        button(
+          "Keep",
+          function () {
+            var chosen = picks.filter(function (p) {
+              return p.pick.value;
+            });
+            if (!chosen.length) {
+              error.textContent = "Say who at least one line was for.";
+              return;
+            }
+            chosen.forEach(function (p) {
+              var l = p.line;
+              stage(
+                { kind: "line", txn_id: l.id, field: "owner", value: p.pick.value },
+                l.payee + " " + l.date + ": for " + pretty(p.pick.value),
+              );
+              if (p.event.value)
+                stage(
+                  { kind: "line", txn_id: l.id, field: "event", value: p.event.value },
+                  l.payee + " " + l.date + ": part of " + eventName(p.event.value),
+                );
+            });
+            splits[r.key] = lines.map(function (l) {
+              return l.id;
+            });
+            if (splitAnswered(r)) selected[editTab] = null;
+            done();
+          },
+          "filled",
+        ),
+      );
+      form.appendChild(actions);
+      form.appendChild(error);
+      box.appendChild(form);
+    },
+    function (why) {
+      box.textContent = "Could not get its lines: " + why;
+      box.className = "error";
     },
   );
 }
@@ -816,7 +1083,13 @@ function drawCategories(body: HTMLElement) {
       return i.kind === "category" ? i.row.category : i.row.alias;
     },
     sub: function (i) {
-      return i.kind === "category" ? [i.row.group, i.row.priority].filter(Boolean).join(", ") : "counts as " + i.row.category;
+      // how the owners settings use it (owned_types, owners, retired_categories)
+      var use = (
+        { owned: "filed under who it was for", owner: "a usual owner", retired: "no longer used" } as Record<string, string>
+      )[i.row.use || ""];
+      return i.kind === "category"
+        ? [i.row.group, i.row.priority, use].filter(Boolean).join(", ")
+        : "counts as " + i.row.category;
     },
     section: function (i) {
       return i.kind === "category" ? "Categories" : "Old names";

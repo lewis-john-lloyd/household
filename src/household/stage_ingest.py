@@ -8,7 +8,20 @@ from typing import Any
 
 import pandas as pd
 
-from . import __version__, backup, categorize, compute, fingerprints, inbox, prices, schema, sheets, valuation
+from . import (
+    __version__,
+    backup,
+    categorize,
+    compute,
+    fingerprints,
+    inbox,
+    owners,
+    prices,
+    schema,
+    settings,
+    sheets,
+    valuation,
+)
 from .books import BOOK_TABLES, key, read_and_categorize
 from .clock import Clock
 from .kinds import Log, Session, StageResult
@@ -230,7 +243,13 @@ def _review(ledger, log=print, now=None, reports=None, run_id=""):
     sheets.prefetch(ledger, list(BOOK_TABLES))
     typed = read_ledger(ledger, "review")
     categories = compute.latest(read_ledger(ledger, "categories"), ["category"])["category"].astype(str).str.strip()
-    decisions, corrections, left = categorize.harvest(typed, set(categories), now=now)
+    asks_who = typed["kind"].map(owners.is_question) if len(typed) else pd.Series(False, index=typed.index)
+    decisions, corrections, left = categorize.harvest(typed[~asks_who], set(categories), now=now)
+    stamp = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    household = settings.household(read_ledger(ledger, "parameters"))
+    whose = owners.harvest(typed[asks_who], owners.may_own(categories, household), stamp)
+    decisions, corrections = pd.concat([decisions, whose[0]]), pd.concat([corrections, whose[1]])
+    left_who = whose[2]
     # an answer the ledger already holds as its latest is not written again: if the review tab's rewrite
     # below failed after these were written, the next run reads the same answers and must not repeat them
     decisions = _not_yet(
@@ -248,7 +267,7 @@ def _review(ledger, log=print, now=None, reports=None, run_id=""):
     )
     if len(decisions) or len(corrections):
         say(log, f"review: read {len(decisions)} payee answers and {len(corrections)} line answers")
-    for row in left.to_dict("records"):
+    for row in pd.concat([left, left_who]).to_dict("records"):
         say(log, f"review: {row['key']}: {row['note']}")
 
     clock.lap("answers")
@@ -265,7 +284,7 @@ def _review(ledger, log=print, now=None, reports=None, run_id=""):
         )
         return {
             "answered": len(decisions) + len(corrections),
-            "unusable": len(left),
+            "unusable": len(left) + len(left_who),
             "questions": questions,
             "open_lines": open_lines,
             "kept": True,
@@ -273,7 +292,9 @@ def _review(ledger, log=print, now=None, reports=None, run_id=""):
     clock.lap("reading the books")
     _, categorized = read_and_categorize(view)
     clock.lap("categorizing (the model trained)")
-    rows = categorize.queue(categorized, carry=left)
+    rows = pd.concat(
+        [categorize.queue(categorized, carry=left), owners.questions(categorized, carry=left_who)], ignore_index=True
+    )
     clock.lap("the questions")
     answers = ["y"] + sorted(c for c in categories if c and c != "transfer") + ["transfer"]
     sheets.rewrite_review(ledger, review_table, rows, answers=answers)
@@ -292,7 +313,7 @@ def _review(ledger, log=print, now=None, reports=None, run_id=""):
         )
     return {
         "answered": len(decisions) + len(corrections),
-        "unusable": len(left),
+        "unusable": len(left) + len(left_who),
         "questions": len(rows),
         "open_lines": open_lines,
     }

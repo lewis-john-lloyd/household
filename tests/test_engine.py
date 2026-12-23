@@ -136,6 +136,67 @@ def test_review_reads_answers_and_rewrites_the_queue(session):
     assert rows(ledger, "review").empty
 
 
+def test_review_asks_who_an_owned_line_was_for_and_compute_files_it_there(session):
+    engine.ingest_legacy_year(session, session.root, "legacy-key", 2001, run_id="run-1")
+    ledger = session.sheets.files["ledger"]
+    ledger.worksheet("categories").append_rows([["hobby", "fun", ""], ["kids", "family", ""], ["food", "living", ""]])
+    ledger.worksheet("parameters").append_rows(
+        [["", "household", "owned_types", "hobby", "t"], ["", "household", "owned_from", "2026-01-01", "t"]]
+    )
+    ledger.worksheet("transactions").append_rows(
+        [
+            ["b1", "2026-02-01", "card", -30.0, "QUILL & INK", "hobby", "FALSE", "", "ofx", "ledger", "", "t"],
+            ["b2", "2026-02-03", "card", -20.0, "QUILL & INK #2", "hobby", "FALSE", "", "ofx", "ledger", "", "t"],
+            ["b3", "2026-02-04", "card", -50.0, "ACME GROCER", "food", "FALSE", "", "ofx", "ledger", "", "t"],
+        ]
+    )
+    ledger.worksheet("events").append_rows([["lake", "Lake", "2026-02-02", "", "", "2026-02-05T00:00:00"]])
+    ledger.worksheet("txn_corrections").append_rows([["b2", "event", "lake", "2026-02-05T00:00:00", "", "hand"]])
+
+    first = engine.review(session, session.root, log=None)
+    queue = rows(ledger, "review")
+    assert (first["questions"], first["open_lines"]) == (1, 2)
+    assert queue[["key", "kind", "guessed_by"]].values.tolist() == [["who:QUILL & INK", "owner", "hobby"]]
+
+    tab = ledger.worksheet("review").rows
+    tab[1][tab[0].index("answer")] = "kids"
+    second = engine.review(session, session.root, log=None, now="2026-11-01T00:00:00")
+    assert (second["answered"], second["questions"]) == (1, 0)
+    made = rows(ledger, "proposal_decisions")
+    assert made[["proposal_key", "kind", "note"]].values.tolist() == [["owner:QUILL & INK", "owner", "kids"]]
+
+    lines = []
+    engine.compute_all(session, session.root, "legacy-key", legacy_year=2001, run_id="run-2", log=lines.append)
+    book = session.sheets.files["reports"]
+
+    def report(name):
+        return sheets.read_table(book, schema.table(schema.REPORTS, name))
+
+    filed = report("categorized").set_index("txn_id")
+    assert filed.loc[["b1", "b2", "b3"], ["category", "type", "owner_by", "event"]].values.tolist() == [
+        ["kids", "hobby", "merchant", ""],
+        ["kids", "hobby", "merchant", "lake"],
+        ["food", "food", "", ""],
+    ]
+    assert report("daily_types")[["date", "category", "type", "spend"]].values.tolist() == [
+        ["2026-02-01", "kids", "hobby", 30],
+        ["2026-02-03", "kids", "hobby", 20],
+    ]
+    events = report("events")
+    assert events[["event_id", "name", "lines", "total", "by_type", "by_line_item"]].values.tolist() == [
+        ["lake", "Lake", 1, 20, '{"hobby": 20.0}', '{"kids": 20.0}']
+    ]
+    uses = report("editor_categories").set_index("category")["use"]
+    assert (uses["hobby"], uses["kids"]) == ("owned", "")
+    flows = report("flows")
+    out = flows[(flows["period"] == "2026-02") & (flows["source"] == "accounts")].set_index(["level", "target"])[
+        "amount"
+    ]
+    assert (out[("category", "kids")], out[("type", "hobby")]) == (50, 50)
+    assert ("type", "kids") not in out.index and ("category", "hobby") not in out.index
+    assert any("1 events, 1 lines tagged" in line for line in lines)
+
+
 def test_answers_written_before_the_review_tab_failed_to_rewrite_are_not_written_twice(session, monkeypatch):
     engine.ingest_legacy_year(session, session.root, "legacy-key", 2001, run_id="run-1")
     ledger = session.sheets.files["ledger"]

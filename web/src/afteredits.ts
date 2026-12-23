@@ -26,6 +26,88 @@ function unrunOf(edits: EditInHand[]): Unrun {
   return !edits.length ? "" : edits.some((e) => !e.saved) ? "staged" : "saved";
 }
 
+// ---- events ----
+
+/** An event as the edits in hand leave it (owners.py: the latest row per event stands, a removed one goes). */
+interface EventAfter {
+  id: string;
+  name: string;
+  date: string;
+  lines: number; // as the last run counted them
+  total: number;
+  byType: [string, number][];
+  byLineItem: [string, number][];
+  unrun: Unrun; // added or changed by an edit in hand, or lines tagged or untagged since the last run
+  tagged: number; // lines an edit in hand tags with it
+  untagged: number; // lines an edit in hand takes its tag off (was: the event each line had at the last run)
+}
+
+/**
+ * The events with the edits in hand applied: an event edit adds one, renames or moves it, or takes it out; a
+ * line's event edit counts toward the event it names. was: {txn_id: the event the line had at the last run},
+ * for the lines the page knows, so a tag taken off is counted against its event.
+ */
+function eventsAfter(
+  events: {
+    id: string;
+    name: string;
+    date: string;
+    lines: number;
+    total: number;
+    byType: [string, number][];
+    byLineItem: [string, number][];
+  }[],
+  edits: EditInHand[],
+  was: Record<string, string> = {},
+): EventAfter[] {
+  const out: Record<string, EventAfter> = {};
+  events.forEach((e) => {
+    out[e.id] = { ...e, unrun: "", tagged: 0, untagged: 0 };
+  });
+  edits.forEach(({ edit, saved }) => {
+    if (edit.kind === "event") {
+      const id = edit.event_id;
+      if (edit.remove === "TRUE") delete out[id];
+      else {
+        const had = out[id];
+        out[id] = {
+          id,
+          name: (edit.name || "").trim(),
+          date: edit.date,
+          lines: had ? had.lines : 0,
+          total: had ? had.total : 0,
+          byType: had ? had.byType : [],
+          byLineItem: had ? had.byLineItem : [],
+          unrun: unrunWith(had ? had.unrun : "", saved),
+          tagged: had ? had.tagged : 0,
+          untagged: had ? had.untagged : 0,
+        };
+      }
+    } else if (edit.kind === "line" && edit.field === "event") {
+      const before = was[edit.txn_id] || "";
+      if (edit.value === before) return;
+      if (edit.value && out[edit.value]) {
+        out[edit.value].tagged++;
+        out[edit.value].unrun = unrunWith(out[edit.value].unrun, saved);
+      }
+      if (before && out[before]) {
+        out[before].untagged++;
+        out[before].unrun = unrunWith(out[before].unrun, saved);
+      }
+    }
+  });
+  return Object.keys(out)
+    .map((k) => out[k])
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.name < b.name ? -1 : 1));
+}
+
+/** The events to offer for a line dated day: the nearest in time first. */
+function eventsNear<E extends { name: string; date: string }>(events: E[], day: string): E[] {
+  const at = Date.parse(day) || 0;
+  const far = (e: E): number => Math.abs((Date.parse(e.date) || 0) - at);
+  return events.slice().sort((a, b) => far(a) - far(b) || (a.name < b.name ? -1 : 1));
+}
+
 const AFTER_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const AFTER_NUMBER = /^([<>]?)\s*(\d+(?:\.\d+)?)$/;
 const AFTER_FOUND: Record<string, boolean> = {

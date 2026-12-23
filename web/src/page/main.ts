@@ -126,7 +126,7 @@ function setView(next: string) {
 
 function setLevel(next: string) {
   level = next;
-  press(["group", "category"], level);
+  press(["group", "category", "type"], level);
   load();
 }
 
@@ -208,6 +208,9 @@ google.charts.setOnLoadCallback(function () {
   });
   byId("category").addEventListener("click", function () {
     setLevel("category");
+  });
+  byId("type").addEventListener("click", function () {
+    setLevel("type");
   });
   loadSavedEdits(); // what was saved and no run has applied yet shows as saved, not as unchanged
   // A link can open a page: ?view=taxes, or ?view=edit&tab=review (the weekly email's links do).

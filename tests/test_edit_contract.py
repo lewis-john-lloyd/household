@@ -119,6 +119,16 @@ SAMPLES = {
         {"txn_id": "t1", "document": "eob", "link": "https://example.com/eob"},
         {"txn_id": "t2", "document": "bill", "link": "https://example.com/bill"},
     ],
+    "owner": [
+        {"key": "ACME GROCER", "owner": "kids"},
+        {"key": "acme grocer", "owner": ""},
+        {"key": "QUILL & INK", "owner": "family"},
+    ],
+    "event": [
+        {"event_id": "2026-07-04_lake", "name": "Lake", "date": "2026-07-04"},
+        {"event_id": "2026-07-04_lake", "name": "The lake", "date": "2026-07-05", "remove": "TRUE"},
+        {"event_id": "2026-08-01_fair", "name": "Fair", "date": "2026-08-01"},
+    ],
     "security": [
         {"symbol": "ACME", "asset_class": "SDT"},
         {"symbol": "ACME", "asset_class": "SDT 60, BT 40"},

@@ -21,6 +21,8 @@ interface BudgetBook {
   // annual lines' balances at each month's end, with that month's amount set aside and spending (sinking_funds)
   funds?: { month: string; line: string; category: string; balance: number; set_aside?: number; spent?: number }[];
   days: [string, string, number][]; // [date, category, spend]
+  // [date, category, type, spend, one-off part]: spend filed under category that is of type (daily_types)
+  types?: [string, string, string, number, number][];
   oneOffs?: [string, string, number][]; // [date, category, the part of that spend from lines marked one-off]
   groups: Record<string, string>; // category -> group
   loans?: Record<string, string>; // category -> the loan whose payment splits into it (editor_categories)
@@ -536,7 +538,7 @@ interface SpendOverTime {
 
 function spendingOverTime(
   book: BudgetBook,
-  by: "group" | "category",
+  by: "group" | "category" | "type",
   opts: { from?: string | undefined; to?: string | undefined; withoutOneOffs?: boolean; group?: string | undefined },
 ): SpendOverTime {
   var keyOf = function (category: string): string | null {
@@ -544,6 +546,8 @@ function spendingOverTime(
     if (opts.group && g !== opts.group) return null;
     return by === "group" ? g : category;
   };
+  // by type, a line filed under who it was for counts under what was bought: off the one, onto the other
+  var moved = by === "type" ? book.types || [] : [];
   var net: Record<string, Record<string, number>> = {}; // key -> month -> cents
   var everCents: Record<string, number> = {};
   var add = function (date: string, category: string, cents: number) {
@@ -556,10 +560,19 @@ function spendingOverTime(
   book.days.forEach(function (d) {
     add(d[0], d[1], Math.round(d[2] * 100));
   });
-  if (opts.withoutOneOffs)
+  moved.forEach(function (d) {
+    add(d[0], d[1], -Math.round(d[3] * 100));
+    add(d[0], d[2], Math.round(d[3] * 100));
+  });
+  if (opts.withoutOneOffs) {
     (book.oneOffs || []).forEach(function (d) {
       add(d[0], d[1], -Math.round(d[2] * 100));
     });
+    moved.forEach(function (d) {
+      add(d[0], d[1], Math.round(d[4] * 100));
+      add(d[0], d[2], -Math.round(d[4] * 100));
+    });
+  }
   var keys = Object.keys(net)
     .filter(function (k) {
       // a key that only ever got money back still counts: it takes from the month's total
@@ -619,6 +632,9 @@ var SEARCH_TEXT_FIELDS = [
   "source",
   "decidedBy",
   "id",
+  "type",
+  "event",
+  "ownerBy",
 ] as const;
 type SearchTextField = (typeof SEARCH_TEXT_FIELDS)[number];
 
@@ -657,6 +673,16 @@ function compileSearch(
         return [groups[line.category] || ""];
       case "recurring":
         return [line.recurringName, line.recurring];
+      case "type": // a split line answers to each of its parts' types too
+        return [line.type].concat(
+          line.typeSplit
+            ? line.typeSplit.split("; ").map(function (p) {
+                return p.slice(0, p.lastIndexOf(" "));
+              })
+            : [],
+        );
+      case "event":
+        return [line.event, line.eventId];
       default:
         return [String(line[f] ?? "")];
     }
@@ -926,7 +952,10 @@ interface SearchBarField {
 
 var SEARCH_BAR_FIELDS: SearchBarField[] = [
   { key: "payee", label: "Payee", hint: "what the line is called", kind: "text", group: true },
-  { key: "category", label: "Category", hint: "a split's parts count", kind: "text", group: true },
+  { key: "category", label: "Category", hint: "the budget line item; a split's parts count", kind: "text", group: true },
+  { key: "type", label: "Type", hint: "what was bought, whoever it was for", kind: "text", group: true },
+  { key: "event", label: "Event", hint: "what it was part of", kind: "text", group: true },
+  { key: "ownerBy", label: "Owner from", hint: "you, merchant, default, or ask when no one has said", kind: "text", group: true },
   { key: "group", label: "Group", hint: "the category's group", kind: "text", group: true },
   { key: "account", label: "Account", hint: "", kind: "text", group: true },
   { key: "amount", label: "Amount", hint: "50, >50, <20 or 20..100 dollars, in or out", kind: "amount" },
@@ -1186,7 +1215,7 @@ function searchSuggest(text: string, draft: string, lines: SearchLine[], groups:
       });
     },
     anyIn: "Payee, bank's text, note, items bought, category",
-    valueFields: ["payee", "category", "key", "account", "recurring"],
+    valueFields: ["payee", "category", "type", "event", "key", "account", "recurring"],
   });
 }
 

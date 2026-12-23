@@ -6,7 +6,19 @@ from typing import Any
 
 import pandas as pd
 
-from . import __version__, categorize, compute, explain, fingerprints, ingest, mortgage, sheets, transfers
+from . import (
+    __version__,
+    categorize,
+    compute,
+    explain,
+    fingerprints,
+    ingest,
+    mortgage,
+    owners,
+    settings,
+    sheets,
+    transfers,
+)
 from .kinds import Frame, Spreadsheet
 from .ledgerio import LedgerView, read_ledger, shared
 
@@ -151,4 +163,5 @@ def categorize_books(books):
             loans, books.get("loan_events"), None, str(effective["date"].astype(str).max())[:7]
         )
         out = mortgage.split_payments(out, sched, splits)
-    return out
+    # what each line is stays its type; who it was for becomes its line item (owners.py)
+    return owners.apply(out, books["decisions"], settings.household(books["parameters"]))

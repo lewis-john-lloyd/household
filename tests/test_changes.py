@@ -1134,3 +1134,78 @@ def test_renames_apply_in_order_so_a_second_takes_over_and_renaming_back_undoes_
     names = decisions.line_names(table("proposal_decisions", *rows))
     # camp went to summer and back: its rows read as camp, and any written as summer meanwhile do too
     assert names == {"groceries": "market", "food shop": "market", "summer": "camp"}
+
+
+OWNED = table(
+    "parameters",
+    {"jurisdiction": "household", "key": "owned_types", "value": "hobby"},
+    {"jurisdiction": "household", "key": "owned_from", "value": "2026-01-01"},
+)
+
+
+def test_owners_events_and_tags_become_their_ledger_rows():
+    result = changes.parse(
+        doc(
+            {"kind": "owner", "key": "acme  grocer", "owner": "kids"},
+            {"kind": "owner", "key": "QUILL & INK", "owner": ""},
+            {"kind": "event", "event_id": "2026-07-04_lake", "name": " The  lake ".strip(), "date": "2026-07-04"},
+            {"kind": "event", "event_id": "2026-08-01_fair", "name": "Fair", "date": "2026-08-01", "remove": "TRUE"},
+            {"kind": "line", "txn_id": "t1", "field": "owner", "value": "kids"},
+            {"kind": "line", "txn_id": "t1", "field": "event", "value": "2026-07-04_lake"},
+            {"kind": "line", "txn_id": "t2", "field": "event", "value": ""},
+            {"kind": "line", "txn_id": "t2", "field": "split", "value": "hobby@kids 30; food"},
+        )
+    )
+    result.check(ledger_reader(**(LEDGER | {"parameters": OWNED})))
+    t = result.tables
+    assert t["proposal_decisions"][["proposal_key", "kind", "decision", "note"]].values.tolist() == [
+        ["owner:ACME GROCER", "owner", "approve", "kids"],
+        ["owner:QUILL & INK", "owner", "reject", ""],
+    ]
+    assert t["events"][["event_id", "name", "date", "removed"]].values.tolist() == [
+        ["2026-07-04_lake", "The lake", "2026-07-04", ""],
+        ["2026-08-01_fair", "Fair", "2026-08-01", "TRUE"],
+    ]
+    assert t["txn_corrections"][["txn_id", "field", "value"]].values.tolist() == [
+        ["t1", "owner", "kids"],
+        ["t1", "event", "2026-07-04_lake"],
+        ["t2", "event", ""],
+        ["t2", "split", "hobby@kids 30; food"],
+    ]
+    assert "owner QUILL & INK: asked again" in result.notes
+    assert "event 2026-08-01_fair: removed" in result.notes
+
+
+def test_an_owner_or_an_event_that_does_not_fit_is_refused():
+    why = refused(
+        doc(
+            {"kind": "owner", "key": "ACME GROCER", "owner": "hobby"},
+            {"kind": "line", "txn_id": "t1", "field": "owner", "value": "petrol"},
+            {"kind": "line", "txn_id": "t1", "field": "event", "value": "2026-07-04_lake"},
+            {"kind": "line", "txn_id": "t2", "field": "split", "value": "food@hobby 30; food"},
+            {"kind": "event", "event_id": "2026-08-01_fair", "name": "Fair", "date": "2026-08-01", "remove": "TRUE"},
+            {"kind": "line", "txn_id": "t2", "field": "event", "value": "2026-08-01_fair"},
+        ),
+        ledger_reader(**(LEDGER | {"parameters": OWNED})),
+    )
+    for reason in (
+        "edit 1 (owner ACME GROCER): not a line item to give it to: hobby",  # an owned type is not an owner
+        "edit 2 (line t1): not a line item to give it to: petrol",
+        "edit 3 (line t1): no such event: 2026-07-04_lake",
+        "split: not a line item to give it to: hobby",
+        "edit 6 (line t2): no such event: 2026-08-01_fair",  # removed in the same change set
+    ):
+        assert reason in why
+    why = refused(
+        doc(
+            {"kind": "event", "event_id": "The Lake", "name": "", "date": "July"},
+            {"kind": "line", "txn_id": "t1", "field": "event", "value": "Not An Id"},
+        )
+    )
+    for reason in (
+        "event_id 'The Lake' must be",
+        "name must be 1 to 80",
+        "date 'July' is not a date",
+        "is not an event's id",
+    ):
+        assert reason in why

@@ -45,10 +45,222 @@ function choice(options: string[], value: string | null | undefined, labels?: Re
   return s;
 }
 
-function categoryChoice(value?: string | null, blank?: string) {
-  var names = (editor ? editor.categories : []).map(function (c) {
+// How a category is used (editor_categories.use, owners.py): "owned" for a type filed under who it was for,
+// "retired" for one no longer used, "owner" for a line item offered first when asking who something was for.
+function categoryUse(name: string): string {
+  var row = (editor ? editor.categories : []).filter(function (c) {
+    return c.category === name;
+  })[0];
+  return row ? row.use || "" : "";
+}
+
+/** A category's name in words, an owned type's as what it is with no owner yet. */
+function ownedTypes(): string[] {
+  return (editor ? editor.categories : [])
+    .filter(function (c) {
+      return c.use === "owned";
+    })
+    .map(function (c) {
+      return c.category;
+    });
+}
+
+// The line items a line can be given to: every category but the owned types, the ones no longer used and
+// transfer, the household's usual owners first.
+function ownerNames(): string[] {
+  var rows = (editor ? editor.categories : []).filter(function (c) {
+    return c.use !== "owned" && c.use !== "retired" && c.category !== "transfer";
+  });
+  var first = rows.filter(function (c) {
+    return c.use === "owner";
+  });
+  var rest = rows.filter(function (c) {
+    return c.use !== "owner";
+  });
+  return first.concat(rest).map(function (c) {
     return c.category;
   });
+}
+
+function ownerChoice(value?: string | null, blank?: string) {
+  var names = ownerNames();
+  var labels: Record<string, string> = { "": blank || "(choose)" };
+  names.forEach(function (n) {
+    labels[n] = pretty(n);
+  });
+  if (value && names.indexOf(value) < 0) {
+    names.push(value);
+    labels[value] = value + " (can't be given a line)";
+  }
+  var select = choice([""].concat(names), value, labels);
+  setTimeout(function () {
+    if (select.isConnected) typeToChoose(select);
+  }, 0);
+  return select;
+}
+
+// The usual owners as buttons, one tap each, over the full list: the household's owners setting names them.
+function ownerChips(pick: HTMLSelectElement, chosen: () => void): HTMLElement | null {
+  var usual = (editor ? editor.categories : []).filter(function (c) {
+    return c.use === "owner";
+  });
+  if (!usual.length) return null;
+  var box = el("div", null, "owner-chips");
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "The usual owners");
+  usual.forEach(function (c) {
+    var b = button(
+      pretty(c.category),
+      function () {
+        pick.value = c.category;
+        pick.dispatchEvent(new Event("change"));
+        chosen();
+      },
+      "small chip",
+    );
+    b.setAttribute("aria-pressed", String(pick.value === c.category));
+    box.appendChild(b);
+  });
+  pick.addEventListener("change", function () {
+    Array.prototype.forEach.call(box.children, function (b: HTMLElement, n: number) {
+      b.setAttribute("aria-pressed", String(pick.value === usual[n].category));
+    });
+  });
+  return box;
+}
+
+// The events as they stand with the edits in hand (afteredits.ts eventsAfter), newest first.
+function eventsNow(): EventAfter[] {
+  var rows = ((editor && editor.events) || []).map(function (r) {
+    return {
+      id: r.event_id,
+      name: r.name || r.event_id,
+      date: (r.date || "").slice(0, 10),
+      lines: Number(r.lines) || 0,
+      total: Number(r.total) || 0,
+      byType: eventSums(r.by_type),
+      byLineItem: eventSums(r.by_line_item),
+    };
+  });
+  return eventsAfter(rows, editsInHand());
+}
+
+function eventSums(text: string): [string, number][] {
+  try {
+    var o = JSON.parse(text || "{}") as Record<string, number>;
+    return Object.keys(o).map(function (k) {
+      return [k, Number(o[k]) || 0] as [string, number];
+    });
+  } catch (e) {
+    return [];
+  }
+}
+
+function eventName(id: string): string {
+  var e = eventsNow().filter(function (x) {
+    return x.id === id;
+  })[0];
+  return e ? e.name : id;
+}
+
+// An event to tag a line with: the ones nearest the line's day first, none, or a new one made on the spot
+// (its name, on the line's day unless another is given), which is its own change.
+var NEW_EVENT = "+new";
+function eventChoice(day: string, value?: string | null, blank?: string) {
+  var events = eventsNear(eventsNow(), day || today());
+  var names = events.map(function (e) {
+    return e.id;
+  });
+  var labels: Record<string, string> = { "": blank || "(no event)" };
+  events.forEach(function (e) {
+    labels[e.id] = e.name + " (" + e.date + ")";
+  });
+  if (value && names.indexOf(value) < 0) {
+    names.push(value);
+    labels[value] = value + " (not an event)";
+  }
+  labels[NEW_EVENT] = "New event…";
+  var select = choice([""].concat(names, [NEW_EVENT]), value, labels);
+  var before = select.value;
+  select.addEventListener("change", function () {
+    if (select.value !== NEW_EVENT) {
+      before = select.value;
+      return;
+    }
+    select.value = before;
+    newEventForm(select, day, function (id, name, date) {
+      var opt = document.createElement("option");
+      opt.value = id;
+      opt.textContent = name + " (" + date + ")";
+      select.insertBefore(opt, select.options[1] || null);
+      select.value = before = id;
+      select.dispatchEvent(new Event("change"));
+    });
+  });
+  return select;
+}
+
+// A name and a day for a new event, under the control that asked for it.
+function newEventForm(after: HTMLElement, day: string, made: (id: string, name: string, date: string) => void) {
+  var host = (after.closest("label") || after) as HTMLElement;
+  var old = host.parentNode!.querySelector(".new-event");
+  if (old) old.remove();
+  var form = el("div", null, "new-event edit");
+  var name = field(form, "Event's name", textInput("", "wide"));
+  var date = field(form, "The day it happens", dateInput(day || today()));
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var add = function () {
+    var n = name.value.trim().replace(/\s+/g, " ");
+    if (!n || n.length > 80) {
+      error.textContent = "Give it a name of 80 characters or fewer.";
+      return;
+    }
+    if (!isDate(date.value)) {
+      error.textContent = "Give the day it happens.";
+      return;
+    }
+    var id = eventId(
+      n,
+      date.value,
+      eventsNow().map(function (e) {
+        return e.id;
+      }),
+    );
+    stage({ kind: "event", event_id: id, name: n, date: date.value }, "event " + n + " on " + date.value);
+    form.remove();
+    made(id, n, date.value);
+  };
+  actions.appendChild(button("Add event", add, "tonal"));
+  actions.appendChild(
+    button(
+      "Cancel",
+      function () {
+        form.remove();
+      },
+      "text",
+    ),
+  );
+  name.onkeydown = function (e) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      add();
+    }
+  };
+  form.appendChild(actions);
+  form.appendChild(error);
+  host.parentNode!.insertBefore(form, host.nextSibling);
+  name.focus();
+}
+
+function categoryChoice(value?: string | null, blank?: string) {
+  var names = (editor ? editor.categories : [])
+    .filter(function (c) {
+      return c.use !== "retired"; // a category no longer used is not offered (owners.py)
+    })
+    .map(function (c) {
+      return c.category;
+    });
   // each shown by its name in words; its value stays the key the ledger keeps
   var labels: Record<string, string> = { "": blank || "(choose)" };
   names.forEach(function (n) {

@@ -8,7 +8,7 @@ var SPEND_MAX = 8; // --series-1 to --series-8
 var SPEND_DEFAULT = 6;
 var spend = {
   percent: false,
-  by: "group" as "group" | "category",
+  by: "group" as "group" | "category" | "type", // type: what was bought, whoever it was for
   group: "", // with categories: the group they are drawn from, or all of them
   range: { unit: "years", years: 2, days: 0, end: "today" } as SearchRange, // the months drawn: two years to start
   withoutOneOffs: false,
@@ -116,7 +116,14 @@ function drawSpendOverTime() {
   box.appendChild(cols);
   var main = el("section", null, "panel spend-chart tax-history"); // the charts' shared legend and tooltip
   cols.appendChild(main);
-  var level = spend.by === "group" ? "group" : spend.group ? pretty(spend.group) + "'s categories" : "category";
+  var level =
+    spend.by === "type"
+      ? "type (what was bought, whoever it was for)"
+      : spend.by === "group"
+        ? "group"
+        : spend.group
+          ? pretty(spend.group) + "'s categories"
+          : "category";
   main.appendChild(el("h3", "Spent each month, by " + level + (spend.percent ? ", as a share" : "")));
   var range =
     data.months[0] === data.months[data.months.length - 1]
@@ -198,10 +205,11 @@ function spendToolbar(book: BudgetBook) {
     [
       ["group", "Groups"],
       ["category", "Categories"],
+      ["type", "Types"],
     ],
     spend.by,
     function (v) {
-      spend.by = v as "group" | "category";
+      spend.by = v as "group" | "category" | "type";
     },
   );
   if (spend.by === "category") {
@@ -297,8 +305,7 @@ function spendBars(
     viewBox: "0 0 " + width + " " + height,
     class: "history-chart spend-bars",
     role: "img",
-    "aria-label":
-      "Spending each month, stacked by " + (spend.by === "group" ? "group" : "category") + "; the months are in the table below",
+    "aria-label": "Spending each month, stacked by " + spend.by + "; the months are in the table below",
   });
   wrap.appendChild(svg);
   var label = function (v: number): string {
@@ -504,7 +511,7 @@ function spendTable(
 
 function spendPicker(data: SpendOverTime, picked: Record<string, number>, context: string) {
   var box = el("section", null, "panel over-picks");
-  box.appendChild(el("h3", spend.by === "group" ? "Groups" : "Categories"));
+  box.appendChild(el("h3", spend.by === "group" ? "Groups" : spend.by === "type" ? "Types" : "Categories"));
   box.appendChild(el("p", "Up to " + SPEND_MAX + " drawn; the rest are Other. Most spent first, over the range.", "support"));
   var inRange: Record<string, number> = {};
   data.keys.forEach(function (k) {
@@ -556,7 +563,10 @@ function spendPicker(data: SpendOverTime, picked: Record<string, number>, contex
   box.appendChild(acts);
   var list = el("div", null, "line-picks");
   list.setAttribute("role", "group");
-  list.setAttribute("aria-label", spend.by === "group" ? "Groups drawn" : "Categories drawn");
+  list.setAttribute(
+    "aria-label",
+    spend.by === "group" ? "Groups drawn" : spend.by === "type" ? "Types drawn" : "Categories drawn",
+  );
   var count = Object.keys(picked).length;
   data.keys
     .slice()
@@ -598,29 +608,36 @@ function spendPicker(data: SpendOverTime, picked: Record<string, number>, contex
 // a category's lines in one month, as the Sankey's drawer shows them, with its budget a click on
 function openSpendLines(category: string, month: string, amount: number) {
   var days = periodDays(month);
+  var byType = spend.by === "type"; // the lines of this type, whatever line item each is filed under
   var d = drawer(
     pretty(category),
-    monthWords(month) + ": " + money.format(amount) + " spent" + (spend.withoutOneOffs ? ", one-offs left out." : "."),
+    monthWords(month) +
+      ": " +
+      money.format(amount) +
+      " spent" +
+      (byType ? ", whoever it was for" : "") +
+      (spend.withoutOneOffs ? ", one-offs left out." : "."),
   );
-  d.appendChild(
-    button(
-      "Open its budget",
-      function () {
-        closeDrawer();
-        budget.tab = "lines";
-        budget.open = { category: category };
-        setView("budget");
-      },
-      "text",
-    ),
-  );
-  d.appendChild(searchLink("category", category, days[0], days[1]));
+  if (!byType)
+    d.appendChild(
+      button(
+        "Open its budget",
+        function () {
+          closeDrawer();
+          budget.tab = "lines";
+          budget.open = { category: category };
+          setView("budget");
+        },
+        "text",
+      ),
+    );
+  d.appendChild(searchLink(byType ? "type" : "category", category, days[0], days[1]));
   var box = el("div", "Loading…", "drawer-section support");
   box.id = "spend-lines";
   d.appendChild(box);
   cachedCall(
     "getLines",
-    [days[0], days[1], [category], []],
+    [days[0], days[1], byType ? [] : [category], [], byType ? [category] : []],
     function (list) {
       var draw = function () {
         box.textContent = "";

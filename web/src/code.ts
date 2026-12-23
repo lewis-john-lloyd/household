@@ -184,13 +184,14 @@ function getTransactions(period: string, categories: string[], through?: string)
 
 /**
  * The lines behind a number on any page, from one day to another: these categories', and every category's in
- * these groups. One read for a whole window (a floating budget's months, a flow's period), not one per month.
+ * these groups, and with types the lines of those types whatever they are filed under. One read for a whole
+ * window (a floating budget's months, a flow's period), not one per month.
  */
-function getLines(from: string, to: string, categories: string[], groups: string[]): Txn[] {
+function getLines(from: string, to: string, categories: string[], groups: string[], types?: string[]): Txn[] {
   allow_();
-  const tabs = readTabsIfAny_(groups.length ? ["categorized", "editor_categories"] : ["categorized"]);
+  const tabs = readTabsIfAny_(groups.length ? ["categorized", "events", "editor_categories"] : ["categorized", "events"]);
   const wanted = categories.concat(categoriesOf(tabs.editor_categories || [], groups));
-  return linesBetween(parseTransactions(tabs.categorized), from, to, wanted);
+  return linesBetween(parseTransactions(tabs.categorized, tabs.events || []), from, to, wanted, types || []);
 }
 
 /**
@@ -220,6 +221,7 @@ function getBudgetBook(): {
     "budget_checks",
     "target_inputs",
     "gift_lines",
+    "daily_types",
   ]);
   if (!tabs.budget_vs_actual.length) throw new Error("The Reports budget_vs_actual tab is empty: run compute first.");
   const book = budgetBook(
@@ -231,6 +233,7 @@ function getBudgetBook(): {
     tabs.flows,
     tabs.giving,
     tabs.sinking_funds,
+    tabs.daily_types,
   );
   console.log(`budget book: ${book.targets.length} targets, ${book.days.length} days, ${book.recurring.length} recurring months`);
   return {
@@ -445,6 +448,7 @@ function getEditor(): EditorData {
     "pay_check",
     "editor_subscriptions",
     "nudges",
+    "events",
   ];
   const data = editorData(readTabsIfAny_(names));
   console.log(`editor: run ${data.baseRun}, ${data.budgetLines.length} budget lines, ${data.review.length} review questions`);
@@ -717,14 +721,15 @@ function getTransaction(id: string): Line | null {
 /** Every categorized line, for Where the money went's Search (shape.ts searchPage). */
 function getSearch(): SearchPage {
   allow_();
-  const tabs = readTabsIfAny_(["categorized", "editor_categories", "subscriptions"]);
-  return searchPage(tabs.categorized || [], tabs.editor_categories || [], tabs.subscriptions || []);
+  const tabs = readTabsIfAny_(["categorized", "editor_categories", "subscriptions", "events"]);
+  return searchPage(tabs.categorized || [], tabs.editor_categories || [], tabs.subscriptions || [], tabs.events || []);
 }
 
-/** The open lines a review question covers, to answer them one by one (shape.ts reviewLines). */
-function getReviewLines(key: string): ReviewLine[] {
+/** The open lines a review question covers, to answer them one by one (shape.ts reviewLines); with who, the
+ * lines waiting to be told who they were for. */
+function getReviewLines(key: string, who?: boolean): ReviewLine[] {
   allow_();
-  return reviewLines(readTab_("categorized"), String(key || "").trim());
+  return reviewLines(readTab_("categorized"), String(key || "").trim(), [], !!who);
 }
 
 /** Everything the tax page shows (taxes.ts). */

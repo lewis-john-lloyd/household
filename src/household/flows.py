@@ -83,6 +83,7 @@ PAY_LINE = "pay_line:"  # pay_line:<a deduction's name, lower case, other charac
 SAVED = re.compile(r"401|403|457|\bhsa\b|\broth\b|retire|pension|\btsp\b|\bira\b|\bespp\b", re.I)
 PLANS = (("401", "401(k)"), ("403", "403(b)"), ("457", "457"), ("hsa", "HSA"))
 DETAIL = "detail"
+TYPE = "type"  # the category level with each line under what was bought, not who it was for
 NO_STUB = "pay without a stub"
 GAINS, GAINS_KEPT = "capital gains", "capital gains (to savings)"
 LOSSES_FROM, LOSSES = f"{FROM_SAVINGS}: capital losses", "capital losses"
@@ -393,6 +394,10 @@ def build(paystubs, categorized, categories, equity_sales=None, kinds=None):
     month_rows += month_gains
     year_rows += year_gains
     signed = txns[txns["category"].astype(str).str.strip() != "pay"]
+    kind = signed["type"].astype(str).str.strip() if "type" in signed else signed["category"]
+    # the same spending by what was bought: a line filed under who it was for counts under its type (owners.py)
+    by_type = signed.assign(category=kind.where(kind != "", signed["category"]))
+    by_type = by_type.groupby(["month", "category"], as_index=False)["amount"].sum()
     signed = signed.groupby(["month", "category"], as_index=False)["amount"].sum()
 
     cols = ["month", "source", "target", "amount", "gsource", "gtarget"]
@@ -403,13 +408,14 @@ def build(paystubs, categorized, categories, equity_sales=None, kinds=None):
 
     pay_detail = {0: padded(month_rows), 1: padded(year_rows)}
     out = []
-    for level, src, dst in (
-        ("category", "source", "target"),
-        ("group", "gsource", "gtarget"),
-        (DETAIL, "dsource", "dtarget"),
+    for level, src, dst, spent in (
+        ("category", "source", "target", signed),
+        ("group", "gsource", "gtarget", signed),
+        (TYPE, "source", "target", by_type),
+        (DETAIL, "dsource", "dtarget", signed),
     ):
         for period_kind in (0, 1, 2):
-            by_period = signed.assign(period=signed["month"].map(lambda m, k=period_kind: _periods(m)[min(k, 1)]))
+            by_period = spent.assign(period=spent["month"].map(lambda m, k=period_kind: _periods(m)[min(k, 1)]))
             by_period = by_period.groupby(["period", "category"], as_index=False)["amount"].sum()
             detail = pd.DataFrame(_category_flows(by_period, groups) if level != DETAIL else [], columns=cols)
             d = pd.concat([detail, pay_detail[min(period_kind, 1)]], ignore_index=True)

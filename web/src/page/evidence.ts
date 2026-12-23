@@ -73,7 +73,9 @@ function lineList(lines: Txn[], redraw: () => void): HTMLElement {
   var table = el("table", null, "txns line-list");
   lines.forEach(function (t) {
     var o = oneOffNow(t);
-    var moveTo = "line|" + t.id + "|category",
+    // a line filed under who it was for moves by its owner: what it is (its type) stays (owners.py)
+    var owned = !!t.type && t.type !== t.category && !t.split;
+    var moveTo = "line|" + t.id + (owned ? "|owner" : "|category"),
       flag = "line|" + t.id + "|one_off";
     var moving = edited(moveTo);
     var to = moving ? String((moving.edit as Record<string, string>).value) : "";
@@ -88,6 +90,9 @@ function lineList(lines: Txn[], redraw: () => void): HTMLElement {
     var about = cell(row, "", "text about");
     about.appendChild(el("div", t.payee));
     if (t.split) about.appendChild(el("div", "Split: " + t.split, "support"));
+    if (owned) about.appendChild(el("div", pretty(t.type), "support")); // what was bought
+    if (t.ownerBy === "ask") about.appendChild(el("div", "No one has said who it was for", "support"));
+    if (t.event) about.appendChild(el("div", "Part of " + t.eventName, "support"));
     if (to) about.appendChild(el("div", "Moves to " + pretty(to) + " after the next run", "support"));
     if (o.changed)
       about.appendChild(el("div", o.now ? "Left out after the next run" : "Counts again after the next run", "support"));
@@ -125,7 +130,7 @@ function lineList(lines: Txn[], redraw: () => void): HTMLElement {
               td.textContent = "";
               var label = el("label", null, "move-to");
               label.appendChild(el("span", "Move to"));
-              var pick = categoryChoice(t.category);
+              var pick = owned ? ownerChoice(t.category) : categoryChoice(t.category);
               label.appendChild(pick);
               td.appendChild(label);
               td.appendChild(
@@ -134,7 +139,7 @@ function lineList(lines: Txn[], redraw: () => void): HTMLElement {
                   function () {
                     if (pick.value && pick.value !== t.category)
                       stage(
-                        { kind: "line", txn_id: t.id, field: "category", value: pick.value },
+                        { kind: "line", txn_id: t.id, field: owned ? "owner" : "category", value: pick.value },
                         said + " moves to " + pretty(pick.value),
                       );
                     redraw();

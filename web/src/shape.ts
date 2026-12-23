@@ -176,6 +176,10 @@ interface Txn {
   key: string; // the merchant it is answered under in review ("" in reports from before it)
   note: string; // the line's note in the ledger
   one_off: boolean; // marked one-off: left out of recurring charges and budget averages
+  type: string; // what was bought: the category itself unless the line is filed under who it was for
+  ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
+  event: string; // the id of the event it is tagged with, or ""
+  eventName: string; // that event's name (its id when the events tab doesn't list it)
 }
 
 const BUDGET_COLUMNS = ["month", "category", "group", "priority", "target", "actual"];
@@ -224,8 +228,12 @@ function parseItems(text: string): [string, string, number, string][] {
  * Transactions as one row per category: a split charge becomes one row per part. A charge an order history
  * explains carries what it bought, each part only the items in its own category.
  */
-function parseTransactions(values: unknown[][]): Txn[] {
+function parseTransactions(values: unknown[][], happened: unknown[][] = []): Txn[] {
   if (!values.length) return [];
+  const eventNames: Record<string, string> = {};
+  eventRows(happened).forEach((e) => {
+    eventNames[e.id] = e.name;
+  });
   const at = columnsAt(values, TXN_COLUMNS, "categorized");
   const header = values[0].map((h) => String(h).trim());
   const itemsAt = header.indexOf("items"); // reports written before it: none
@@ -248,15 +256,22 @@ function parseTransactions(values: unknown[][]): Txn[] {
       key: optional(v, "key"),
       note: optional(v, "note"),
       one_off: optional(v, "one_off").toUpperCase() === "TRUE",
+      ownerBy: optional(v, "owner_by"),
+      event: optional(v, "event"),
+      eventName: eventNames[optional(v, "event")] || optional(v, "event"),
     };
     if (splits) {
-      for (const piece of splits.split("; ")) {
+      // the same parts by type, in the same order (reports from before types: each part is its own type)
+      const kinds = optional(v, "type_splits").split("; ");
+      splits.split("; ").forEach((piece, n) => {
         const cut = piece.lastIndexOf(" ");
         const part = piece.slice(0, cut);
-        out.push({ ...base, category: part, amount: Number(piece.slice(cut + 1)) || 0, items: itemsIn(part) });
-      }
+        const kind = kinds[n] && kinds[n].lastIndexOf(" ") > 0 ? kinds[n].slice(0, kinds[n].lastIndexOf(" ")) : part;
+        // an order's items are filed by what they are, so a part's items are its type's
+        out.push({ ...base, category: part, type: kind, amount: Number(piece.slice(cut + 1)) || 0, items: itemsIn(kind) });
+      });
     } else {
-      out.push({ ...base, category, amount: Number(amount) || 0, items: itemsIn(null) });
+      out.push({ ...base, category, type: optional(v, "type") || category, amount: Number(amount) || 0, items: itemsIn(null) });
     }
   }
   return out;
@@ -274,6 +289,7 @@ function budgetBook(
   flowValues: unknown[][] = [],
   givingValues: unknown[][] = [],
   fundValues: unknown[][] = [],
+  typeValues: unknown[][] = [],
 ): BudgetBook {
   const book: BudgetBook = { targets: [], days: [], groups: {}, recurring: [], lineTargets: [], income: [] };
   for (const r of parseBudget(budgetValues)) {
@@ -310,6 +326,22 @@ function budgetBook(
         const n = Number(v[once]) || 0;
         if (n) book.oneOffs.push([String(v[date] ?? "").slice(0, 10), String(v[category] ?? "").trim(), n]);
       }
+    }
+  }
+  if (typeValues.length > 1) {
+    // spending filed under who it was for, by what was bought (daily_types): absent before types
+    const [date, category, kind, spend, once] = columnsAt(
+      typeValues,
+      ["date", "category", "type", "spend", "one_off"],
+      "daily_types",
+    );
+    book.types = [];
+    for (const v of typeValues.slice(1)) {
+      const d = String(v[date] ?? "").slice(0, 10),
+        c = String(v[category] ?? "").trim(),
+        t = String(v[kind] ?? "").trim(),
+        n = Number(v[spend]) || 0;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && c && t && n) book.types.push([d, c, t, n, Number(v[once]) || 0]);
     }
   }
   if (recurringValues.length) {
@@ -412,10 +444,11 @@ function transactionsFor(txns: Txn[], period: string, categories: string[], thro
 }
 
 /** The lines of these categories from one day to another, both included: the most spent first. */
-function linesBetween(txns: Txn[], from: string, to: string, categories: string[]): Txn[] {
+function linesBetween(txns: Txn[], from: string, to: string, categories: string[], types: string[] = []): Txn[] {
   const wanted = new Set(categories);
+  const kinds = new Set(types); // lines by what was bought, whoever they are filed under
   return txns
-    .filter((t) => wanted.has(t.category) && t.date >= from && t.date <= to)
+    .filter((t) => (wanted.has(t.category) || kinds.has(t.type)) && t.date >= from && t.date <= to)
     .sort((a, b) => a.amount - b.amount || b.date.localeCompare(a.date));
 }
 
@@ -923,6 +956,12 @@ interface Line {
   recurringCounts: boolean;
   source: string; // how the line was read (csv, ofx, pdf, hand)
   doc: string; // the file it came from, in the record store
+  type: string; // what was bought (a split line's biggest part): the category unless the line is filed under an owner
+  // a split's parts as its split is written: by type, a part that names its own owner as type@owner
+  typeParts: [string, number][];
+  owner: string; // who a person said the line was for, "" when no one has
+  ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
+  event: string; // the id of the event it is tagged with, "" for none
 }
 
 function findLine(values: unknown[][], id: string): Line | null {
@@ -941,7 +980,20 @@ function findLine(values: unknown[][], id: string): Line | null {
           return [piece.slice(0, cut), Number(piece.slice(cut + 1)) || 0] as [string, number];
         })
     : [];
+  const owner = col("owner");
+  const kinds = col("type_splits").split("; ");
+  const typeParts = parts.map((p, n) => {
+    const cut = kinds[n] ? kinds[n].lastIndexOf(" ") : -1;
+    const kind = cut > 0 ? kinds[n].slice(0, cut) : p[0];
+    // filed under someone who is not the line's owner: the part names them itself
+    return [kind !== p[0] && p[0] !== owner ? `${kind}@${p[0]}` : kind, p[1]] as [string, number];
+  });
   return {
+    type: col("type") || col("category"),
+    typeParts,
+    owner,
+    ownerBy: col("owner_by"),
+    event: col("event"),
     id,
     date: col("date").slice(0, 10),
     account: col("account_id"),
@@ -976,8 +1028,9 @@ interface ReviewLine {
 /**
  * The open lines a merchant question covers, newest first: open lines whose key is the question's key or starts
  * with it (a question can gather keys that begin the same), leaving out the ones in skip (asked on their own).
+ * With who, the lines of an owned type waiting to be told who they were for, in place of the open ones.
  */
-function reviewLines(values: unknown[][], key: string, skip: string[] = []): ReviewLine[] {
+function reviewLines(values: unknown[][], key: string, skip: string[] = [], who = false): ReviewLine[] {
   if (!values.length || !key) return [];
   const header = values[0].map((h) => String(h).trim());
   const at = (name: string): number => header.indexOf(name);
@@ -989,7 +1042,7 @@ function reviewLines(values: unknown[][], key: string, skip: string[] = []): Rev
     .slice(1)
     .filter(
       (v) =>
-        col(v, "status") === "open" &&
+        (who ? col(v, "owner_by") === "ask" : col(v, "status") === "open") &&
         skip.indexOf(col(v, "txn_id")) < 0 &&
         (col(v, "key") === key || col(v, "key").startsWith(key)),
     )
@@ -1340,12 +1393,51 @@ interface SearchLine {
   recurringCounts: boolean; // whether it counts toward that charge's price and cadence
   source: string; // how it was read (csv, ofx, pdf, hand)
   doc: string; // the file it came from, in the record store
+  type: string; // what was bought: the category unless the line is filed under who it was for
+  typeSplit: string; // a split's parts by type, in the order of split
+  ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
+  event: string; // the name of the event it is tagged with, "" for none
+  eventId: string;
+}
+
+/** An event with what it cost (owners.py). */
+interface EventRow {
+  id: string;
+  name: string;
+  date: string;
+  lines: number;
+  total: number;
+  byType: [string, number][]; // biggest first
+  byLineItem: [string, number][];
+}
+
+function eventRows(values: unknown[][]): EventRow[] {
+  const sums = (text: string): [string, number][] => {
+    try {
+      const o = JSON.parse(text || "{}") as Record<string, number>;
+      return Object.keys(o).map((k) => [k, Number(o[k]) || 0] as [string, number]);
+    } catch {
+      return [];
+    }
+  };
+  return searchRows(values)
+    .filter((r) => r.event_id)
+    .map((r) => ({
+      id: r.event_id,
+      name: r.name || r.event_id,
+      date: (r.date || "").slice(0, 10),
+      lines: Number(r.lines) || 0,
+      total: Number(r.total) || 0,
+      byType: sums(r.by_type),
+      byLineItem: sums(r.by_line_item),
+    }));
 }
 
 interface SearchPage {
   lines: SearchLine[];
   groups: Record<string, string>; // category -> group
   categories: string[];
+  events: EventRow[];
   charges: { key: string; name: string }[]; // the recurring charges you track, to count a line with
   ascribed: boolean; // false for a Reports tab from before lines carried their recurring charge and source
 }
@@ -1363,8 +1455,18 @@ function searchRows(values: unknown[][]): Record<string, string>[] {
   });
 }
 
-function searchPage(categorized: unknown[][], categories: unknown[][], subscriptions: unknown[][]): SearchPage {
+function searchPage(
+  categorized: unknown[][],
+  categories: unknown[][],
+  subscriptions: unknown[][],
+  happened: unknown[][] = [],
+): SearchPage {
   const rows = searchRows(categorized).filter((r) => r.txn_id);
+  const events = eventRows(happened);
+  const eventName: Record<string, string> = {};
+  events.forEach((e) => {
+    eventName[e.id] = e.name;
+  });
   const lines: SearchLine[] = rows.map((r) => {
     const items = parseItems(r.items || "")
       .map((i) => i[1])
@@ -1389,6 +1491,11 @@ function searchPage(categorized: unknown[][], categories: unknown[][], subscript
       recurringCounts: r.recurring_counts === "yes",
       source: r.source || "",
       doc: r.doc_id || "",
+      type: r.type || r.category || "",
+      typeSplit: r.type_splits || r.splits || "",
+      ownerBy: r.owner_by || "",
+      event: r.event ? eventName[r.event] || r.event : "",
+      eventId: r.event || "",
     };
   });
   lines.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? -1 : 1));
@@ -1404,5 +1511,5 @@ function searchPage(categorized: unknown[][], categories: unknown[][], subscript
     .map((s) => ({ key: s.key, name: s.name || s.key }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const header = (categorized[0] || []).map((h) => String(h).trim());
-  return { lines, groups, categories: names.sort(), charges, ascribed: header.indexOf("recurring") >= 0 };
+  return { lines, groups, categories: names.sort(), events, charges, ascribed: header.indexOf("recurring") >= 0 };
 }

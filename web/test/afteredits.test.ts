@@ -7,7 +7,7 @@ import { join } from "node:path";
 const read = (name: string) => readFileSync(join(__dirname, "..", "src", name + ".js"), "utf8");
 const page = new Function(
   ["shape", "budgetview", "edits", "wealth", "medical", "afteredits"].map(read).join("\n") +
-    "\nreturn { homePage, medicalPage, medicalAfter, homeTestsAfter, homeProjectsAfter, monthsOn };",
+    "\nreturn { homePage, medicalPage, medicalAfter, homeTestsAfter, homeProjectsAfter, monthsOn, eventsAfter, eventsNear };",
 )() as {
   homePage: (tabs: Record<string, unknown[][]>) => HomePage;
   medicalPage: (tabs: Record<string, unknown[][]>) => MedicalPage;
@@ -20,6 +20,12 @@ const page = new Function(
     property: string,
   ) => HomeProjectsAfter;
   monthsOn: (day: string, months: number) => string;
+  eventsAfter: (
+    events: Omit<EventAfter, "unrun" | "tagged" | "untagged">[],
+    edits: EditInHand[],
+    was?: Record<string, string>,
+  ) => EventAfter[];
+  eventsNear: <E extends { name: string; date: string }>(events: E[], day: string) => E[];
 };
 const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, "..", "..", "..", "tests", "fixtures", name), "utf8"));
 const inHand = (edits: Record<string, string>[], saved: boolean): EditInHand[] => edits.map((edit) => ({ edit, saved }));
@@ -182,4 +188,57 @@ test("home projects: payments and papers in hand move each project's sums, where
     ["Gutters"],
   );
   assert.equal(got.events.filter((e) => e.description === "Final")[0].project, "Deck"); // "deck" is Deck
+});
+
+test("events: one added, renamed or removed shows at once, and lines tagged since the last run are counted apart", () => {
+  const ran = [
+    { id: "lake", name: "Lake", date: "2026-07-04", lines: 3, total: 300, byType: [], byLineItem: [] },
+    { id: "fair", name: "Fair", date: "2026-08-01", lines: 1, total: 20, byType: [], byLineItem: [] },
+  ];
+  const got = page.eventsAfter(
+    ran,
+    [
+      ...inHand([{ kind: "event", event_id: "lake", name: "The lake", date: "2026-07-05" }], true),
+      ...inHand(
+        [
+          { kind: "event", event_id: "fair", name: "Fair", date: "2026-08-01", remove: "TRUE" },
+          { kind: "event", event_id: "2026-09-01_camp", name: "Camp", date: "2026-09-01" },
+          { kind: "line", txn_id: "t1", field: "event", value: "2026-09-01_camp" },
+          { kind: "line", txn_id: "t2", field: "event", value: "lake" },
+          { kind: "line", txn_id: "t3", field: "event", value: "" }, // was the lake's
+          { kind: "line", txn_id: "t4", field: "event", value: "lake" }, // already was: nothing changes
+          { kind: "line", txn_id: "t5", field: "owner", value: "kids" }, // not about an event
+        ],
+        false,
+      ),
+    ],
+    { t3: "lake", t4: "lake" },
+  );
+  assert.deepEqual(
+    got.map((e) => [e.id, e.name, e.date, e.lines, e.total, e.tagged, e.untagged, e.unrun]),
+    [
+      ["2026-09-01_camp", "Camp", "2026-09-01", 0, 0, 1, 0, "staged"],
+      ["lake", "The lake", "2026-07-05", 3, 300, 1, 1, "staged"], // saved, then touched by a staged tag
+    ],
+  );
+  assert.deepEqual(
+    page.eventsAfter(ran, inHand([{ kind: "event", event_id: "lake", name: "L", date: "2026-07-04" }], true))[1].unrun,
+    "saved",
+  );
+  assert.deepEqual(
+    page.eventsAfter(ran, []).map((e) => [e.id, e.unrun]),
+    [
+      ["fair", ""],
+      ["lake", ""],
+    ],
+  ); // newest first
+  // offered for a line by how near its day they are
+  assert.deepEqual(
+    page.eventsNear(ran, "2026-07-30").map((e) => e.id),
+    ["fair", "lake"],
+  );
+  assert.deepEqual(
+    page.eventsNear(ran, "2026-01-01").map((e) => e.id),
+    ["lake", "fair"],
+  );
 });

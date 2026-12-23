@@ -6,7 +6,7 @@ import { join } from "node:path";
 // edits.ts is an Apps Script file like shape.ts: evaluate the compiled file and pick its functions out.
 const compiled = readFileSync(join(__dirname, "..", "src", "edits.js"), "utf8");
 const edits = new Function(
-  `${compiled}\nreturn { records, latestComputeRun, editorData, editProblems, editTarget, changeSet, waitingChangeSets, savedRecord, laterThan, requestId, appliedAnyway };`,
+  `${compiled}\nreturn { records, latestComputeRun, editorData, editProblems, editTarget, changeSet, waitingChangeSets, savedRecord, laterThan, requestId, appliedAnyway, eventId };`,
 )() as {
   records: (values: unknown[][]) => Row[];
   latestComputeRun: (runLog: unknown[][]) => string;
@@ -23,6 +23,7 @@ const edits = new Function(
   laterThan: (createdAt: string, last: string) => string;
   requestId: (request: unknown) => string;
   appliedAnyway: (discarded: Record<string, Discarded>, changesWritten: unknown[][]) => AppliedAnyway[];
+  eventId: (name: string, date: string, taken: string[]) => string;
 };
 
 const RUN_LOG: unknown[][] = [
@@ -337,4 +338,32 @@ test("the views catch the values ingest would refuse a whole change set for", ()
     'deductible "maybe" is not yes or no',
   ]);
   assert.deepEqual(edits.editProblems({ kind: "subscription", key: "PAGE TURNER BOOKS", subscription: "yes" }), []);
+});
+
+test("an owner and an event are edits of their own: one per merchant, one per event, checked before a save", () => {
+  assert.deepEqual(edits.editProblems({ kind: "owner", key: "QUILL & INK", owner: "kids" }), []);
+  assert.deepEqual(edits.editProblems({ kind: "owner", key: "QUILL & INK", owner: "" }), []); // takes the answer back
+  assert.deepEqual(edits.editProblems({ kind: "owner", key: "", owner: "kids" }), ["key is empty"]);
+  assert.equal(
+    edits.editTarget({ kind: "owner", key: "quill & ink", owner: "kids" }),
+    edits.editTarget({ kind: "owner", key: "QUILL & INK", owner: "family" }),
+  );
+  assert.deepEqual(edits.editProblems({ kind: "event", event_id: "2026-07-04_lake", name: "Lake", date: "2026-07-04" }), []);
+  assert.deepEqual(edits.editProblems({ kind: "event", event_id: "The Lake", name: "", date: "July" }), [
+    "event_id must be lower case letters, digits, - and _",
+    "name is empty",
+    "date is not a date (YYYY-MM-DD)",
+  ]);
+  // a line's owner and its event are two settings of the line, each replaced on its own
+  const owner = edits.editTarget({ kind: "line", txn_id: "t1", field: "owner", value: "kids" });
+  const event = edits.editTarget({ kind: "line", txn_id: "t1", field: "event", value: "2026-07-04_lake" });
+  assert.notEqual(owner, event);
+  assert.notEqual(owner, edits.editTarget({ kind: "line", txn_id: "t1", field: "category", value: "hobby" }));
+});
+
+test("a new event's id is its day and name, and never one already taken", () => {
+  assert.equal(edits.eventId("The Lake, again!", "2026-07-04", []), "2026-07-04_the_lake_again");
+  assert.equal(edits.eventId("Lake", "2026-07-04", ["2026-07-04_lake", "2026-07-04_lake_2"]), "2026-07-04_lake_3");
+  assert.equal(edits.eventId("???", "2026-07-04", []), "2026-07-04_event");
+  assert.ok(/^[a-z0-9][a-z0-9_-]{0,59}$/.test(edits.eventId("x".repeat(200), "2026-07-04", [])));
 });

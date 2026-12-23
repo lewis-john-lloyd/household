@@ -65,7 +65,9 @@ STATE = re.compile(
 )
 NOISE = {"CO", "OP", "INC", "LLC", "COM", "WWW", "THE", "CORP", "LTD", "US", "USA"}
 KEY_WORDS = 3
-SPLIT_PART = re.compile(r"^(?P<category>[a-z][a-z0-9_]*)\s*[:=]?\s*(?:-?\$?-?(?P<amount>\d+(?:\.\d{1,2})?))?$")
+SPLIT_PART = re.compile(
+    r"^(?P<category>[a-z][a-z0-9_]*(?:@[a-z][a-z0-9_]*)?)\s*[:=]?\s*(?:-?\$?-?(?P<amount>\d+(?:\.\d{1,2})?))?$"
+)
 
 # lines an explanation download names; until it arrives they wait
 WAITING = (
@@ -404,8 +406,9 @@ def parse_split(text, amount=None, known=None):
         if not m:
             raise ValueError(f"can't read {piece!r}: write a category and an amount")
         category, cents = m["category"], m["amount"]
-        if known is not None and category not in known:
-            raise ValueError(f"not a category: {category}")
+        for name in category.split("@"):  # type@owner: a part that names who it was for (owners.py)
+            if known is not None and name not in known:
+                raise ValueError(f"not a category: {name}")
         if category in [c for c, _ in parts] + [rest]:
             raise ValueError(f"{category} is named twice")
         if cents is None:
@@ -816,13 +819,19 @@ def summary(categorized, review_from=REVIEW_FROM):
 
 
 def actual_rows(categorized):
-    """One row per category per transaction: a split line becomes one row per part."""
+    """One row per category per transaction: a split line becomes one row per part, each with its type where
+    the lines carry one (owners.apply: type_splits lists the same parts by type)."""
     whole = categorized[categorized["splits"] == ""]
+    typed = "type_splits" in categorized
     parts = []
     for r in categorized[categorized["splits"] != ""].to_dict("records"):
-        for piece in r["splits"].split("; "):
+        kinds = str(r["type_splits"]).split("; ") if typed else []
+        for n, piece in enumerate(r["splits"].split("; ")):
             category, amount = piece.rsplit(" ", 1)
-            parts.append({**r, "category": category, "amount": float(amount)})
+            part = {**r, "category": category, "amount": float(amount)}
+            if typed and n < len(kinds):
+                part["type"] = kinds[n].rsplit(" ", 1)[0]
+            parts.append(part)
     if not parts:
         return whole
     return pd.concat([whole, pd.DataFrame(parts)], ignore_index=True)

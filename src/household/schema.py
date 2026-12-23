@@ -74,7 +74,7 @@ LEDGER = (
     Table(
         "txn_corrections",
         ("txn_id", "field", "value", "recorded_at", "reason", "source"),
-        {"field": ("category", "one_off", "note", "split", "void")},
+        {"field": ("category", "one_off", "note", "split", "void", "owner", "event")},
     ),
     Table("balances", ("as_of", "account_id", "balance", "doc_id")),
     # who a payment service says a payment went to or came from, for naming the bank or card
@@ -311,6 +311,10 @@ LEDGER = (
         "home_tests",
         ("date", "property_id", "test", "location", "result", "unit", "by", "link", "note", "removed", "recorded_at"),
     ),
+    # named happenings lines are tagged with (owners.py): a trip, a tournament, a party, each with the day it
+    # happens. The latest row for an event_id stands; one marked removed takes it out. A line's tag is a
+    # txn_corrections row (field event).
+    Table("events", ("event_id", "name", "date", "note", "removed", "recorded_at")),
     # medical care paid out of pocket (medical.py): where each line stands (the latest row per transaction)
     # and its papers (a paper is its transaction and its link; the latest row stands, removed takes it out)
     Table(
@@ -377,7 +381,7 @@ LEDGER = (
             "kind",
             "note",
         ),
-        {"kind": ("payee", "line")},
+        {"kind": ("payee", "line", "owner", "owner_line")},
     ),
 )
 
@@ -613,6 +617,11 @@ REPORTS = (
     Table("budget_vs_actual", ("month", "category", "group", "priority", "target", "actual", "remaining", "run_id")),
     # spending per category per day, every era, for the budget's comparisons of part of a period
     Table("daily_actuals", ("date", "category", "spend", "one_off", "run_id")),
+    # the same spending by what was bought (owners.py), for the lines whose type is not their line item:
+    # spend moved from category to type on a day (the views take it off the one and add it to the other)
+    Table("daily_types", ("date", "category", "type", "spend", "one_off", "run_id")),
+    # each event with what it cost (owners.event_totals): by_type and by_line_item are JSON {name: amount}
+    Table("events", ("event_id", "name", "date", "lines", "total", "by_type", "by_line_item", "run_id")),
     # each investment account's money in and out each year, by kind (investments.flows)
     Table("investment_flows", ("year", "account_id", "kind", "amount", "rows", "run_id")),
     Table("sinking_funds", ("month", "line", "category", "set_aside", "spent", "balance", "run_id")),
@@ -1088,7 +1097,9 @@ REPORTS = (
     # level detail is not a flow: the parts of a category-level node (a pay deduction's own stub lines, what
     # the stock plan's sales brought in)
     Table(
-        "flows", ("period", "level", "source", "target", "amount", "run_id"), {"level": ("category", "group", "detail")}
+        "flows",
+        ("period", "level", "source", "target", "amount", "run_id"),
+        {"level": ("category", "group", "detail", "type")},
     ),
     Table(
         "categorized",
@@ -1102,6 +1113,11 @@ REPORTS = (
             "key",
             "category",
             "splits",
+            "type",
+            "type_splits",
+            "owner",
+            "owner_by",
+            "event",
             "items",
             "decided_by",
             "confidence",
@@ -1145,7 +1161,9 @@ REPORTS = (
     ),
     Table("editor_payee_rules", ("pattern", "category", "precedence", "effective", "ask", "status", "run_id")),
     # each category in force; loan names the loan whose payment splits into it (its loan_split setting)
-    Table("editor_categories", ("category", "group", "priority", "loan", "run_id")),
+    # use: owned for a type that is filed under who it was for, retired for one no longer used (owners.py),
+    # owner for a line item offered first when asking who something was for
+    Table("editor_categories", ("category", "group", "priority", "loan", "use", "run_id")),
     Table("editor_aliases", ("alias", "category", "note", "run_id")),
     Table("editor_parameters", ("key", "value", "source", "about", "run_id")),
     Table("editor_parameter_history", ("key", "n", "value", "source", "run_id")),

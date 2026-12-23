@@ -32,6 +32,8 @@ var SEARCH_SORTS: [string, string][] = [
   ["payee", "Payee"],
   ["raw", "Bank's text"],
   ["category", "Category"],
+  ["type", "Type"],
+  ["event", "Event"],
   ["group", "Group"],
   ["account", "Account"],
   ["recurring", "Recurring charge"],
@@ -46,7 +48,7 @@ var SEARCH_SORTS: [string, string][] = [
 ];
 // A drawer's lines found again in Search, where they can be grouped, totaled and changed together: the category
 // or group they share, over the drawer's dates (a whole month, quarter or year named as one).
-function searchLink(field: "category" | "group", value: string, from: string, to: string) {
+function searchLink(field: "category" | "group" | "type" | "event", value: string, from: string, to: string) {
   return button(
     "Find these lines in Search",
     function () {
@@ -86,8 +88,11 @@ function loadSearch() {
     "getSearch",
     [],
     function (d) {
-      searchData = d;
-      drawSearch();
+      // the owners and events a line can be given come with the editor's data
+      withEditor(function () {
+        searchData = d;
+        drawSearch();
+      }, "flows-search");
     },
     "flows-search",
   );
@@ -99,6 +104,21 @@ function searchCategory(l: SearchLine): { category: string; changed: boolean } {
   var v = e ? String((e.edit as Record<string, string>).value || "") : "";
   if (e && (e.edit as Record<string, string>).field === "split") return { category: "split", changed: true };
   return v ? { category: v, changed: v !== l.category } : { category: l.category, changed: false };
+}
+
+// who the line is for and the event it is part of, once its changes are saved: an owner given to the line
+// becomes its category (owners.py); a merchant's standing answer shows after the run
+function searchOwner(l: SearchLine): { owner: string; changed: boolean } {
+  var e = edited(editTarget({ kind: "line", txn_id: l.id, field: "owner" }));
+  var v = e ? String((e.edit as Record<string, string>).value || "") : "";
+  return { owner: v, changed: !!e };
+}
+
+function searchEvent(l: SearchLine): { id: string; name: string; changed: boolean } {
+  var e = edited(editTarget({ kind: "line", txn_id: l.id, field: "event" }));
+  if (!e) return { id: l.eventId, name: l.event, changed: false };
+  var v = String((e.edit as Record<string, string>).value || "");
+  return { id: v, name: v ? eventName(v) : "", changed: v !== l.eventId };
 }
 
 function searchOneOff(l: SearchLine): { oneOff: boolean; changed: boolean } {
@@ -578,8 +598,11 @@ function drawSearch() {
       drawn++;
       var row = el("tr", null, "search-row");
       var cat = searchCategory(l),
-        once = searchOneOff(l);
-      if (cat.changed || once.changed) row.classList.add("changed");
+        once = searchOneOff(l),
+        whose = searchOwner(l),
+        part = searchEvent(l);
+      var changed = cat.changed || once.changed || whose.changed || part.changed;
+      if (changed) row.classList.add("changed");
       row.tabIndex = 0;
       row.setAttribute("role", "link");
       row.setAttribute("aria-label", l.date + " " + l.payee + " " + cents.format(l.amount) + ": open the line");
@@ -598,14 +621,21 @@ function drawSearch() {
       row.appendChild(who);
       row.appendChild(el("td", cents.format(l.amount), "num" + (l.amount > 0 ? " in" : "")));
       var c = el("td");
-      c.appendChild(el("div", cat.category === "split" || (!cat.changed && l.split) ? "split" : pretty(cat.category)));
+      // an owner given to a whole line is where it will be filed; what it is stays its type
+      var filed = whose.changed && whose.owner && !l.split && !cat.changed ? whose.owner : cat.category;
+      c.appendChild(el("div", cat.category === "split" || (!cat.changed && l.split) ? "split" : pretty(filed)));
       var tags: string[] = [];
-      if (d.groups[cat.category]) tags.push(pretty(d.groups[cat.category]));
+      if (d.groups[filed]) tags.push(pretty(d.groups[filed]));
+      var kind = cat.changed ? cat.category : l.type;
+      if (!l.split && kind && kind !== filed && kind !== "split") tags.push(pretty(kind)); // what was bought
+      if (l.ownerBy === "ask" && !whose.owner) tags.push("no owner yet");
+      if (l.ownerBy === "default" && !whose.changed) tags.push("default owner");
+      if (part.name) tags.push("part of " + part.name);
       if (once.oneOff) tags.push("one-off");
       if (l.decidedBy && !cat.changed) tags.push("by " + l.decidedBy); // why it has this category
       if (l.status === "open") tags.push("open in review");
       if (l.status === "waiting") tags.push("waiting");
-      if (cat.changed || once.changed) tags.push("changed, not saved");
+      if (changed) tags.push("changed, not saved");
       if (tags.length) c.appendChild(el("div", tags.join(", "), "support small"));
       row.appendChild(c);
       var rec = el("td");
@@ -636,7 +666,7 @@ function drawSearch() {
       grouped.forEach(function (g) {
         var id = by + "|" + g.key;
         var opened = !!searchState.opened[id];
-        var label = !g.key ? "(none)" : by === "category" || by === "group" ? pretty(g.key) : g.key;
+        var label = !g.key ? "(none)" : by === "category" || by === "group" || by === "type" ? pretty(g.key) : g.key;
         var head = sumRow(label, g.lines.length, g.net, "search-group");
         var toggle = function () {
           searchState.opened[id] = !opened;
@@ -785,6 +815,79 @@ function searchBulk(found: SearchLine[], d: SearchPage) {
     (b as HTMLButtonElement).disabled = many;
     bar.appendChild(b);
   });
+  // who the lines found were for and the event they were part of, together or either alone: a trip's lines
+  // often want both. An owner goes on every line found; a split line's owned parts take it.
+  var whose = el("div", null, "search-bulk-whose");
+  var owner = ownerChoice("", "Give these lines to…");
+  owner.setAttribute("aria-label", "Who the lines found were for");
+  whose.appendChild(owner);
+  var day = found.length ? found[Math.floor(found.length / 2)].date : today();
+  var event = eventChoice(day, "", "Tag with an event…");
+  event.setAttribute("aria-label", "The event the lines found were part of");
+  whose.appendChild(event);
+  var give = button(
+    "Keep for " + found.length.toLocaleString("en-US") + (found.length === 1 ? " line" : " lines"),
+    function () {
+      if (!owner.value && !event.value) {
+        said.textContent = "Pick who they were for, an event, or both.";
+        return;
+      }
+      if (found.length * (owner.value && event.value ? 2 : 1) > MAX_CHANGE_EDITS) {
+        said.textContent = "At most " + MAX_CHANGE_EDITS + " changes at once: narrow the search.";
+        return;
+      }
+      var owned = 0,
+        tagged = 0;
+      searchUndo = [];
+      found.forEach(function (l) {
+        var where = l.date + " " + l.payee + " " + cents.format(l.amount);
+        if (owner.value && searchOwner(l).owner !== owner.value && !(l.ownerBy === "you" && l.category === owner.value)) {
+          rememberStaged(editTarget({ kind: "line", txn_id: l.id, field: "owner" }));
+          stage({ kind: "line", txn_id: l.id, field: "owner", value: owner.value }, where + ": for " + pretty(owner.value));
+          owned++;
+        }
+        if (event.value && searchEvent(l).id !== event.value) {
+          rememberStaged(editTarget({ kind: "line", txn_id: l.id, field: "event" }));
+          stage(
+            { kind: "line", txn_id: l.id, field: "event", value: event.value },
+            where + ": part of " + eventName(event.value),
+          );
+          tagged++;
+        }
+      });
+      var words = [
+        owner.value ? owned + " given to " + pretty(owner.value) : "",
+        event.value ? tagged + " tagged " + eventName(event.value) : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      drawSearch();
+      flash(words + ". Not saved yet.");
+    },
+    "tonal",
+  );
+  (give as HTMLButtonElement).disabled = many;
+  whose.appendChild(give);
+  whose.appendChild(
+    button(
+      "Take the event off",
+      function () {
+        if (many) return;
+        var n = 0;
+        searchUndo = [];
+        found.forEach(function (l) {
+          if (!searchEvent(l).id) return;
+          rememberStaged(editTarget({ kind: "line", txn_id: l.id, field: "event" }));
+          stage({ kind: "line", txn_id: l.id, field: "event", value: "" }, l.date + " " + l.payee + ": no event");
+          n++;
+        });
+        drawSearch();
+        flash(n + " no longer tagged. Not saved yet.");
+      },
+      "text",
+    ),
+  );
+  bar.appendChild(whose);
   bar.appendChild(said);
   return bar;
 }

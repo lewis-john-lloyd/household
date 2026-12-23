@@ -13,13 +13,16 @@ def effective_transactions(transactions, corrections=None):
     A `split` correction divides a line among categories ("kids 20; hobby 15.50;
     family", categorize.parse_split); a line's category and its split replace
     each other, so whichever was recorded later stands, in the `split` column.
+    An `owner` correction says who the line was for and an `event` correction tags it with an event
+    (owners.py); a blank value takes either back.
     A `void` correction with value TRUE removes the transaction, which is how a
     confirmed duplicate leaves the books without deleting a ledger row; a later
     `void` FALSE restores it.
     """
     df = transactions.copy()
-    if "split" not in df:
-        df["split"] = ""
+    for column in ("split", "owner", "event"):
+        if column not in df:
+            df[column] = ""
     if corrections is not None and not corrections.empty:
         latest = (
             corrections.sort_values("recorded_at", kind="stable").groupby(["txn_id", "field"], as_index=False).last()
@@ -27,7 +30,7 @@ def effective_transactions(transactions, corrections=None):
         either = latest["field"].isin(("category", "split"))
         later = latest[either].sort_values("recorded_at", kind="stable").groupby("txn_id").tail(1)
         latest = pd.concat([latest[~either], later])
-        for field in ("category", "split", "one_off", "note"):
+        for field in ("category", "split", "one_off", "note", "owner", "event"):
             patch = latest[latest["field"] == field].set_index("txn_id")["value"]
             mask = df["txn_id"].isin(patch.index)
             df.loc[mask, field] = df.loc[mask, "txn_id"].map(patch)
@@ -129,6 +132,32 @@ def daily_actuals(transactions, leave_out=()):
         spend=("amount", lambda s: round(-s.sum(), 2)), one_off=("once", lambda s: round(-s.sum(), 2))
     )
     return out[out["spend"] != 0].sort_values(["date", "category"]).reset_index(drop=True)
+
+
+def daily_types(transactions, leave_out=()):
+    """Spending whose type is not its line item, per day: spend that sits under category in daily_actuals and
+    is of type (owners.py), so a view by type takes it off the one and adds it to the other. Lines whose type
+    is their line item are left out, which is most of them."""
+    columns = ["date", "category", "type", "spend", "one_off"]
+    if "type" not in transactions or transactions.empty:
+        return pd.DataFrame(columns=columns)
+    df = transactions.copy()
+    df["category"], df["type"] = df["category"].astype(str).str.strip(), df["type"].astype(str).str.strip()
+    df = df[(df["type"] != "") & (df["type"] != df["category"]) & ~df["category"].isin(set(leave_out))]
+    if df.empty:
+        return pd.DataFrame(columns=columns)
+    df["amount"] = pd.to_numeric(df["amount"])
+    df["date"] = df["date"].astype(str).str[:10]
+    marked = (
+        df["one_off"].astype(str).str.strip().str.upper() == "TRUE"
+        if "one_off" in df
+        else pd.Series(False, index=df.index)
+    )
+    df["once"] = df["amount"].where(marked, 0.0)
+    out = df.groupby(["date", "category", "type"], as_index=False).agg(
+        spend=("amount", lambda s: round(-s.sum(), 2)), one_off=("once", lambda s: round(-s.sum(), 2))
+    )
+    return out[out["spend"] != 0].sort_values(columns[:3]).reset_index(drop=True)[columns]
 
 
 TOTAL = "TOTAL"

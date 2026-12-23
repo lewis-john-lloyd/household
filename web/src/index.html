@@ -378,6 +378,22 @@
       .split-rows { display: grid; gap: 8px; margin: 12px 0 4px; }
       .split-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
       .split-row select { min-width: 12em; }
+      .split-row .pick-box[hidden] { display: none; }
+      .owner-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+      .owner-chips button.chip { cursor: pointer; background: transparent; font: inherit; min-height: 40px; height: 40px;
+        padding: 0 16px; }
+      .owner-chips button.chip[aria-pressed="true"] { background: var(--secondary-container);
+        color: var(--on-secondary-container); border-color: transparent; }
+      .whose-lines { display: grid; margin: 8px 0 12px; }
+      .whose-line { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--outline-variant); }
+      .whose-what { display: flex; gap: 12px; align-items: baseline; }
+      .whose-what .whose-payee { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      .whose-answers { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .whose-answers select { max-width: 100%; }
+      .new-event { margin: 8px 0 12px; padding: 12px; border: 1px solid var(--outline-variant); border-radius: 12px; }
+      .event-sums td { padding: 6px 8px; }
+      .search-bulk-whose { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; flex-basis: 100%;
+        padding-top: 8px; border-top: 1px solid var(--outline-variant); }
       .split-status { margin: 8px 0; }
       .split-status.ok { color: var(--success); }
       .staged-banner { padding: 8px 12px; border-radius: 8px; background: var(--primary-container); color: var(--on-primary-container); }
@@ -1272,6 +1288,7 @@
         <span class="segmented" role="group" aria-label="Detail">
           <button id="group" aria-pressed="true">Groups</button>
           <button id="category" aria-pressed="false">Categories</button>
+          <button id="type" aria-pressed="false" title="What was bought, whoever it was for">Types</button>
         </span>
       </div>
       <div id="flows-sankey">

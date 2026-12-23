@@ -31,6 +31,7 @@ from . import (
     mortgage,
     networth,
     nudges,
+    owners,
     paycheck,
     payplan,
     pennsylvania,
@@ -471,6 +472,27 @@ def _categories(c: Compute, books, categorized):
     say(log, f"monthly_actuals: {len(actuals)} rows from {len(books['effective'])} transactions")
     daily = compute.daily_actuals(categorize.actual_rows(categorized), budget._not_spending(books["categories"]))
     sheets.replace_table(reports, schema.table(schema.REPORTS, "daily_actuals"), daily.assign(run_id=run_id))
+    by_type = compute.daily_types(categorize.actual_rows(categorized), budget._not_spending(books["categories"]))
+    sheets.replace_table(reports, schema.table(schema.REPORTS, "daily_types"), by_type.assign(run_id=run_id))
+    happened = owners.event_totals(categorize.actual_rows(recent), read_ledger(c.ledger, "events"))
+    sheets.replace_table(reports, schema.table(schema.REPORTS, "events"), happened.assign(run_id=run_id))
+    unowned = recent[recent["owner_by"] == owners.ASK]
+    retired = owners.rules_into_retired(books["rules"], settings.household(books["parameters"]), c.today)
+    counts["unowned_lines"], counts["retired_rules"] = len(unowned), len(retired)
+    if len(unowned) or len(happened):
+        say(
+            log,
+            f"owners: {len(unowned)} lines of an owned type wait to be told who they were for; "
+            f"{len(happened)} events, {int((recent['event'] != '').sum())} lines tagged",
+        )
+    for pattern, category in retired:
+        say(
+            log,
+            logs.warn(
+                f"owners: payee rule {pattern!r} still files lines under {category}, which is no longer used: "
+                "its lines are asked about each time until the rule names what they are"
+            ),
+        )
     return {"categorized": categorized, "counts": counts, "actuals": actuals}
 
 

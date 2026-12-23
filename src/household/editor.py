@@ -9,7 +9,7 @@ so these tables carry each row's fields exactly as the ledger holds them.
 
 import pandas as pd
 
-from . import budget, compute, mortgage, schema, settings
+from . import budget, compute, mortgage, owners, schema, settings
 
 PER_WORDS = {
     "monthly": "a month",
@@ -130,7 +130,15 @@ def categories(cats, params):
     views can show a loan's parts together without reading the setting themselves."""
     out = in_force(cats, ["category"], "editor_categories")
     loan_of = {c: loan for loan, parts in mortgage.split_settings(params).items() for c, _ in parts}
-    return out.assign(loan=[loan_of.get(str(c).strip(), "") for c in out["category"]]) if len(out) else out
+    household = settings.household(params)
+    cfg, first = owners.settings(household), owners.names(household.get(owners.OWNERS))
+    use = lambda c: (
+        "owned" if c in cfg["owned"] else "retired" if c in cfg["retired"] else "owner" if c in first else ""
+    )  # noqa: E731
+    if not len(out):
+        return out
+    names = [str(c).strip() for c in out["category"]]
+    return out.assign(loan=[loan_of.get(c, "") for c in names], use=[use(c) for c in names])
 
 
 def payee_rules(rules):

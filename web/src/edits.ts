@@ -34,6 +34,7 @@ interface EditorData {
   payCheck: Row[]; // runs of paychecks beside comp_events that disagree or have no row in force
   subscriptions: Row[]; // yours, then recurring charges not marked, then the ones you said are not
   alerts: Row[]; // every alert the weekly emails can send (nudges.py): key, section, name, dates, who gets it
+  events: Row[]; // each event with what it cost (owners.py): event_id, name, date, lines, total, by_type, by_line_item
 }
 
 const CHANGE_FORMAT = "household_changes";
@@ -73,6 +74,11 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
   recurring_line: [["key", "line"], []],
   budget_line_name: [["line", "name"], []],
   recipient: [["key", "deductible"], []],
+  owner: [["key", "owner"], []],
+  event: [
+    ["event_id", "name", "date"],
+    ["note", "remove"],
+  ],
   recipient_merge: [["key", "same_as"], []],
   looks_right: [["check", "looks_right"], []],
   security: [["symbol", "asset_class"], ["was"]],
@@ -167,6 +173,7 @@ function editorData(tabs: Record<string, unknown[][]>): EditorData {
     payCheck: drop(tab("pay_check")).filter((r) => r.status !== "agrees"),
     subscriptions: drop(tab("editor_subscriptions")),
     alerts: drop(tab("nudges")),
+    events: drop(tab("events")),
   };
 }
 
@@ -203,10 +210,31 @@ function editProblems(edit: Edit): string[] {
     !EMAIL_ADDRESS.test(String(edit.value))
   )
     out.push(`value ${JSON.stringify(edit.value)}: an alert recipient is one email address`);
+  if (edit.kind === "event") {
+    if (!EVENT_ID.test(String(edit.event_id ?? ""))) out.push("event_id must be lower case letters, digits, - and _");
+    if (!String(edit.name ?? "").trim()) out.push("name is empty");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(edit.date ?? ""))) out.push("date is not a date (YYYY-MM-DD)");
+  }
   const yesNo = YES_NO_FIELDS[edit.kind];
   if (yesNo && edit[yesNo] !== undefined && edit[yesNo] !== "yes" && edit[yesNo] !== "no")
     out.push(`${yesNo} ${JSON.stringify(edit[yesNo])} is not yes or no`);
   return out;
+}
+
+// an event's id, as parsers/changes.py has it (EVENT_ID)
+const EVENT_ID = /^[a-z0-9][a-z0-9_-]{0,59}$/;
+
+/** An id for a new event from its day and name ("2026-07-04_lake_trip"), not one of taken. */
+function eventId(name: string, date: string, taken: string[]): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40);
+  const base = `${date}_${slug || "event"}`;
+  let id = base;
+  for (let n = 2; taken.indexOf(id) >= 0; n++) id = `${base}_${n}`;
+  return id;
 }
 
 // one email address, as settings.ADDRESS has it
@@ -221,6 +249,7 @@ const MERCHANT_KINDS = [
   "recurring_line",
   "recipient",
   "recipient_merge",
+  "owner",
 ];
 const YES_NO_FIELDS: Record<string, string> = {
   subscription: "subscription",
@@ -268,6 +297,10 @@ function editTarget(edit: Edit): string {
       return `recipient|${f("key").toUpperCase()}`;
     case "recipient_merge":
       return `recipient_merge|${f("key").toUpperCase()}`;
+    case "owner":
+      return `owner|${f("key").toUpperCase()}`;
+    case "event":
+      return `event|${f("event_id")}`;
     case "looks_right":
       return `looks_right|${f("check")}`;
     case "security":

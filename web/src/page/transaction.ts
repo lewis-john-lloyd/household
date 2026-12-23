@@ -47,6 +47,10 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
     ["Called", t.payee !== t.payeeRaw ? t.payee : ""],
     ["Merchant key", t.key],
     ["Category", t.parts.length ? "split" : t.category],
+    // what was bought, where the line is filed under who it was for and not under what it is
+    ["Type", !t.parts.length && t.type && t.type !== t.category ? t.type : ""],
+    ["Owner", OWNER_WORDS[t.ownerBy] || ""],
+    ["Event", t.event ? eventName(t.event) : ""],
     ["Decided by", t.decidedBy],
     ["Recurring", t.recurring ? (t.recurringName || t.recurring) + (t.recurringCounts ? "" : " (listed, not counted)") : ""],
     ["Note", t.note],
@@ -99,9 +103,13 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
   if (pending) panel.appendChild(el("p", "Not saved yet: " + pending, "staged-banner"));
   if (kept) panel.appendChild(el("p", "Saved, applies at the next run: " + kept, "staged-banner saved"));
 
-  var one = section(panel, "One category");
+  var one = section(
+    panel,
+    "One category",
+    ownedTypes().length ? "What the line is. Who it was for is asked below, for the kinds of spending filed that way." : "",
+  );
   var oneForm = el("form", null, "edit");
-  var category = field(oneForm, "Category", categoryChoice(t.parts.length ? "" : t.category));
+  var category = field(oneForm, "Category", categoryChoice(t.parts.length ? "" : t.type || t.category));
   var merchant = document.createElement("input");
   merchant.type = "checkbox";
   if (t.key) field(oneForm, "For every line from " + t.key, merchant);
@@ -142,6 +150,8 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
     })
   )
     splitter!.fromItems();
+
+  whoseSection(panel, t, said, done);
 
   var more = section(panel, "Note and flags");
   var moreForm = el("form", null, "edit");
@@ -198,7 +208,81 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
   }
 }
 
-// Rows of category and amount, adding up live against the line.
+var OWNER_WORDS: Record<string, string> = {
+  you: "you said",
+  merchant: "its merchant's standing answer",
+  default: "the default owner (no one has said)",
+  ask: "no one has said yet: asked in Review",
+};
+
+// Who the line was for and the event it was part of: two facts beside what it is, each its own change. An
+// owner given here holds for this line whatever its type; one for the merchant stands for its lines of an owned
+// type from now on. Taking the answer back leaves the line to its merchant's answer, the default, or Review.
+function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => void) {
+  var owned = ownedTypes();
+  var box = section(
+    panel,
+    "Who it was for",
+    owned.length
+      ? "The line item that pays for it. These kinds of spending are filed under who they were for: " +
+          owned.map(pretty).join(", ") +
+          ". Any other line is its own line item unless you say otherwise here."
+      : "The line item that pays for it, when that is not what the line is.",
+  );
+  var form = el("form", null, "edit");
+  var ownerEdit = edited("line|" + t.id + "|owner");
+  var owner = field(form, "For", ownerChoice(ownerEdit ? String(ownerEdit.edit.value) : t.owner, "(no answer for this line)"));
+  var chips = ownerChips(owner, function () {});
+  if (chips) form.insertBefore(chips, form.firstChild);
+  var merchant = document.createElement("input");
+  merchant.type = "checkbox";
+  if (t.key) field(form, "For every line from " + t.key + ", now and later", merchant);
+  var eventEdit = edited("line|" + t.id + "|event");
+  var event = field(form, "Part of an event", eventChoice(t.date, eventEdit ? String(eventEdit.edit.value) : t.event));
+  var actions = el("div", null, "actions");
+  var error = el("div", "", "error");
+  actions.appendChild(
+    button(
+      "Keep owner and event",
+      function () {
+        var n = 0;
+        if (merchant.checked && t.key) {
+          if (!owner.value) {
+            error.textContent = "Say who " + t.key + "'s lines are for.";
+            return;
+          }
+          stage({ kind: "owner", key: t.key, owner: owner.value }, "every " + t.key + " line: for " + pretty(owner.value));
+          n++;
+        } else if (owner.value !== (ownerEdit ? String(ownerEdit.edit.value) : t.owner)) {
+          stage(
+            { kind: "line", txn_id: t.id, field: "owner", value: owner.value },
+            said + ": " + (owner.value ? "for " + pretty(owner.value) : "owner taken back"),
+          );
+          n++;
+        }
+        if (event.value !== (eventEdit ? String(eventEdit.edit.value) : t.event)) {
+          stage(
+            { kind: "line", txn_id: t.id, field: "event", value: event.value },
+            said + ": " + (event.value ? "part of " + eventName(event.value) : "no event"),
+          );
+          n++;
+        }
+        if (!n) {
+          error.textContent = "Nothing changed.";
+          return;
+        }
+        done();
+      },
+      "filled",
+    ),
+  );
+  form.appendChild(actions);
+  form.appendChild(error);
+  box.appendChild(form);
+}
+
+// Rows of category and amount, adding up live against the line. A part of an owned type can name who it was for;
+// left blank it takes the line's owner.
 function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, itemCategories?: () => string[]) {
   var total = Math.round(Math.abs(t.amount) * 100);
   var current = edited("line|" + t.id + "|category");
@@ -208,23 +292,33 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
           var m = /^(\S+)(?: (\S+))?$/.exec(p) || [];
           return [m[1] || "", m[2] || ""];
         })
-      : t.parts.length
-        ? t.parts.map(function (p) {
+      : (t.typeParts || t.parts).length
+        ? (t.typeParts || t.parts).map(function (p) {
             return [p[0], amountText(Math.round(Math.abs(p[1]) * 100))];
           })
         : [
-            [t.category, ""],
+            [t.type || t.category, ""],
             ["", ""],
           ];
   var table = el("div", null, "split-rows");
   var status = el("p", "", "split-status");
-  var rows: { pick: HTMLSelectElement; much: HTMLInputElement }[] = [];
-  function addRow(category: string, amount: string) {
+  var rows: { pick: HTMLSelectElement; much: HTMLInputElement; whose: HTMLSelectElement }[] = [];
+  function addRow(named: string, amount: string) {
     var r = el("div", null, "split-row");
+    var category = named.split("@")[0];
     var pick = categoryChoice(category, "(category)");
     pick.setAttribute("aria-label", "Category");
     var much = textInput(amount, "amount", "the rest");
     much.setAttribute("aria-label", "Amount");
+    // who this part was for, where its category is filed that way: blank takes the line's owner
+    var whose = ownerChoice(named.split("@")[1] || "", "(the line's owner)");
+    whose.setAttribute("aria-label", "Who this part was for");
+    var showWhose = function () {
+      var on = categoryUse(pick.value) === "owned";
+      var holder = (whose.closest(".pick-box") || whose) as HTMLElement;
+      holder.hidden = !on;
+      if (!on) whose.value = "";
+    };
     var remove = button(
       "Remove",
       function () {
@@ -234,19 +328,29 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
       },
       "text",
     );
-    var entry = { pick: pick, much: much };
-    pick.onchange = check;
+    var entry = { pick: pick, much: much, whose: whose };
+    pick.onchange = function () {
+      showWhose();
+      check();
+    };
+    whose.onchange = check;
     much.oninput = check;
     r.appendChild(pick);
+    r.appendChild(whose);
     r.appendChild(much);
     r.appendChild(remove);
     table.appendChild(r);
     rows.push(entry);
+    showWhose();
+    setTimeout(showWhose, 0); // once its search box stands over it (typeToChoose)
   }
   function parts() {
     return rows.map(function (r) {
       var text = r.much.value.trim().replace(/,/g, "").replace(/^-/, "");
-      return { category: r.pick.value, cents: text === "" ? null : isAmount(text) ? Math.round(Number(text) * 100) : NaN };
+      return {
+        category: r.pick.value + (r.pick.value && r.whose.value ? "@" + r.whose.value : ""),
+        cents: text === "" ? null : isAmount(text) ? Math.round(Number(text) * 100) : NaN,
+      };
     });
   }
   function check() {
@@ -277,7 +381,7 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
         return names.indexOf(n) !== i;
       })
     )
-      wrong = "Each category can be one part only.";
+      wrong = "Each category can be one part only, or one part for each person it was for.";
     else if (
       p.some(function (x) {
         return isNaN(x.cents as number);
@@ -319,8 +423,10 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
     return cents.format(c / 100);
   }
   function known(n: string) {
-    return (editor ? editor.categories : []).some(function (c) {
-      return c.category === n;
+    return n.split("@").every(function (half) {
+      return (editor ? editor.categories : []).some(function (c) {
+        return c.category === half;
+      });
     });
   }
   start.forEach(function (s) {

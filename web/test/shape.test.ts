@@ -14,7 +14,7 @@ const shape = new Function(
   toSankeyRows: (rows: FlowRow[], period: string, level: string) => { rows: SankeyRow[]; dropped: SankeyRow[] };
   nodeTotals: (rows: SankeyRow[]) => NodeTotal[];
   parseBudget: (values: unknown[][]) => BudgetRow[];
-  parseTransactions: (values: unknown[][]) => Txn[];
+  parseTransactions: (values: unknown[][], happened?: unknown[][]) => Txn[];
   transactionsFor: (txns: Txn[], period: string, categories: string[], through?: string) => Txn[];
   parseStatus: (
     runLog: unknown[][],
@@ -25,7 +25,7 @@ const shape = new Function(
   ) => Status;
   findLine: (values: unknown[][], id: string) => Line | null;
   flowSummary: (totals: NodeTotal[], detail?: [string, string, number][], level?: string) => FlowSummary;
-  reviewLines: (values: unknown[][], key: string, skip?: string[]) => ReviewLine[];
+  reviewLines: (values: unknown[][], key: string, skip?: string[], who?: boolean) => ReviewLine[];
   subscriptionsPage: (values: unknown[][]) => SubscriptionsPage;
   chargeLines: (values: unknown[][]) => ChargeLine[];
   budgetChecks: (values: unknown[][]) => BudgetCheck[] | null;
@@ -39,7 +39,7 @@ const shape = new Function(
   compareReleases: (a: string, b: string) => number | null;
   spendingOverTime: (
     book: BudgetBook,
-    by: "group" | "category",
+    by: "group" | "category" | "type",
     opts: { from?: string; to?: string; withoutOneOffs?: boolean; group?: string },
   ) => SpendOverTime;
   compileSearch: (
@@ -53,13 +53,18 @@ const shape = new Function(
   rangeLabel: (r: SearchRange, today: string) => { label: string; span: string };
   parseAmount: (text: string) => { min: number | null; max: number | null } | null;
   searchSuggest: (text: string, draft: string, lines: SearchLine[], groups: Record<string, string>) => SearchOption[];
-  searchPage: (categorized: unknown[][], categories: unknown[][], subscriptions: unknown[][]) => SearchPage;
+  searchPage: (
+    categorized: unknown[][],
+    categories: unknown[][],
+    subscriptions: unknown[][],
+    happened?: unknown[][],
+  ) => SearchPage;
   chargeCadence: (dates: string[]) => string | null;
   sharePrice: (awardType: string, price: number, grantPrice: number | null) => number;
   grantKey: (grantId: string) => string;
   equitySteps: (text: string | null) => number[];
   giftLines: (values: unknown[][]) => GiftLine[];
-  linesBetween: (txns: Txn[], from: string, to: string, categories: string[]) => Txn[];
+  linesBetween: (txns: Txn[], from: string, to: string, categories: string[], types?: string[]) => Txn[];
   categoriesOf: (values: unknown[][], groups: string[]) => string[];
   budgetBook: (
     budget: unknown[][],
@@ -70,6 +75,7 @@ const shape = new Function(
     flows?: unknown[][],
     giving?: unknown[][],
     funds?: unknown[][],
+    types?: unknown[][],
   ) => BudgetBook;
   budgetView: (book: BudgetBook, period: string, compare: string, sameWeeks: boolean, today: string) => BudgetView;
   periodOf: (date: string, lens: string) => string;
@@ -1240,7 +1246,23 @@ test("a transaction says whether it is marked one-off", () => {
 
 test("lines between two days: these categories', both days in, the most spent first; a group's categories", () => {
   const t = (id: string, date: string, category: string, amount: number) =>
-    ({ id, date, category, amount, account: "", payee: "", split: "", items: [], key: "", note: "", one_off: false }) as Txn;
+    ({
+      id,
+      date,
+      category,
+      amount,
+      account: "",
+      payee: "",
+      split: "",
+      items: [],
+      key: "",
+      note: "",
+      one_off: false,
+      type: "",
+      ownerBy: "",
+      event: "",
+      eventName: "",
+    }) as Txn;
   const txns = [
     t("a", "2001-07-01", "food", -20),
     t("b", "2001-07-31", "food", -50),
@@ -1593,7 +1615,7 @@ test("the search bar offers any text, the fields named, and values the lines hol
   const opts = (text: string, draft = "") =>
     shape.searchSuggest(text, draft, lines, groups).map((o) => [o.kind, o.field, o.value, o.label]);
   // nothing typed: every field
-  assert.equal(shape.searchSuggest("", "", lines, groups).filter((o) => o.kind === "field").length, 20);
+  assert.equal(shape.searchSuggest("", "", lines, groups).filter((o) => o.kind === "field").length, 23);
   // "cat": any text, the fields whose names hold it, then values, the commonest first
   assert.deepEqual(opts("cat"), [
     ["any", "", "cat", "Any text holds cat"],
@@ -1704,4 +1726,197 @@ test("search sorts by any field, newest first among equals", () => {
   assert.deepEqual(by("account"), ["t2", "t1", "t3"]); // card, card (newest first), checking
   assert.deepEqual(by("group"), ["t3", "t1", "t2"]);
   assert.deepEqual(by("oneOff", true)[0], "t2");
+});
+
+// hobby is a type filed under who it was for (owners.py): kids and family are who.
+const OWNED_LINES = [
+  [
+    "txn_id",
+    "date",
+    "account_id",
+    "amount",
+    "payee_raw",
+    "payee_text",
+    "key",
+    "category",
+    "splits",
+    "type",
+    "type_splits",
+    "owner",
+    "owner_by",
+    "event",
+    "items",
+    "status",
+  ],
+  [
+    "t1",
+    "2026-03-01",
+    "card",
+    -30,
+    "QUILL & INK",
+    "",
+    "QUILL & INK",
+    "kids",
+    "",
+    "hobby",
+    "",
+    "kids",
+    "you",
+    "lake",
+    "",
+    "decided",
+  ],
+  ["t2", "2026-03-02", "card", -20, "QUILL & INK 2", "", "QUILL & INK", "hobby", "", "hobby", "", "", "ask", "", "", "decided"],
+  [
+    "t3",
+    "2026-03-03",
+    "card",
+    -60,
+    "PAGE TURNER BOOKS",
+    "",
+    "PAGE TURNER BOOKS",
+    "kids",
+    "kids -30.00; family -10.00; household -20.00",
+    "hobby",
+    "hobby -30.00; hobby -10.00; household -20.00",
+    "kids",
+    "you",
+    "lake",
+    '[["hobby", "Glue", -8, "i1"], ["household", "Soap", -20, "i2"]]',
+    "decided",
+  ],
+  ["t4", "2026-03-04", "card", -50, "ACME GROCER", "", "ACME GROCER", "food", "", "food", "", "", "", "", "", "open"],
+];
+const HAPPENED = [
+  ["event_id", "name", "date", "lines", "total", "by_type", "by_line_item"],
+  ["lake", "The lake", "2026-03-02", 2, 90, '{"hobby": 70, "household": 20}', '{"kids": 60, "household": 20, "family": 10}'],
+  ["fair", "Fair", "2026-08-01", 0, 0, "{}", "{}"],
+];
+
+test("a line filed under who it was for carries what it is, how its owner was found and its event", () => {
+  const txns = shape.parseTransactions(OWNED_LINES, HAPPENED);
+  const of = (id: string) => txns.filter((t) => t.id === id).map((t) => [t.category, t.type, t.amount, t.ownerBy, t.eventName]);
+  assert.deepEqual(of("t1"), [["kids", "hobby", -30, "you", "The lake"]]);
+  assert.deepEqual(of("t2"), [["hobby", "hobby", -20, "ask", ""]]);
+  // a split line: one row per part, each with its type; an order's items go with the part of their type
+  assert.deepEqual(of("t3"), [
+    ["kids", "hobby", -30, "you", "The lake"],
+    ["family", "hobby", -10, "you", "The lake"],
+    ["household", "household", -20, "you", "The lake"],
+  ]);
+  assert.deepEqual(
+    txns.filter((t) => t.id === "t3").map((t) => t.items.map((i) => i.name)),
+    [["Glue"], ["Glue"], ["Soap"]],
+  );
+  // a Reports tab from before types: each line is its own type
+  const old = shape.parseTransactions(OWNED_LINES.map((r) => r.slice(0, 9)));
+  assert.deepEqual(
+    old.map((t) => t.type),
+    old.map((t) => t.category),
+  );
+  // the lines of a type, whoever they are filed under, beside a category's own
+  const ids = (list: Txn[]) => list.map((t) => t.id + ":" + t.category).sort();
+  assert.deepEqual(ids(shape.linesBetween(txns, "2026-03-01", "2026-03-31", [], ["hobby"])), [
+    "t1:kids",
+    "t2:hobby",
+    "t3:family",
+    "t3:kids",
+  ]);
+  assert.deepEqual(ids(shape.linesBetween(txns, "2026-03-01", "2026-03-31", ["kids"])), ["t1:kids", "t3:kids"]);
+});
+
+test("the line page is given a split as it is written: by type, a part naming its own owner", () => {
+  const line = shape.findLine(OWNED_LINES, "t3")!;
+  assert.deepEqual([line.type, line.owner, line.ownerBy, line.event], ["hobby", "kids", "you", "lake"]);
+  assert.deepEqual(line.typeParts, [
+    ["hobby", -30], // filed under the line's owner
+    ["hobby@family", -10], // filed under someone else: the part says who
+    ["household", -20],
+  ]);
+  const whole = shape.findLine(OWNED_LINES, "t1")!;
+  assert.deepEqual([whole.category, whole.type, whole.typeParts], ["kids", "hobby", []]);
+});
+
+test("review's lines: the open ones, or with who the ones waiting to be told who they were for", () => {
+  assert.deepEqual(
+    shape.reviewLines(OWNED_LINES, "QUILL & INK", [], true).map((l) => l.id),
+    ["t2"],
+  );
+  assert.deepEqual(shape.reviewLines(OWNED_LINES, "QUILL & INK"), []);
+  assert.deepEqual(
+    shape.reviewLines(OWNED_LINES, "ACME GROCER").map((l) => l.id),
+    ["t4"],
+  );
+});
+
+test("search finds, groups and sorts by type and by event", () => {
+  const page = shape.searchPage(OWNED_LINES, [["category", "group"]], [], HAPPENED);
+  assert.deepEqual(
+    page.events.map((e) => [e.id, e.name, e.total, e.byType[0]]),
+    [
+      ["lake", "The lake", 90, ["hobby", 70]],
+      ["fair", "Fair", 0, undefined],
+    ],
+  );
+  const found = (q: Partial<SearchQuery["text"]>) =>
+    page.lines
+      .filter(shape.compileSearch({ text: q }, page.groups).test)
+      .map((l) => l.id)
+      .sort();
+  assert.deepEqual(found({ type: "^hobby$" }), ["t1", "t2", "t3"]); // a split line by any part's type
+  assert.deepEqual(found({ type: "^household$" }), ["t3"]);
+  assert.deepEqual(found({ event: "lake" }), ["t1", "t3"]); // by the event's name or id
+  assert.deepEqual(found({ ownerBy: "^ask$" }), ["t2"]);
+  assert.deepEqual(
+    shape.groupSearch(page.lines, "event", page.groups).map((g) => [g.key, g.lines.length]),
+    [
+      ["The lake", 2],
+      ["", 2],
+    ],
+  );
+});
+
+test("spending over time by type: what was filed under who it was for counts under what was bought", () => {
+  const book = shape.budgetBook(
+    [],
+    [
+      ["date", "category", "spend", "one_off"],
+      ["2026-03-01", "kids", 90, 40],
+      ["2026-03-02", "food", 50, 0],
+      ["2026-03-03", "hobby", 20, 0], // no owner yet: under its own name either way
+    ],
+    [],
+    [
+      ["category", "group"],
+      ["kids", "family"],
+      ["food", "home"],
+      ["hobby", "fun"],
+    ],
+    [],
+    [],
+    [],
+    [],
+    [
+      ["date", "category", "type", "spend", "one_off"],
+      ["2026-03-01", "kids", "hobby", 60, 40],
+    ],
+  );
+  const by = (lens: "category" | "type", opts = {}) => {
+    const d = shape.spendingOverTime(book, lens, opts);
+    return [d.keys.map((k) => k + " " + d.values[k][0]), d.totals];
+  };
+  assert.deepEqual(by("category"), [["kids 90", "food 50", "hobby 20"], [160]]);
+  assert.deepEqual(by("type"), [["hobby 80", "food 50", "kids 30"], [160]]); // the same total, cut another way
+  assert.deepEqual(by("type", { withoutOneOffs: true }), [["food 50", "hobby 40", "kids 30"], [120]]);
+  // a book from before types has nothing to move
+  const old = shape.budgetBook(
+    [],
+    [
+      ["date", "category", "spend"],
+      ["2026-03-01", "kids", 90],
+    ],
+    [],
+    [],
+  );
+  assert.deepEqual(shape.spendingOverTime(old, "type", {}).keys, ["kids"]);
 });

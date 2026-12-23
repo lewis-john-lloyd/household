@@ -242,3 +242,29 @@ Status, Settings, and shows at the next run. A second edit of a saved setting sa
 value, not the ledger's, since ingest applies change sets in order (`parameterWas`); a saved change set
 discarded after that makes the second one stale, and ingest refuses it with the reason.
 
+## 17. What a line is, who it was for and what it was part of are three facts
+
+**Decided.** A line's category was being asked three things: what was bought, which budget line pays, and
+what happening it belonged to. They are kept apart (`owners.py`). Categorization still says what a line is,
+and that is its **type**. For most lines the type is also the line item that pays. For the types the
+household's `owned_types` setting names, from the day in `owned_from`, it is not: such a line is filed under
+its **owner**, the line item it was for, and keeps its type beside it. The owner is the first of: a person's
+answer for the line (a `txn_corrections` row, field `owner`), a standing answer for its merchant
+(`proposal_decisions`, kind `owner`), the `default_owner` setting, and failing all three the line stays
+under its type's name and Review asks who it was for. An **event** is a named happening with a day (the
+`events` table) that a line is tagged with by hand (field `event`); the tag changes neither the line's line
+item nor the day it counts on. A category in `retired_categories` is asked about again from `owned_from`.
+
+**Why.** With one label, a meal out on a child's tournament weekend was either a meal or the child's
+activity, chosen differently each time, so neither total could be trusted. A line item should say who or
+what context pays; what was bought is a property of the merchant or the receipt and can be inferred; an
+event cuts across both and across years. Keeping the owner as the category means budgets, flows and the
+spending chart need no second code path: they read `category` as before, and the type is one more column
+for the views that want it (Cashflow and Over time by type, Search, an event's breakdown).
+
+**Cost.** Every line of an owned type needs an answer no merchant can give, so Review has a second kind of
+question; a standing answer per merchant and a default keep that short, at the price of some lines filed by
+habit. A split's parts share the line's owner unless a part names its own (`type@owner`). An event's cost
+counts each line on the day it was paid: a trip booked a year ahead is in that year's budget, not the
+trip's. Counting it in the event's year, with the booking held as prepaid, was considered and set aside.
+

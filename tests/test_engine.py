@@ -707,13 +707,14 @@ def test_the_retirement_simulation_is_kept_while_nothing_it_rests_on_changes(ses
 
 
 def test_compute_says_when_the_receipt_exporter_last_ran_and_when_it_has_stopped(session, monkeypatch):
-    from datetime import date, timedelta
+    from datetime import datetime, timedelta, timezone
 
     drop(session, "accounts_seed.csv", "text/csv")
     engine.ingest_inbox(session, session.root, run_id="run-1", log=None)
 
     def said(days_ago):
-        ran = (date.today() - timedelta(days=days_ago)).isoformat() + "T07:00:00"
+        # the engine's day is UTC's: the machine's own date is a day behind it every evening west of there
+        ran = (datetime.now(timezone.utc).date() - timedelta(days=days_ago)).isoformat() + "T07:00:00"
         return {"ran_at": ran, "receipts": 1, "receipts_7d": 4, "unreadable": 0}
 
     monkeypatch.setattr(inbox, "write_receipt_searches", lambda drive, searches: 1)

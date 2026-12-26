@@ -94,4 +94,8 @@ jobs:
       - run: npm run build
       - run: npm install --no-save playwright@1.56.0
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser
+      # the spec reporter for the log, and each failure as an annotation that can be read without it
+      - run: >-
+          node --test --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=./test/annotate.mjs --test-reporter-destination=stdout
+          test/browser/editor.browser.js

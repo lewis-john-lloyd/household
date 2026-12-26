@@ -54,7 +54,7 @@ function runner(ok, fail) {
   } });
 }
 window.google = { script: { run: runner(null, null),
-                            url: { getLocation: function (f) { setTimeout(function () { f(window.__location || { parameter: {} }); }, 0); } } },
+                            url: { getLocation: function (f) { setTimeout(function () { f(window.__location || { parameter: {} }); window.__opened = true; }, 0); } } },
   charts: { load: function () {}, setOnLoadCallback: function (f) { setTimeout(f, 0); } } };
 `;
 
@@ -77,6 +77,8 @@ async function open(setup, { now } = {}) {
   await page.route("https://fonts.googleapis.com/**", (r) => r.fulfill({ contentType: "text/css", body: "" }));
   await page.route("http://views.test/", (r) => r.fulfill({ contentType: "text/html", body: HTML }));
   await page.goto("http://views.test/");
+  // the page picks its first view a moment after it loads: a click before that would be undone by it
+  await page.waitForFunction(() => window.__opened);
   page.errors = errors;
   return page;
 }

@@ -362,6 +362,35 @@ test("an owner and an event are edits of their own: one per merchant, one per ev
   assert.notEqual(owner, edits.editTarget({ kind: "line", txn_id: "t1", field: "category", value: "hobby" }));
 });
 
+test("a merchant edit is checked as ingest checks it, and a merchant holds one answer and one merge", () => {
+  const every = { kind: "merchant", key: "ACME GROCER", answer: "every", category: "food", sweep: "TRUE" };
+  assert.deepEqual(edits.editProblems(every), []);
+  assert.deepEqual(edits.editProblems({ kind: "merchant", key: "ACME GROCER", answer: "ask" }), []);
+  assert.deepEqual(edits.editProblems({ kind: "merchant", key: "ACME GROCER", answer: "none" }), []);
+  assert.deepEqual(edits.editProblems({ kind: "merchant", key: "", answer: "sometimes" }), [
+    "key is empty",
+    'answer "sometimes" is not every, ask or none',
+  ]);
+  assert.deepEqual(edits.editProblems({ kind: "merchant", key: "ACME GROCER", answer: "every" }), [
+    "an answer for every line needs a category",
+  ]);
+  assert.deepEqual(edits.editProblems({ kind: "merchant", key: "ACME GROCER", answer: "none", category: "food" }), [
+    "no standing answer has no category",
+  ]);
+  assert.deepEqual(edits.editProblems({ kind: "merchant", key: "ACME GROCER", answer: "ask", sweep: "TRUE" }), [
+    "sweep is TRUE with an answer for every line, or left out",
+  ]);
+  assert.deepEqual(edits.editProblems({ kind: "merchant_merge", key: "ACME GROCER", same_as: "acme grocer" }), [
+    "same_as must be another key",
+  ]);
+  assert.deepEqual(edits.editProblems({ kind: "merchant_merge", key: "ACME GROCER", same_as: "" }), []);
+  assert.equal(edits.editTarget(every), edits.editTarget({ kind: "merchant", key: "acme grocer", answer: "none" }));
+  assert.notEqual(
+    edits.editTarget(every),
+    edits.editTarget({ kind: "merchant_merge", key: "ACME GROCER", same_as: "WILLOW ST" }),
+  );
+});
+
 test("a person edit is checked as ingest checks it, and a new person's id is their name", () => {
   const sam = { kind: "person", person_id: "sam", name: "Sam", role: "child", birth_date: "2001-02-03", line_items: "kids" };
   assert.deepEqual(edits.editProblems(sam), []);

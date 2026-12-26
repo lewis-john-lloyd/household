@@ -210,6 +210,16 @@ def test_review_asks_who_an_owned_line_was_for_and_compute_files_it_there(sessio
     assert (out[("category", "kids")], out[("type", "hobby")]) == (50, 50)
     assert ("type", "kids") not in out.index and ("category", "hobby") not in out.index
     assert any("1 events, 1 lines tagged" in line for line in lines)
+    known = report("merchants").set_index("key")
+    assert known.loc["QUILL & INK", ["answer", "filed", "owner", "lines", "total", "by_hand"]].tolist() == [
+        "",
+        "hobby",
+        "kids",
+        2,
+        -50,
+        2,
+    ]
+    assert any("merchants: 2 since" in line for line in lines)
     assert report("people")[["person_id", "role", "birth_date", "line_items"]].values.tolist() == [
         ["alex", "adult", "", ""],
         ["sam", "child", "2001-02-03", "kids, media"],

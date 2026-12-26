@@ -7,7 +7,7 @@ import { join } from "node:path";
 const read = (name: string) => readFileSync(join(__dirname, "..", "src", name + ".js"), "utf8");
 const page = new Function(
   ["shape", "budgetview", "edits", "wealth", "medical", "afteredits"].map(read).join("\n") +
-    "\nreturn { homePage, medicalPage, medicalAfter, homeTestsAfter, homeProjectsAfter, monthsOn, eventsAfter, eventsNear, peopleAfter, ageOn };",
+    "\nreturn { homePage, medicalPage, medicalAfter, homeTestsAfter, homeProjectsAfter, monthsOn, eventsAfter, eventsNear, peopleAfter, ageOn, merchantsAfter };",
 )() as {
   homePage: (tabs: Record<string, unknown[][]>) => HomePage;
   medicalPage: (tabs: Record<string, unknown[][]>) => MedicalPage;
@@ -28,6 +28,7 @@ const page = new Function(
   eventsNear: <E extends { name: string; date: string }>(events: E[], day: string) => E[];
   peopleAfter: (people: Omit<PersonAfter, "unrun">[], edits: EditInHand[]) => PersonAfter[];
   ageOn: (born: string, day: string) => number | null;
+  merchantsAfter: (rows: Record<string, string>[], edits: EditInHand[]) => MerchantAfter[];
 };
 const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, "..", "..", "..", "tests", "fixtures", name), "utf8"));
 const inHand = (edits: Record<string, string>[], saved: boolean): EditInHand[] => edits.map((edit) => ({ edit, saved }));
@@ -190,6 +191,64 @@ test("home projects: payments and papers in hand move each project's sums, where
     ["Gutters"],
   );
   assert.equal(got.events.filter((e) => e.description === "Final")[0].project, "Deck"); // "deck" is Deck
+});
+
+test("merchants: an answer changed, a key merged or split off shows at once, most lines first", () => {
+  const row = (key: string, more: Record<string, string>) => ({ key, answer: "", category: "", lines: "0", total: "0", ...more });
+  const ran = [
+    row("ACME GROCER", {
+      answer: "every",
+      category: "food",
+      lines: "40",
+      total: "-900",
+      first: "2001-01-05",
+      last: "2001-06-01",
+      by_hand: "3",
+    }),
+    row("QUILL & INK", {
+      answer: "ask",
+      category: "hobby",
+      lines: "6",
+      total: "-60",
+      first: "2001-02-01",
+      last: "2001-03-01",
+      merged: "QUILLINK ONLINE",
+    }),
+    row("WILLOW ST", { filed: "household", lines: "2", total: "-20", first: "2001-01-01", last: "2001-01-09", open: "1" }),
+  ];
+  assert.deepEqual(
+    page.merchantsAfter(ran, []).map((m) => [m.key, m.answer, m.lines, m.merged.join("+"), m.unrun]),
+    [
+      ["ACME GROCER", "every", 40, "", ""],
+      ["QUILL & INK", "ask", 6, "QUILLINK ONLINE", ""],
+      ["WILLOW ST", "", 2, "", ""],
+    ],
+  );
+  const got = page.merchantsAfter(
+    ran,
+    inHand(
+      [
+        { kind: "merchant", key: "ACME GROCER", answer: "ask" }, // asked line by line: the category stays as the guess
+        { kind: "merchant", key: "QUILL & INK", answer: "every", category: "gifts", sweep: "TRUE" },
+        { kind: "owner", key: "quill & ink", owner: "Kids" },
+        { kind: "merchant_merge", key: "WILLOW ST", same_as: "QUILL & INK" },
+        { kind: "merchant_merge", key: "QUILLINK ONLINE", same_as: "" },
+        { kind: "payee", key: "PAGE TURNER BOOKS", category: "media" },
+      ],
+      false,
+    ),
+  );
+  assert.deepEqual(
+    got.map((m) => [m.key, m.answer, m.category, m.owner, m.lines, m.total, m.first, m.merged.join("+"), m.unrun]),
+    [
+      ["ACME GROCER", "ask", "food", "", 40, -900, "2001-01-05", "", "staged"],
+      ["QUILL & INK", "every", "gifts", "kids", 8, -80, "2001-01-01", "WILLOW ST", "staged"],
+      ["PAGE TURNER BOOKS", "every", "media", "", 0, 0, "", "", "staged"],
+      ["QUILLINK ONLINE", "", "", "", 0, 0, "", "", "staged"],
+    ],
+  );
+  const none = page.merchantsAfter(ran, inHand([{ kind: "merchant", key: "ACME GROCER", answer: "none" }], true))[0];
+  assert.deepEqual([none.answer, none.category, none.unrun], ["", "", "saved"]);
 });
 
 test("people: one added, changed or removed shows at once, adults first and then the oldest", () => {

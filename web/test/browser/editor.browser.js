@@ -1740,6 +1740,7 @@ test("each editor part lives on the page it is about, in that page's submenu", a
     "Search",
     "Events",
     "Review",
+    "Merchants",
     "Payee rules",
     "Duplicates",
   ]);
@@ -4990,6 +4991,66 @@ test("alerts: each line item is set for people or for no one, and the people are
     "alert_recipient:alex": ["", { value: "alex@example.com" }],
   });
   assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("merchants: how each is decided; one switched to line by line and back over its lines, an answer taken back, keys merged and split", async () => {
+  const page = await open(
+    "window.__location = { parameter: { view: 'edit', tab: 'merchants' } };" +
+      OWNERS +
+      "window.__answers.getMerchants = [" +
+      "{ key: 'ACME GROCER', answer: 'every', category: 'food', filed: 'food', owner: '', lines: '40', total: '-900', first: '2001-01-05'," +
+      "  last: '2001-06-01', open: '0', by_hand: '3', by_answer: '37', decided: 'your decision', merged: '', example: 'ACME GROCER 12', swept: '' }," +
+      "{ key: 'QUILL & INK', answer: 'ask', category: 'hobby', filed: 'hobby', owner: 'kids', lines: '6', total: '-60', first: '2001-02-01'," +
+      "  last: '2001-03-01', open: '2', by_hand: '4', decided: 'you', merged: 'QUILLINK ONLINE', example: 'QUILL & INK 3', swept: '' }," +
+      "{ key: 'WILLOW ST', answer: '', category: '', filed: 'household', owner: '', lines: '2', total: '-20', first: '2001-01-01'," +
+      "  last: '2001-01-09', open: '0', by_hand: '0', decided: 'model', merged: '', example: 'WILLOW ST CAFE', swept: '' }];",
+  );
+  await page.waitForSelector("#edit:not([hidden]) .md-list .md-row");
+  assert.ok((await page.$$eval("#edit-tabs button", (b) => b.map((x) => x.textContent))).includes("Merchants"));
+  assert.deepEqual(await page.$$eval(".md-row", (r) => r.map((x) => x.textContent)), [
+    "ACME GROCEREvery line: Food · 40 lines, -$900.00", // leak-guard: allow (made up)
+    "QUILL & INKAsked line by line · 6 lines, -$60.00", // leak-guard: allow (made up)
+    "WILLOW STMostly Household · 2 lines, -$20.00", // leak-guard: allow (made up)
+  ]);
+  const its = "section.editor-section:has(> h3:text-is('How its lines are decided'))";
+  // one category to line by line: the page says how many lines are asked about again
+  await page.click(".md-row:has-text('ACME GROCER')");
+  await page.selectOption(its + " label:has-text('Its lines') select", "ask");
+  assert.match(await page.textContent(its), /The 37 lines its answer decides will each be asked about in Review/);
+  await page.click(its + " button:text-is('Keep')");
+  assert.deepEqual(await staged(page), ["merchant ACME GROCER: asked line by line"]);
+  assert.match(await page.textContent(".md-detail .facts"), /Asked line by line/); // shows at once
+  // line by line to one category: given over the lines answered one by one unless that is unticked
+  await page.click(".md-row:has-text('QUILL & INK')");
+  await page.selectOption(its + " label:has-text('Its lines') select", "every");
+  assert.match(await page.textContent(its), /Also the 4 lines answered one by one/);
+  assert.equal(await page.isChecked(its + " input[type=checkbox]"), true);
+  await page.click(its + " button:text-is('Keep')");
+  // a merchant's answer taken back
+  await page.click(".md-row:has-text('ACME GROCER')");
+  await page.selectOption(its + " label:has-text('Its lines') select", "none");
+  await page.click(its + " button:text-is('Keep')");
+  assert.deepEqual(await page.evaluate(() => Object.values(window.staged).map((s) => s.edit)), [
+    { kind: "merchant", key: "ACME GROCER", answer: "none" },
+    { kind: "merchant", key: "QUILL & INK", answer: "every", category: "hobby", sweep: "TRUE" },
+  ]);
+  // two keys that are one merchant: merged, the lines count under the other at once; a merged key split off again
+  const same = "section.editor-section:has(> h3:text-is('The same merchant'))";
+  await page.click(".md-row:has-text('WILLOW ST')");
+  await page.click(same + " button:text-is('Merge')");
+  assert.equal(await page.textContent(same + " .error"), "Choose the merchant it is the same as.");
+  await page.selectOption(same + " select", "QUILL & INK");
+  await page.click(same + " button:text-is('Merge')");
+  const rows = await page.$$eval(".md-row", (r) => r.map((x) => x.textContent));
+  assert.equal(rows.length, 2);
+  assert.match(rows.join("|"), /QUILL & INKEvery line: Hobby · 8 lines, -\$80\.00/); // leak-guard: allow (made up)
+  assert.match(await page.textContent(".md-detail .facts"), /Also countsQUILLINK ONLINE, WILLOW ST/);
+  await page.click(same + " .merged-keys li:has-text('QUILLINK ONLINE') button");
+  assert.deepEqual((await staged(page)).slice(2), [
+    "merchant WILLOW ST: the same as QUILL & INK",
+    "merchant QUILLINK ONLINE: on its own",
+  ]);
   await page.close();
 });
 

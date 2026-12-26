@@ -9,6 +9,7 @@ var EDIT_HOME: Record<string, string> = {
   rules: "flows",
   duplicates: "flows",
   events: "flows",
+  merchants: "flows",
   transaction: "flows",
   categories: "budget",
   withholding: "taxes",
@@ -27,6 +28,7 @@ var PAGE_PARTS: Record<string, string[][]> = {
     ["search", "Search"],
     ["edit:events", "Events"],
     ["edit:review", "Review"],
+    ["edit:merchants", "Merchants"],
     ["edit:rules", "Payee rules"],
     ["edit:duplicates", "Duplicates"],
   ],
@@ -146,6 +148,7 @@ function redrawEditor() {
       withholding: drawWithholding,
       duplicates: drawDuplicates,
       events: drawEvents,
+      merchants: drawMerchants,
       people: drawPeople,
     }) as Record<string, (body: HTMLElement) => void>
   )[editTab](body);

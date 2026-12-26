@@ -268,3 +268,10 @@ habit. A split's parts share the line's owner unless a part names its own (`type
 counts each line on the day it was paid: a trip booked a year ahead is in that year's budget, not the
 trip's. Counting it in the event's year, with the booking held as prepaid, was considered and set aside.
 
+## 18. A merchant is the unit a person corrects, and its history follows
+
+**Decision.** What a person says about a merchant is kept as answers about its key (`proposal_decisions`), and each changes every line the merchant has, past and to come, at the next run (`merchants.py`, `categorize.py`). A merchant's lines are one category (`category`), or each asked about (`merchant_ask`), or nothing standing (the answer rejected). Keys said to be one merchant (`merchant_merge`) count under one key from the first step of categorization, so review, answers, owners and recurring charges all see one merchant. An every-line answer can be given over the answers its lines already have (`merchant_sweep`, with its moment): a line's answer recorded before the moment gives way, one recorded after stands.
+
+**Why.** A store answered once as one category and later found to be mixed left its whole history filed wrong, with no way to reopen it short of finding each line; and the other way round, lines answered one by one stayed as they were when the store turned out to be one thing. Order of precedence alone could not say which was meant, since a line's own answer always won. Dating the merchant's answer against the line's makes the later word stand without deleting the earlier one, and taking the merchant's answer back restores every line's own.
+
+**Cost.** A sweep gives way to nothing but time, so a deliberate exception made before it is swept with the rest and has to be made again. A merge changes the key recurring charges and owner answers are looked up by: what was said of the merged key stops applying until it is said of the other.

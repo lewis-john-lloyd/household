@@ -17,6 +17,14 @@ row a person would otherwise have typed:
   owner            who a merchant's lines of an owned  -> proposal_decisions (kind owner)
                    type are for, until a line says
                    otherwise; blank takes it back
+  merchant         how a merchant's lines are          -> proposal_decisions (kinds category
+                   decided: every line one category,      and merchant_ask; with sweep TRUE,
+                   each line asked about, or none;        merchant_sweep)
+                   sweep TRUE gives an every-line
+                   answer over its lines' own
+  merchant_merge   a merchant key whose lines count    -> proposal_decisions (kind
+                   under another's (same_as), or          merchant_merge)
+                   blank same_as to separate it
   event            a named happening and its day, to   -> events (the latest row for the
                    tag lines with; remove TRUE takes      event_id stands)
                    it out
@@ -111,7 +119,7 @@ import pandas as pd
 
 from .common import ParseError, Result
 from .. import allocation, budget_checks, categorize, compute, giving, hometests, medical, schema, settings, tax
-from .. import decisions, owners, people
+from .. import decisions, merchants, owners, people
 
 NAME = "changes"
 FORMAT = "household_changes"
@@ -154,6 +162,8 @@ KINDS = {
     "budget_line_name": ({"line", "name"}, set()),
     "recipient": ({"key", "deductible"}, set()),
     "owner": ({"key", "owner"}, set()),
+    "merchant": ({"key", "answer"}, {"category", "sweep"}),
+    "merchant_merge": ({"key", "same_as"}, set()),
     "event": ({"event_id", "name", "date"}, {"note", "remove"}),
     "person": ({"person_id", "name", "role"}, {"birth_date", "line_items", "note", "remove"}),
     "recipient_merge": ({"key", "same_as"}, set()),
@@ -178,6 +188,8 @@ MERCHANT_KINDS = (
     "recipient",
     "recipient_merge",
     "owner",
+    "merchant",
+    "merchant_merge",
 )
 LINE_FIELDS = ("category", "split", "note", "one_off", "void", "owner", "event")
 EVENT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,59}$")
@@ -347,7 +359,19 @@ def _values(kind, e):
             out.append(f"looks_right {e['looks_right']!r} is not yes or no")
     if kind == "subscription" and e["subscription"] not in ("yes", "no"):
         out.append("subscription must be yes or no")
-    if kind in ("recurring_merge", "recipient_merge") and _merge_key(e["same_as"]) == _merge_key(e["key"]):
+    if kind == "merchant":
+        category, sweep = e.get("category", ""), e.get("sweep", "")
+        if e["answer"] not in merchants.ANSWERS:
+            out.append(f"answer {e['answer']!r} is not every, ask or none")
+        elif e["answer"] == merchants.EVERY and not category:
+            out.append("an answer for every line needs a category")
+        elif e["answer"] == "none" and category:
+            out.append("no standing answer has no category")
+        if sweep not in ("", "TRUE") or (sweep and e["answer"] != merchants.EVERY):
+            out.append("sweep is TRUE with an answer for every line, or left out")
+    if kind in ("recurring_merge", "recipient_merge", "merchant_merge") and _merge_key(e["same_as"]) == _merge_key(
+        e["key"]
+    ):
         out.append("same_as must be another key")
     if kind == "recurring_name" and (len(e["name"]) > 60 or any(ord(c) < 32 for c in e["name"])):
         out.append("name must be at most 60 characters on one line")
@@ -664,6 +688,15 @@ def _describe(e):
         return f"recipient {e['key']}: " + ("deductible" if e["deductible"] == "yes" else "not deductible")
     if kind == "owner":
         return f"owner {e['key']}: " + (f"for {e['owner'].strip()}" if e["owner"].strip() else "asked again")
+    if kind == "merchant":
+        if e["answer"] == merchants.EVERY:
+            over = ", its lines' own answers too" if e.get("sweep") == "TRUE" else ""
+            return f"merchant {e['key']}: every line {e['category']}{over}"
+        return f"merchant {e['key']}: " + (
+            "asked line by line" if e["answer"] == merchants.ASK else "no standing answer"
+        )
+    if kind == "merchant_merge":
+        return f"merchant {e['key']}: " + (f"the same as {e['same_as']}" if e["same_as"].strip() else "on its own")
     if kind == "event":
         return f"event {e['event_id']}: " + (
             "removed" if e.get("remove") == "TRUE" else f"{e['name'].strip()} on {e['date']}"
@@ -841,6 +874,36 @@ def _rows(edits, at):
             )
         elif kind == "owner":
             add("proposal_decisions", owners.decision(_merge_key(e["key"]), e["owner"], at))
+        elif kind == "merchant":
+            category = e.get("category", "")
+            said = [(categorize.ASK_KIND, categorize.ASK_KIND, e["answer"] == merchants.ASK, "")]
+            if category or e["answer"] == "none":  # the one category, or none: an asked merchant may keep its guess
+                said.insert(0, ("payee", categorize.DECISION_KIND, bool(category), category))
+            if e.get("sweep") == "TRUE":
+                said.append((categorize.SWEEP_KIND, categorize.SWEEP_KIND, True, at))
+            for prefix, decision_kind, yes, note in said:
+                add(
+                    "proposal_decisions",
+                    {
+                        "proposal_key": f"{prefix}:{_merge_key(e['key'])}",
+                        "kind": decision_kind,
+                        "decided_at": at,
+                        "decision": "approve" if yes else "reject",
+                        "note": note,
+                    },
+                )
+        elif kind == "merchant_merge":
+            into = _merge_key(e["same_as"]) if e["same_as"].strip() else ""
+            add(
+                "proposal_decisions",
+                {
+                    "proposal_key": f"{categorize.MERGE_KIND}:{_merge_key(e['key'])}",
+                    "kind": categorize.MERGE_KIND,
+                    "decided_at": at,
+                    "decision": "approve" if into else "reject",
+                    "note": into,
+                },
+            )
         elif kind == "event":
             add(
                 "events",
@@ -1145,6 +1208,12 @@ def check(edits, read):
     may_own = owners.may_own(known, settings.household(read("parameters")))
     happenings = set(owners.events_in_force(read("events"))["event_id"])
     happenings |= {e["event_id"] for e in edits if e["kind"] == "event" and e.get("remove") != "TRUE"}
+    joined = dict(decisions.approved_notes(read("proposal_decisions"), categorize.MERGE_KIND, upper=True))
+    for e in edits:  # as this change set leaves the merges
+        if e["kind"] == "merchant_merge" and e["same_as"].strip():
+            joined[_merge_key(e["key"])] = _merge_key(e["same_as"])
+        elif e["kind"] == "merchant_merge":
+            joined.pop(_merge_key(e["key"]), None)
     problems = []
     for n, e in enumerate(edits, start=1):
         kind, wrong = e["kind"], []
@@ -1202,6 +1271,15 @@ def check(edits, read):
             paid |= set(jobs["person"].astype(str)) if len(jobs) else set()
             if e["person"] not in paid:
                 wrong.append(f"no pay stubs or jobs for {e['person']}")
+        elif kind == "merchant" and category and category not in known:
+            wrong.append(f"not a category: {category}")
+        elif kind == "merchant_merge" and e["same_as"].strip():
+            at, seen = _merge_key(e["same_as"]), set()
+            while at in joined and at not in seen and at != _merge_key(e["key"]):
+                seen.add(at)
+                at = joined[at]
+            if at == _merge_key(e["key"]):
+                wrong.append(f"{e['same_as']} already counts under {e['key']}: that would be a circle")
         elif kind == "owner" and e["owner"].strip() and e["owner"].strip().lower() not in may_own:
             wrong.append(f"not a line item to give it to: {e['owner']}")
         elif kind in ("payee", "alias") and category not in known:

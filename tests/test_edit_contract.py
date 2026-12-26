@@ -129,6 +129,16 @@ SAMPLES = {
         {"event_id": "2026-07-04_lake", "name": "The lake", "date": "2026-07-05", "remove": "TRUE"},
         {"event_id": "2026-08-01_fair", "name": "Fair", "date": "2026-08-01"},
     ],
+    "merchant": [
+        {"key": "ACME GROCER", "answer": "every", "category": "food", "sweep": "TRUE"},
+        {"key": "acme grocer", "answer": "none"},
+        {"key": "QUILL & INK", "answer": "ask", "category": "hobby"},
+    ],
+    "merchant_merge": [
+        {"key": "ACME GROCER", "same_as": "WILLOW ST"},
+        {"key": "acme grocer", "same_as": ""},
+        {"key": "QUILL & INK", "same_as": "PAGE TURNER BOOKS"},
+    ],
     "person": [
         {"person_id": "alex", "name": "Alex", "role": "adult"},
         {"person_id": "alex", "name": "Alex", "role": "adult", "remove": "TRUE"},

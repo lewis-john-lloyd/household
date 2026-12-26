@@ -28,6 +28,7 @@ from . import (
     logs,
     lots,
     medical,
+    merchants,
     mortgage,
     networth,
     nudges,
@@ -477,6 +478,14 @@ def _categories(c: Compute, books, categorized):
     sheets.replace_table(reports, schema.table(schema.REPORTS, "daily_types"), by_type.assign(run_id=run_id))
     happened = owners.event_totals(categorize.actual_rows(recent), read_ledger(c.ledger, "events"))
     sheets.replace_table(reports, schema.table(schema.REPORTS, "events"), happened.assign(run_id=run_id))
+    known = merchants.table(categorized, books["decisions"])
+    sheets.replace_table(reports, schema.table(schema.REPORTS, "merchants"), known.assign(run_id=run_id))
+    asked, same = int((known["answer"] == merchants.ASK).sum()), int((known["merged"] != "").sum())
+    say(
+        log,
+        f"merchants: {len(known)} since {categorize.REVIEW_FROM}, {int((known['answer'] == merchants.EVERY).sum())} "
+        f"with one answer for every line, {asked} asked line by line, {same} with other keys counted under them",
+    )
     folks = people.in_force(read_ledger(c.ledger, "people"))
     sheets.replace_table(reports, schema.table(schema.REPORTS, "people"), folks.assign(run_id=run_id))
     if len(folks):

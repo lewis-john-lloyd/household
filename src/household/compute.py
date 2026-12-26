@@ -15,6 +15,8 @@ def effective_transactions(transactions, corrections=None):
     each other, so whichever was recorded later stands, in the `split` column.
     An `owner` correction says who the line was for and an `event` correction tags it with an event
     (owners.py); a blank value takes either back.
+    answered_at is when the category or split that stands was recorded ("" for a line no one answered), so
+    an answer for the line's whole merchant given later can replace it (categorize.merchant_sweeps).
     A `void` correction with value TRUE removes the transaction, which is how a
     confirmed duplicate leaves the books without deleting a ledger row; a later
     `void` FALSE restores it.
@@ -23,6 +25,7 @@ def effective_transactions(transactions, corrections=None):
     for column in ("split", "owner", "event"):
         if column not in df:
             df[column] = ""
+    df["answered_at"] = ""
     if corrections is not None and not corrections.empty:
         latest = (
             corrections.sort_values("recorded_at", kind="stable").groupby(["txn_id", "field"], as_index=False).last()
@@ -30,6 +33,8 @@ def effective_transactions(transactions, corrections=None):
         either = latest["field"].isin(("category", "split"))
         later = latest[either].sort_values("recorded_at", kind="stable").groupby("txn_id").tail(1)
         latest = pd.concat([latest[~either], later])
+        said = later[later["value"].astype(str).str.strip() != ""].set_index("txn_id")["recorded_at"].astype(str)
+        df["answered_at"] = df["txn_id"].map(said).fillna("")
         for field in ("category", "split", "one_off", "note", "owner", "event"):
             patch = latest[latest["field"] == field].set_index("txn_id")["value"]
             mask = df["txn_id"].isin(patch.index)

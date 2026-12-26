@@ -1176,6 +1176,76 @@ def test_owners_events_and_tags_become_their_ledger_rows():
     assert "event 2026-08-01_fair: removed" in result.notes
 
 
+def test_a_merchant_edit_becomes_its_decisions_and_is_checked():
+    result = changes.parse(
+        doc(
+            {"kind": "merchant", "key": "acme  grocer", "answer": "every", "category": "food", "sweep": "TRUE"},
+            {"kind": "merchant", "key": "QUILL & INK", "answer": "ask", "category": "hobby"},
+            {"kind": "merchant", "key": "BLUE PUMP FUEL", "answer": "ask"},
+            {"kind": "merchant", "key": "WILLOW ST", "answer": "none"},
+            {"kind": "merchant_merge", "key": "PAGE TURNER", "same_as": "page turner books"},
+            {"kind": "merchant_merge", "key": "ACME WIDGETS", "same_as": ""},
+        )
+    )
+    result.check(ledger_reader(**LEDGER))
+    got = result.tables["proposal_decisions"]
+    assert got[["proposal_key", "kind", "decision", "note"]].values.tolist() == [
+        ["payee:ACME GROCER", "category", "approve", "food"],
+        ["merchant_ask:ACME GROCER", "merchant_ask", "reject", ""],
+        ["merchant_sweep:ACME GROCER", "merchant_sweep", "approve", "2026-01-31T12:00:00.000+00:00"],
+        ["payee:QUILL & INK", "category", "approve", "hobby"],
+        ["merchant_ask:QUILL & INK", "merchant_ask", "approve", ""],
+        ["merchant_ask:BLUE PUMP FUEL", "merchant_ask", "approve", ""],
+        ["payee:WILLOW ST", "category", "reject", ""],
+        ["merchant_ask:WILLOW ST", "merchant_ask", "reject", ""],
+        ["merchant_merge:PAGE TURNER", "merchant_merge", "approve", "PAGE TURNER BOOKS"],
+        ["merchant_merge:ACME WIDGETS", "merchant_merge", "reject", ""],
+    ]
+    for note in (
+        "merchant acme  grocer: every line food, its lines' own answers too",
+        "merchant QUILL & INK: asked line by line",
+        "merchant WILLOW ST: no standing answer",
+        "merchant PAGE TURNER: the same as page turner books",
+        "merchant ACME WIDGETS: on its own",
+    ):
+        assert note in result.notes
+    why = refused(
+        doc(
+            {"kind": "merchant", "key": "ACME GROCER", "answer": "every"},
+            {"kind": "merchant", "key": "QUILL & INK", "answer": "ask", "sweep": "TRUE"},
+            {"kind": "merchant", "key": "WILLOW ST", "answer": "none", "category": "food"},
+            {"kind": "merchant", "key": "BLUE PUMP FUEL", "answer": "sometimes"},
+            {"kind": "merchant_merge", "key": "PAGE TURNER", "same_as": "page turner"},
+        )
+    )
+    for reason in (
+        "an answer for every line needs a category",
+        "sweep is TRUE with an answer for every line, or left out",
+        "no standing answer has no category",
+        "answer 'sometimes' is not every, ask or none",
+        "same_as must be another key",
+    ):
+        assert reason in why
+    assert "not a category: media" in refused(
+        doc({"kind": "merchant", "key": "WILLOW ST", "answer": "every", "category": "media"})
+    )
+    # a merge that would go round in a circle, with one already in the ledger or one in the same change set
+    merged = table(
+        "proposal_decisions",
+        {
+            "proposal_key": "merchant_merge:WILLOW ST",
+            "kind": "merchant_merge",
+            "decided_at": "1",
+            "decision": "approve",
+            "note": "ACME GROCER",
+        },
+    )
+    back = {"kind": "merchant_merge", "key": "ACME GROCER", "same_as": "WILLOW ST"}
+    assert "that would be a circle" in refused(doc(back), ledger_reader(**(LEDGER | {"proposal_decisions": merged})))
+    undo = {"kind": "merchant_merge", "key": "WILLOW ST", "same_as": ""}
+    changes.parse(doc(undo, back)).check(ledger_reader(**(LEDGER | {"proposal_decisions": merged})))
+
+
 def test_a_person_becomes_a_people_row_and_is_checked():
     result = changes.parse(
         doc(

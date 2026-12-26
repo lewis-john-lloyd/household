@@ -733,6 +733,15 @@ function getReviewLines(key: string, who?: boolean): ReviewLine[] {
   return reviewLines(readTab_("categorized"), String(key || "").trim(), [], !!who);
 }
 
+/** Each merchant seen since review began, as merchants.py lists them, for the Merchants editor. */
+function getMerchants(): Row[] {
+  allow_();
+  return records(readTabsIfAny_(["merchants"]).merchants || []).map((r) => {
+    const { run_id, ...rest } = r;
+    return rest;
+  });
+}
+
 /** Everything the tax page shows (taxes.ts). */
 function getTaxes(): TaxPage {
   allow_();

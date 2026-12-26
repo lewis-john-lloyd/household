@@ -626,6 +626,30 @@ REPORTS = (
     Table("daily_types", ("date", "category", "type", "spend", "one_off", "run_id")),
     # each event with what it cost (owners.event_totals): by_type and by_line_item are JSON {name: amount}
     Table("events", ("event_id", "name", "date", "lines", "total", "by_type", "by_line_item", "run_id")),
+    # each merchant seen since review began, how its lines are decided and what was said of it (merchants.table)
+    Table(
+        "merchants",
+        (
+            "key",
+            "answer",
+            "category",
+            "filed",
+            "owner",
+            "lines",
+            "total",
+            "first",
+            "last",
+            "open",
+            "by_hand",
+            "by_answer",
+            "decided",
+            "merged",
+            "example",
+            "swept",
+            "run_id",
+        ),
+        {"answer": ("every", "ask", "")},
+    ),
     # the household's people as they stand (people.in_force), adults first
     Table("people", ("person_id", "name", "role", "birth_date", "line_items", "run_id")),
     # each investment account's money in and out each year, by kind (investments.flows)

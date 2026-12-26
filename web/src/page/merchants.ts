@@ -1,0 +1,353 @@
+// Cashflow's Merchants: every merchant seen since review began (merchants.py), how its lines are decided and what
+// was said of it. Here a merchant's answer is changed or taken back, the merchant is switched between one
+// category for every line and a question for each line, and keys that are one merchant are merged or split.
+
+var merchantRows: Row[] | null = null; // the Reports rows, loaded when the part is first opened
+
+var MERCHANT_ANSWERS: Record<string, string> = {
+  every: "One category for every line",
+  ask: "Asked line by line",
+  "": "No standing answer",
+};
+
+// The merchants as they stand with the edits in hand (afteredits.ts merchantsAfter), most lines first.
+function merchantsNow(): MerchantAfter[] {
+  return merchantsAfter(merchantRows || [], editsInHand());
+}
+
+var MERCHANT_FIELDS: ListField<MerchantAfter>[] = [
+  {
+    key: "key",
+    label: "Merchant",
+    hint: "its key, or a payee it is seen as",
+    kind: "text",
+    of: function (m) {
+      return m.key + " " + m.example + " " + m.merged.join(" ");
+    },
+  },
+  {
+    key: "filed",
+    label: "Filed as",
+    hint: "",
+    kind: "text",
+    group: true,
+    of: function (m) {
+      return m.category || m.filed;
+    },
+  },
+  {
+    key: "answer",
+    label: "Decided",
+    hint: "how its lines are decided",
+    kind: "choice",
+    choices: [
+      ["every", "One category for every line"],
+      ["ask", "Asked line by line"],
+      ["none", "No standing answer"],
+    ],
+    of: function (m) {
+      return m.answer || "none";
+    },
+  },
+  {
+    key: "owner",
+    label: "For",
+    hint: "who its lines are for",
+    kind: "text",
+    group: true,
+    of: function (m) {
+      return m.owner;
+    },
+  },
+  {
+    key: "amount",
+    label: "Total",
+    hint: "50, >50, <20 or 20..100 dollars",
+    kind: "amount",
+    of: function (m) {
+      return String(Math.abs(m.total));
+    },
+  },
+];
+
+function merchantLines(m: MerchantAfter) {
+  return (m.lines === 1 ? "1 line" : m.lines.toLocaleString("en-US") + " lines") + ", " + cents.format(m.total);
+}
+
+function drawMerchants(body: HTMLElement) {
+  if (!merchantRows) {
+    body.textContent = "Loading…";
+    call(
+      "getMerchants",
+      [],
+      function (rows) {
+        merchantRows = rows;
+        if (editTab === "merchants") redrawEditor();
+      },
+      "edit-body",
+    );
+    return;
+  }
+  masterDetail(body, {
+    items: merchantsNow(),
+    noun: "merchants",
+    unit: ["merchant", "merchants"],
+    fields: MERCHANT_FIELDS,
+    key: function (m) {
+      return m.key;
+    },
+    title: function (m) {
+      return m.key;
+    },
+    sub: function (m) {
+      var how =
+        m.answer === "every"
+          ? "Every line: " + pretty(m.category)
+          : m.answer === "ask"
+            ? "Asked line by line"
+            : m.filed
+              ? "Mostly " + pretty(m.filed)
+              : "";
+      return [how, merchantLines(m)].filter(Boolean).join(" · ");
+    },
+    section: function (m) {
+      return MERCHANT_ANSWERS[m.answer] || MERCHANT_ANSWERS[""];
+    },
+    staged: function (m) {
+      return ["merchant", "owner", "payee", "merchant_merge"]
+        .map(function (kind) {
+          return changeNote(kind + "|" + m.key);
+        })
+        .filter(Boolean)
+        .join(" ");
+    },
+    empty:
+      "Choose a merchant to change how its lines are decided, or to say it is the same merchant as another. " +
+      "The list is every merchant with a line since review began.",
+    none: "No merchants yet: the list is written by the engine's next run.",
+    detail: function (m, panel, done) {
+      var how = el("span", MERCHANT_ANSWERS[m.answer] + (m.answer === "every" ? ": " + pretty(m.category) : ""));
+      facts(panel, [
+        ["Decided", unrunMark(how, m.unrun)],
+        ["Lines", m.lines ? merchantLines(m) + (m.open ? ", " + m.open + " waiting in review" : "") : "None since review began"],
+        [
+          "Its answer decides",
+          m.answer && m.byAnswer < m.lines
+            ? m.byAnswer + " of them: a line's own answer, a payee rule or an order history decides the rest"
+            : "",
+        ],
+        ["Seen", m.first ? (m.first === m.last ? m.first : m.first + " to " + m.last) : ""],
+        ["Mostly filed as", m.filed ? pretty(m.filed) + " (" + m.decided + ")" : ""],
+        ["For", m.owner ? pretty(m.owner) : ""],
+        ["Seen as", m.example],
+        ["Also counts", m.merged.join(", ")],
+        ["Given over its lines' own answers", m.swept],
+      ]);
+      if (m.lines)
+        panel.appendChild(
+          button(
+            "Find its lines in Search",
+            function () {
+              searchState.query = { text: {}, direction: "any", recurring: "any", oneOff: "any", split: "any", status: "any" };
+              searchState.query.text.key = "^" + searchEscape(m.key);
+              searchState.range = { unit: "all", days: 90, end: "today" } as SearchRange;
+              searchState.groupBy = "";
+              searchState.shown = SEARCH_PAGE;
+              openPart("flows", "search");
+            },
+            "text",
+          ),
+        );
+      section(
+        panel,
+        "How its lines are decided",
+        "One category for every line, past and to come, or a question in Review for each line.",
+      ).appendChild(merchantAnswerForm(m, done));
+      if (ownedTypes().length)
+        section(
+          panel,
+          "Who its lines are for",
+          "For its lines of a kind filed by who it was for, until a line says otherwise.",
+        ).appendChild(merchantOwnerForm(m, done));
+      merchantSame(panel, m, done);
+    },
+  });
+}
+
+// How a merchant's lines are decided: every line one category, each line asked about, or nothing standing.
+// Going to line by line reopens the lines the one answer decided; going to one category can be given over the
+// lines answered one by one, so the whole history is filed the one way.
+function merchantAnswerForm(m: MerchantAfter, done: () => void) {
+  var form = el("form", null, "edit");
+  var answer = field(
+    form,
+    "Its lines",
+    choice(["every", "ask", "none"], m.answer || "none", {
+      every: "Are all one category",
+      ask: "Are asked about one by one",
+      none: "Have no standing answer",
+    }),
+  );
+  var category = field(form, "Category", categoryChoice(m.category, "(choose)"));
+  var over = document.createElement("input");
+  over.type = "checkbox";
+  over.checked = m.answer === "ask";
+  var overLabel = field(
+    form,
+    "Also the " + (m.byHand === 1 ? "1 line" : m.byHand + " lines") + " answered one by one",
+    over,
+  ).closest("label");
+  var note = el("p", "", "support");
+  form.appendChild(note);
+  var show = function () {
+    var a = answer.value;
+    (category.closest("label") as HTMLElement).hidden = a === "none";
+    if (overLabel) (overLabel as HTMLElement).hidden = !(a === "every" && m.byHand > 0);
+    note.textContent =
+      a === "ask" && m.answer !== "ask"
+        ? (m.byAnswer === 1 ? "The 1 line" : "The " + m.byAnswer + " lines") +
+          " its answer decides will each be asked about in Review after the next run. The category stays as the guess."
+        : a === "every" && m.byHand > 0
+          ? over.checked
+            ? "Every line is filed under the category, the ones answered one by one too. An answer given to a line later still stands."
+            : "Lines answered one by one keep their answers."
+          : a === "none" && m.answer
+            ? "Its lines go back to the engine's own guess, and Review asks about the merchant when the guess is unsure."
+            : "";
+  };
+  answer.addEventListener("change", show);
+  over.addEventListener("change", show);
+  show();
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var keep = el("button", "Keep", "filled");
+  keep.type = "submit";
+  actions.appendChild(keep);
+  var target = "merchant|" + m.key;
+  if (staged[target])
+    actions.appendChild(
+      button(
+        "Undo",
+        function () {
+          unstage(target);
+          done();
+        },
+        "text",
+      ),
+    );
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    var a = answer.value;
+    var sweep = a === "every" && m.byHand > 0 && over.checked;
+    if (a === "every" && !category.value) {
+      error.textContent = "Pick the category.";
+      return;
+    }
+    if (a === (m.answer || "none") && (a === "none" || category.value === m.category) && !sweep) {
+      error.textContent = "Nothing changed.";
+      return;
+    }
+    var edit: Edit = { kind: "merchant", key: m.key, answer: a };
+    if (a !== "none" && category.value) edit.category = category.value;
+    if (sweep) edit.sweep = "TRUE";
+    stage(
+      edit,
+      "merchant " +
+        m.key +
+        ": " +
+        (a === "every"
+          ? "every line " + pretty(category.value) + (sweep ? ", the lines answered one by one too" : "")
+          : a === "ask"
+            ? "asked line by line"
+            : "no standing answer"),
+    );
+    done();
+  };
+  form.appendChild(actions);
+  form.appendChild(error);
+  return form;
+}
+
+// Who a merchant's lines of an owned type are for (the owner edit Review makes); blank asks again.
+function merchantOwnerForm(m: MerchantAfter, done: () => void) {
+  var form = el("form", null, "edit");
+  var who = field(form, "For", ownerChoice(m.owner, "(ask in Review)"));
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var keep = el("button", "Keep", "filled");
+  keep.type = "submit";
+  actions.appendChild(keep);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    if (who.value === m.owner) {
+      error.textContent = "Nothing changed.";
+      return;
+    }
+    stage(
+      { kind: "owner", key: m.key, owner: who.value },
+      "every " + m.key + " line: " + (who.value ? "for " + pretty(who.value) : "who it was for is asked again"),
+    );
+    done();
+  };
+  form.appendChild(actions);
+  form.appendChild(error);
+  return form;
+}
+
+// The same merchant under several keys: the keys counted under this one, each split off again with a tap, and
+// a picker to count this one under another.
+function merchantSame(panel: HTMLElement, m: MerchantAfter, done: () => void) {
+  var box = section(
+    panel,
+    "The same merchant",
+    "Keys that are one merchant count under one of them everywhere: one question in Review, one answer, one recurring charge.",
+  );
+  if (m.merged.length) {
+    var list = el("ul", null, "merged-keys");
+    m.merged.forEach(function (key) {
+      var li = el("li");
+      li.appendChild(el("span", key));
+      li.appendChild(
+        button(
+          "Split off",
+          function () {
+            stage({ kind: "merchant_merge", key: key, same_as: "" }, "merchant " + key + ": on its own");
+            done();
+          },
+          "text",
+        ),
+      );
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+  }
+  var form = el("form", null, "edit");
+  var others = merchantsNow()
+    .map(function (o) {
+      return o.key;
+    })
+    .filter(function (k) {
+      return k !== m.key;
+    })
+    .sort();
+  var into = field(form, "Count " + m.key + " under", choice([""].concat(others), "", { "": "(choose a merchant)" }));
+  typeToChoose(into);
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var merge = el("button", "Merge", "filled");
+  merge.type = "submit";
+  actions.appendChild(merge);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    if (!into.value) {
+      error.textContent = "Choose the merchant it is the same as.";
+      return;
+    }
+    stage({ kind: "merchant_merge", key: m.key, same_as: into.value }, "merchant " + m.key + ": the same as " + into.value);
+    selected[editTab] = into.value;
+    done();
+  };
+  form.appendChild(actions);
+  form.appendChild(error);
+  box.appendChild(form);
+}

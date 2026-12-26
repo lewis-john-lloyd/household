@@ -13,7 +13,9 @@ Sources, first that applies wins:
                  ask only pre-fills the guess and still asks for each line (Target,
                  paper checks)
   your decision  an answer given in review for a payee: it covers every line from
-                 the same merchant (same_merchant), past and future
+                 the same merchant (same_merchant), past and future. A merchant marked
+                 to be asked about line by line (merchant_asks) is asked about each
+                 time instead, its answer kept as the guess
   waiting        a line an explanation download will name (Amazon, PayPal, Venmo,
                  Apple, Google): it keeps a provisional guess and is not asked about
                  until the export arrives (a line dated before the service's earliest
@@ -32,7 +34,10 @@ the line in review with the reason, like any open line.
 
 Lines dated before REVIEW_FROM are never asked about; they take the best guess.
 Everything else that nothing decided goes to the review tab, grouped by payee so
-one answer settles a merchant. A transfer with no partner is asked about every
+one answer settles a merchant. Keys a person said are one merchant (merchant_merges) count under
+one key from the start, so everything that goes by merchant sees one. An answer for a whole
+merchant can be given over the answers its lines already have (merchant_sweeps): a line's own
+answer recorded before it gives way, one recorded after stands. A transfer with no partner is asked about every
 time, never settled by a payee answer; money out is guessed as the household's
 unpaired_transfer_guess parameter (where such money usually goes), money in as a
 transfer.
@@ -46,6 +51,7 @@ import numpy as np
 import pandas as pd
 
 from . import explain, schema
+from .decisions import approved_notes, latest as latest_decisions
 
 REVIEW_FROM = "2025-07-01"
 THRESHOLD = 0.9
@@ -53,6 +59,8 @@ ACCEPT = ("y", "yes", "ok")
 UNPAIRED_PARAMETER = "unpaired_transfer_guess"
 ONE_BY_ONE = tuple(explain.ORDER_SERVICES)  # an unmatched line from a store with order history is asked alone
 DECISION_KIND = "category"
+MERGE_KIND, ASK_KIND, SWEEP_KIND = "merchant_merge", "merchant_ask", "merchant_sweep"
+ASKS_EACH = "merchant, asks each time"
 
 # processor prefixes in front of the merchant ("APLPAY WILLOW ST", "TST* CAFE", "SQ *SHOP")
 PREFIX = re.compile(
@@ -270,16 +278,40 @@ def rule_for(payee, date, rules):
 
 
 def payee_decisions(decisions):
-    """{payee key: category} from review answers (proposal_decisions), latest answer per key."""
-    if decisions is None or decisions.empty:
-        return {}
-    d = decisions[
-        (decisions["kind"] == DECISION_KIND)
-        & (decisions["decision"] == "approve")
-        & decisions["proposal_key"].astype(str).str.startswith("payee:")
-    ]
-    d = d.sort_values("decided_at")
-    return {str(k)[len("payee:") :]: str(v).strip() for k, v in zip(d["proposal_key"], d["note"])}
+    """{payee key: category} from review answers (proposal_decisions), latest answer per key; a later
+    answer that rejects, or names nothing, takes the key's answer back."""
+    return approved_notes(decisions, DECISION_KIND, "payee")
+
+
+def merchant_merges(decisions):
+    """{key: the key its lines count under} from the merchant_merge answers in force. A key merged into one
+    that is itself merged follows it to the end; keys merged in a circle are left as they are."""
+    into = approved_notes(decisions, MERGE_KIND, upper=True)
+    out = {}
+    for key in into:
+        seen, at = {key}, into[key]
+        while at in into and at not in seen:
+            seen.add(at)
+            at = into[at]
+        if at not in seen:
+            out[key] = at
+    return out
+
+
+def merchant_asks(decisions):
+    """The merchant keys marked to be asked about line by line (merchant_ask, the latest answer per key)."""
+    return {key for key, (yes, _) in latest_decisions(decisions, ASK_KIND).items() if yes}
+
+
+def _moment(text):
+    """A recorded time as text that sorts: its first 19 characters, a space for the T."""
+    return str(text or "").strip().replace(" ", "T")[:19]
+
+
+def merchant_sweeps(decisions):
+    """{merchant key: the moment} for the merchants whose answer was given over their lines' own answers
+    (merchant_sweep, the moment in its note): a line's answer recorded before it gives way."""
+    return {key: _moment(at) for key, at in approved_notes(decisions, SWEEP_KIND).items()}
 
 
 # --- model --------------------------------------------------------------------------------------
@@ -491,18 +523,40 @@ def categorize(
         apple_key(text) if t in named and _waiting(p) == "apple" else payee_key(text)
         for t, p, text in zip(df["txn_id"], df["payee_raw"].astype(str), df["payee_text"])
     ]
+    merged = merchant_merges(decisions)
+    if merged:
+        df["key"] = df["key"].map(lambda k: merged.get(k, k))
     unpaired = set(unpaired)
     rules, answered = _rules(payee_rules), payee_decisions(decisions)
-    answered_index = _by_first_word(answered)
+    asking, swept = merchant_asks(decisions), merchant_sweeps(decisions)
+    answered_index = _by_first_word(set(answered) | asking)
+    df["answered_at"] = df["answered_at"].astype(str) if "answered_at" in df else ""
 
     out = []  # one dict per row: category, source, confidence, status, ask, guess, splits
     df["note"] = df["note"].astype(str) if "note" in df else ""
     for r in df[
-        ["txn_id", "date", "payee_raw", "payee_text", "note", "amount", "era", "category", "key", "split"]
+        [
+            "txn_id",
+            "date",
+            "payee_raw",
+            "payee_text",
+            "note",
+            "amount",
+            "era",
+            "category",
+            "key",
+            "split",
+            "answered_at",
+        ]
     ].itertuples(index=False):
-        if r.split and r.split != "nan":
+        own_split, own_category = r.split, r.category
+        if swept and r.answered_at:  # its merchant was answered for every line since: that answer stands
+            over = swept.get(_longest_prefix(r.key, answered_index) or "", "")
+            if _moment(r.answered_at) < over:
+                own_split, own_category = "", ""
+        if own_split and own_split != "nan":
             try:
-                parts = parse_split(r.split, r.amount, known)
+                parts = parse_split(own_split, r.amount, known)
             except ValueError as e:  # ask about the line, saying why
                 out.append({"decided_by": f"your split: {e}", "ask": "line"})
                 continue
@@ -516,9 +570,9 @@ def categorize(
                 }
             )
             continue
-        if r.category:
-            source = "old books" if r.era == "legacy" else "transfer pair" if r.category == "transfer" else "you"
-            out.append({"category": r.category, "decided_by": source, "status": "decided"})
+        if own_category:
+            source = "old books" if r.era == "legacy" else "transfer pair" if own_category == "transfer" else "you"
+            out.append({"category": own_category, "decided_by": source, "status": "decided"})
             continue
         payee = str(r.payee_raw)
         rule = rule_for(_rule_text(payee, r.payee_text, r.note), r.date, rules)
@@ -549,7 +603,9 @@ def categorize(
         elif str(named.get(r.txn_id, "")).startswith(explain.VENMO_TRANSFER):
             # a cash-out carries whatever came in since the last: each is its own question
             out.append({"decided_by": "venmo transfer, asked each time", "ask": "line"})
-        elif (hit := _longest_prefix(r.key, answered_index)) is not None:
+        elif (hit := _longest_prefix(r.key, answered_index)) is not None and hit in asking:
+            out.append({"guess": answered.get(hit, ""), "decided_by": ASKS_EACH, "ask": "line"})
+        elif hit is not None:
             out.append({"category": answered[hit], "decided_by": "your decision", "status": "decided"})
         elif service and r.txn_id not in named and _waits(covered.get(service), r.date):
             out.append({"decided_by": f"waiting for {service}", "status": "waiting", "ask": "wait"})

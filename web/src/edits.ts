@@ -76,6 +76,11 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
   budget_line_name: [["line", "name"], []],
   recipient: [["key", "deductible"], []],
   owner: [["key", "owner"], []],
+  merchant: [
+    ["key", "answer"],
+    ["category", "sweep"],
+  ],
+  merchant_merge: [["key", "same_as"], []],
   event: [
     ["event_id", "name", "date"],
     ["note", "remove"],
@@ -221,6 +226,17 @@ function editProblems(edit: Edit): string[] {
     if (!String(edit.name ?? "").trim()) out.push("name is empty");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(edit.date ?? ""))) out.push("date is not a date (YYYY-MM-DD)");
   }
+  if (edit.kind === "merchant") {
+    const every = edit.answer === "every";
+    if (!every && edit.answer !== "ask" && edit.answer !== "none")
+      out.push(`answer ${JSON.stringify(edit.answer)} is not every, ask or none`);
+    else if (every && !edit.category) out.push("an answer for every line needs a category");
+    else if (edit.answer === "none" && edit.category) out.push("no standing answer has no category");
+    if (edit.sweep !== undefined && (edit.sweep !== "TRUE" || !every))
+      out.push("sweep is TRUE with an answer for every line, or left out");
+  }
+  if (edit.kind === "merchant_merge" && String(edit.same_as ?? "").toUpperCase() === String(edit.key ?? "").toUpperCase())
+    out.push("same_as must be another key");
   if (edit.kind === "person") {
     const born = String(edit.birth_date ?? "");
     if (!PERSON_ID.test(String(edit.person_id ?? "")))
@@ -281,6 +297,8 @@ const MERCHANT_KINDS = [
   "recipient",
   "recipient_merge",
   "owner",
+  "merchant",
+  "merchant_merge",
 ];
 const YES_NO_FIELDS: Record<string, string> = {
   subscription: "subscription",
@@ -330,6 +348,10 @@ function editTarget(edit: Edit): string {
       return `recipient_merge|${f("key").toUpperCase()}`;
     case "owner":
       return `owner|${f("key").toUpperCase()}`;
+    case "merchant":
+      return `merchant|${f("key").toUpperCase()}`;
+    case "merchant_merge":
+      return `merchant_merge|${f("key").toUpperCase()}`;
     case "event":
       return `event|${f("event_id")}`;
     case "person":

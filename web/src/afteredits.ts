@@ -26,6 +26,119 @@ function unrunOf(edits: EditInHand[]): Unrun {
   return !edits.length ? "" : edits.some((e) => !e.saved) ? "staged" : "saved";
 }
 
+// ---- merchants ----
+
+/** A merchant as the edits in hand leave it (merchants.py): how its lines are decided and what was said of it. */
+interface MerchantAfter {
+  key: string;
+  answer: string; // every (one category for every line), ask (each line asked about) or "" (nothing standing)
+  category: string; // the one category, or an asked merchant's guess
+  filed: string; // what most of its lines are, as of the last run
+  owner: string; // who its lines of an owned type are for, when that was said
+  lines: number;
+  total: number;
+  first: string;
+  last: string;
+  open: number; // lines waiting in review
+  byHand: number; // lines with an answer of their own
+  byAnswer: number; // lines its standing answer decides or asks about (a rule or an order history may decide the rest)
+  decided: string; // how most of its lines were decided
+  merged: string[]; // the keys counted under it
+  example: string;
+  swept: string; // the day its answer was given over its lines' own
+  unrun: Unrun; // changed by an edit in hand
+}
+
+/**
+ * The merchants (the Reports rows of merchants.table) with the edits in hand applied: how its lines are decided
+ * (merchant, and a review answer for it), who they are for (owner), and keys merged into another or split off
+ * again (merchant_merge). A merge moves the key's lines under the other at once; a key split off shows with no
+ * lines until the next run counts them.
+ */
+function merchantsAfter(rows: Row[], edits: EditInHand[]): MerchantAfter[] {
+  const out: Record<string, MerchantAfter> = {};
+  const blank = (key: string): MerchantAfter => ({
+    key,
+    answer: "",
+    category: "",
+    filed: "",
+    owner: "",
+    lines: 0,
+    total: 0,
+    first: "",
+    last: "",
+    open: 0,
+    byHand: 0,
+    byAnswer: 0,
+    decided: "",
+    merged: [],
+    example: "",
+    swept: "",
+    unrun: "",
+  });
+  rows.forEach((r) => {
+    out[r.key] = {
+      ...blank(r.key),
+      answer: r.answer || "",
+      category: r.category || "",
+      filed: r.filed || "",
+      owner: r.owner || "",
+      lines: Number(r.lines) || 0,
+      total: Number(r.total) || 0,
+      first: r.first || "",
+      last: r.last || "",
+      open: Number(r.open) || 0,
+      byHand: Number(r.by_hand) || 0,
+      byAnswer: Number(r.by_answer) || 0,
+      decided: r.decided || "",
+      merged: (r.merged || "").split(", ").filter(Boolean),
+      example: r.example || "",
+      swept: r.swept || "",
+    };
+  });
+  const at = (key: string) => out[key] || (out[key] = blank(key));
+  edits.forEach(({ edit, saved }) => {
+    const key = String(edit.key || "").toUpperCase();
+    if (!key) return;
+    if (edit.kind === "merchant") {
+      const m = at(key);
+      m.answer = edit.answer === "none" ? "" : edit.answer;
+      if (edit.answer !== "ask" || edit.category) m.category = edit.category || "";
+      if (edit.sweep === "TRUE") m.byHand = 0;
+    } else if (edit.kind === "payee") {
+      const m = at(key);
+      m.category = edit.category;
+      if (m.answer !== "ask") m.answer = "every";
+    } else if (edit.kind === "owner") at(key).owner = (edit.owner || "").toLowerCase();
+    else if (edit.kind === "merchant_merge") {
+      const into = String(edit.same_as || "").toUpperCase();
+      Object.keys(out).forEach((k) => {
+        out[k].merged = out[k].merged.filter((x) => x !== key); // wherever it counted before
+      });
+      if (into && into !== key) {
+        const from = at(key),
+          to = at(into);
+        to.lines += from.lines;
+        to.total = Math.round((to.total + from.total) * 100) / 100;
+        to.open += from.open;
+        to.byHand += from.byHand;
+        to.byAnswer += from.byAnswer;
+        to.first = !to.first || (from.first && from.first < to.first) ? from.first : to.first;
+        to.last = from.last > to.last ? from.last : to.last;
+        to.merged = to.merged.concat([key], from.merged);
+        to.unrun = unrunWith(to.unrun, saved);
+        delete out[key];
+        return;
+      }
+      at(key); // split off: listed with no lines until the next run counts them
+    } else return;
+    out[key].unrun = unrunWith(out[key].unrun, saved);
+  });
+  return Object.keys(out)
+    .map((k) => out[k])
+    .sort((a, b) => b.lines - a.lines || Math.abs(b.total) - Math.abs(a.total) || (a.key < b.key ? -1 : 1));
+}
+
 // ---- people ----
 
 /** One of the household's people as the edits in hand leave them (people.py: the latest row stands). */

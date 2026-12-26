@@ -19,6 +19,7 @@ interface ServerCalls {
   forgetDiscarded: typeof forgetDiscarded;
   getTransaction: typeof getTransaction;
   getReviewLines: typeof getReviewLines;
+  getMerchants: typeof getMerchants;
   getTaxes: typeof getTaxes;
   getForm8949: typeof getForm8949;
   getInvestments: typeof getInvestments;

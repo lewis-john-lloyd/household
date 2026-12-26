@@ -87,7 +87,7 @@ def test_a_rate_elected_on_supplemental_pay_is_learned_from_an_off_cycle_stub():
         "5": "supplemental",
         "6": "regular",
     }
-    assert bt.loc["2", "explanation"] == bt.loc["3", "explanation"] == "flat 27.50%, an elected rate"
+    assert bt.loc["2", "explanation"] == bt.loc["3", "explanation"] == "flat 27.50%"
     assert (bt.loc["2", "expected"], bt.loc["2", "residual"]) == (2_750.00, 0.0)
     assert bt.loc["5", "explanation"] == "flat 35%"
     assert bt.loc["4", "explanation"].startswith("unexplained")

@@ -8,8 +8,9 @@ flat rate, or regular pay withheld by Publication 15-T's percentage method:
     withheld = tentative - Step 3 / periods + Step 4(c)
 
 The backtest compares that with what the stub shows. Supplemental stubs must
-match a flat rate exactly: one of the statutory rates, or a rate the person has
-elected with the employer. An elected rate is learned from the stubs themselves:
+match a flat rate exactly. The rate is the person's election with the employer:
+usually one of the statutory rates, which are known here, and any other is
+learned from the stubs themselves:
 an off-cycle stub (its pay period a single day, where the employer's paychecks
 cover more) has no table that applies to it, so withholding between the lowest
 and highest flat rates on one is that rate, and the same rate on the person's
@@ -163,7 +164,8 @@ def backtest(paystubs, explained=None):
                     kind="supplemental",
                     expected=round(flat * s["base"], 2),
                     residual=0.0,
-                    explanation=f"flat {flat:.0%}" if flat in FLAT_RATES else f"flat {flat:.2%}, an elected rate",
+                    # every supplemental rate is one the person elected: a learned one reads like the rest
+                    explanation=f"flat {flat:.0%}" if flat in FLAT_RATES else f"flat {flat:.2%}",
                 )
             else:
                 periods = periods_per_year(s["period_start"], s["period_end"])

@@ -152,6 +152,7 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
     splitter!.fromItems();
 
   whoseSection(panel, t, said, done);
+  if (t.taxUse) taxSection(panel, t, said, done);
 
   var more = section(panel, "Note and flags");
   var moreForm = el("form", null, "edit");
@@ -218,6 +219,50 @@ var OWNER_WORDS: Record<string, string> = {
 // Who the line was for and the event it was part of: two facts beside what it is, each its own change. An
 // owner given here holds for this line whatever its type; one for the merchant stands for its lines of an owned
 // type from now on. Taking the answer back leaves the line to its merchant's answer, the default, or Review.
+// Whether a care line counts for taxes (taxuse.py): this line's own answer, over its merchant's.
+function taxSection(panel: HTMLElement, t: Line, said: string, done: () => void) {
+  var from = t.taxEligibleBy === "merchant" ? " (from its merchant)" : t.taxEligibleBy === "you" ? " (said for this line)" : "";
+  var box = section(
+    panel,
+    "Tax eligible",
+    "Care counts for taxes when it was paid so the adults could work, and not for an overnight camp. Now: " +
+      ({ yes: "yes", no: "no" }[t.taxEligible] || "not said yet") +
+      from +
+      ".",
+  );
+  var form = el("form", null, "edit");
+  var mine = t.taxEligibleBy === "you" ? t.taxEligible : "";
+  var pick = field(form, "This line", choice(["", "yes", "no"], mine, { "": "As its merchant says", yes: "Yes", no: "No" }));
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  actions.appendChild(
+    button(
+      "Keep",
+      function () {
+        if (pick.value === mine) {
+          error.textContent = "Nothing changed.";
+          return;
+        }
+        stage(
+          { kind: "line", txn_id: t.id, field: "tax_eligible", value: pick.value },
+          said +
+            ": " +
+            (pick.value === "yes"
+              ? "tax eligible"
+              : pick.value === "no"
+                ? "not tax eligible"
+                : "tax eligible as its merchant says"),
+        );
+        done();
+      },
+      "filled",
+    ),
+  );
+  form.appendChild(actions);
+  form.appendChild(error);
+  box.appendChild(form);
+}
+
 function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => void) {
   var owned = ownedTypes();
   var box = section(

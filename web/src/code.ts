@@ -756,6 +756,7 @@ function getTaxes(): TaxPage {
     "filed_lines",
     "tax_sources",
     "tax_inputs",
+    "tax_overview",
   ]);
   return taxPage(tabs);
 }

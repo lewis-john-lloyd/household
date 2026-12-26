@@ -1246,6 +1246,36 @@ def test_a_merchant_edit_becomes_its_decisions_and_is_checked():
     changes.parse(doc(undo, back)).check(ledger_reader(**(LEDGER | {"proposal_decisions": merged})))
 
 
+def test_tax_eligible_for_a_merchant_and_for_a_line_become_their_rows():
+    result = changes.parse(
+        doc(
+            {"kind": "tax_eligible", "key": "acme  grocer", "eligible": "yes"},
+            {"kind": "tax_eligible", "key": "QUILL & INK", "eligible": "no"},
+            {"kind": "tax_eligible", "key": "WILLOW ST", "eligible": ""},
+            {"kind": "line", "txn_id": "t1", "field": "tax_eligible", "value": "no"},
+            {"kind": "line", "txn_id": "t2", "field": "tax_eligible", "value": ""},
+        )
+    )
+    result.check(ledger_reader(**LEDGER))
+    assert result.tables["proposal_decisions"][["proposal_key", "kind", "decision", "note"]].values.tolist() == [
+        ["tax_eligible:ACME GROCER", "tax_eligible", "approve", "yes"],
+        ["tax_eligible:QUILL & INK", "tax_eligible", "approve", "no"],
+        ["tax_eligible:WILLOW ST", "tax_eligible", "reject", ""],
+    ]
+    assert result.tables["txn_corrections"][["txn_id", "field", "value"]].values.tolist() == [
+        ["t1", "tax_eligible", "no"],
+        ["t2", "tax_eligible", ""],
+    ]
+    assert "merchant QUILL & INK: not tax eligible" in result.notes
+    why = refused(
+        doc(
+            {"kind": "tax_eligible", "key": "ACME GROCER", "eligible": "maybe"},
+            {"kind": "line", "txn_id": "t1", "field": "tax_eligible", "value": "TRUE"},
+        )
+    )
+    assert "eligible must be yes, no or blank" in why and "tax_eligible must be yes, no or blank" in why
+
+
 def test_a_person_becomes_a_people_row_and_is_checked():
     result = changes.parse(
         doc(

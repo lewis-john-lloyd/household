@@ -22,6 +22,10 @@ row a person would otherwise have typed:
                    each line asked about, or none;        merchant_sweep)
                    sweep TRUE gives an every-line
                    answer over its lines' own
+  tax_eligible     whether a merchant's lines count    -> proposal_decisions (kind
+                   for taxes (yes or no), where that      tax_eligible)
+                   is asked (care); blank takes it
+                   back
   merchant_merge   a merchant key whose lines count    -> proposal_decisions (kind
                    under another's (same_as), or          merchant_merge)
                    blank same_as to separate it
@@ -119,7 +123,7 @@ import pandas as pd
 
 from .common import ParseError, Result
 from .. import allocation, budget_checks, categorize, compute, giving, hometests, medical, schema, settings, tax
-from .. import decisions, merchants, owners, people
+from .. import decisions, merchants, owners, people, taxuse
 
 NAME = "changes"
 FORMAT = "household_changes"
@@ -164,6 +168,7 @@ KINDS = {
     "owner": ({"key", "owner"}, set()),
     "merchant": ({"key", "answer"}, {"category", "sweep"}),
     "merchant_merge": ({"key", "same_as"}, set()),
+    "tax_eligible": ({"key", "eligible"}, set()),
     "event": ({"event_id", "name", "date"}, {"note", "remove"}),
     "person": ({"person_id", "name", "role"}, {"birth_date", "line_items", "note", "remove"}),
     "recipient_merge": ({"key", "same_as"}, set()),
@@ -190,8 +195,9 @@ MERCHANT_KINDS = (
     "owner",
     "merchant",
     "merchant_merge",
+    "tax_eligible",
 )
-LINE_FIELDS = ("category", "split", "note", "one_off", "void", "owner", "event")
+LINE_FIELDS = ("category", "split", "note", "one_off", "void", "owner", "event", "tax_eligible")
 EVENT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,59}$")
 EVENT_NAME = 80  # an event's name, at most
 PERSON_ID = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -359,6 +365,8 @@ def _values(kind, e):
             out.append(f"looks_right {e['looks_right']!r} is not yes or no")
     if kind == "subscription" and e["subscription"] not in ("yes", "no"):
         out.append("subscription must be yes or no")
+    if kind == "tax_eligible" and e["eligible"] not in ("", *taxuse.ANSWERS):
+        out.append("eligible must be yes, no or blank")
     if kind == "merchant":
         category, sweep = e.get("category", ""), e.get("sweep", "")
         if e["answer"] not in merchants.ANSWERS:
@@ -391,6 +399,8 @@ def _values(kind, e):
                 categorize.parse_split(e["value"])
             except ValueError as err:
                 out.append(f"split: {err}")
+        elif e["field"] == "tax_eligible" and e["value"] not in ("", *taxuse.ANSWERS):
+            out.append("tax_eligible must be yes, no or blank")
         elif e["field"] == "event" and e["value"] and not EVENT_ID.match(e["value"]):
             out.append(f"event {e['value']!r} is not an event's id")
     if kind == "event":
@@ -695,6 +705,9 @@ def _describe(e):
         return f"merchant {e['key']}: " + (
             "asked line by line" if e["answer"] == merchants.ASK else "no standing answer"
         )
+    if kind == "tax_eligible":
+        said = {"yes": "tax eligible", "no": "not tax eligible"}.get(e["eligible"], "tax eligibility asked again")
+        return f"merchant {e['key']}: {said}"
     if kind == "merchant_merge":
         return f"merchant {e['key']}: " + (f"the same as {e['same_as']}" if e["same_as"].strip() else "on its own")
     if kind == "event":
@@ -892,6 +905,8 @@ def _rows(edits, at):
                         "note": note,
                     },
                 )
+        elif kind == "tax_eligible":
+            add("proposal_decisions", taxuse.decision(_merge_key(e["key"]), e["eligible"], at))
         elif kind == "merchant_merge":
             into = _merge_key(e["same_as"]) if e["same_as"].strip() else ""
             add(

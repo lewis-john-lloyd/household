@@ -74,7 +74,7 @@ LEDGER = (
     Table(
         "txn_corrections",
         ("txn_id", "field", "value", "recorded_at", "reason", "source"),
-        {"field": ("category", "one_off", "note", "split", "void", "owner", "event")},
+        {"field": ("category", "one_off", "note", "split", "void", "owner", "event", "tax_eligible")},
     ),
     Table("balances", ("as_of", "account_id", "balance", "doc_id")),
     # who a payment service says a payment went to or came from, for naming the bank or card
@@ -646,9 +646,18 @@ REPORTS = (
             "merged",
             "example",
             "swept",
+            "tax_use",
+            "tax_eligible",
             "run_id",
         ),
         {"answer": ("every", "ask", "")},
+    ),
+    # the year's tax figures as budgeted and as booked, and what of each reaches the return (taxbook.overview)
+    Table("tax_overview", ("year", "order", "key", "label", "budgeted", "booked", "counts", "note", "run_id")),
+    # every dependent care line and whether it counts (care.lines)
+    Table(
+        "care_lines",
+        ("txn_id", "date", "payee", "amount", "line_item", "person", "age", "eligible", "counts", "why", "run_id"),
     ),
     # the household's people as they stand (people.in_force), adults first
     Table("people", ("person_id", "name", "role", "birth_date", "line_items", "run_id")),
@@ -1148,6 +1157,9 @@ REPORTS = (
             "owner",
             "owner_by",
             "event",
+            "tax_use",
+            "tax_eligible",
+            "tax_eligible_by",
             "items",
             "decided_by",
             "confidence",

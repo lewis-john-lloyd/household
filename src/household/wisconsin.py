@@ -24,8 +24,8 @@ paycheck also withholds another state's income tax (an employee working from
 another state), payroll credits it: Wisconsin withholding is the W-166 amount less
 the other state's tax withheld, never below zero.
 
-Not covered: the additional child and dependent care credit (zero when the
-dependent care FSA covers the federal expense limit), the earned income and
+The additional child and dependent care credit is the wi_care_credit input, worked out in
+care.py. Not covered: the earned income and
 homestead credits (not available at these incomes), and renter's credits.
 """
 
@@ -142,7 +142,8 @@ def wisconsin_return(i, year):
     )
     itemized_credit = whole(whole(p["wi_itemized_credit_rate"] * max(itemized - std, 0)) * ratio)
     school = whole(school_property_credit(g("wi_property_tax", i.get("real_estate_tax", 0)), year) * ratio)
-    after_credits = max(prorated - itemized_credit - school, 0)
+    care_credit = whole(g("wi_care_credit") * ratio)  # the additional child and dependent care credit (care.py)
+    after_credits = max(prorated - itemized_credit - school - care_credit, 0)
     married = married_couple_credit([e for _, e in i.get("wi_earned_income_by_person", ())], year)
     net = max(after_credits - married, 0)
     withheld = g("wi_withheld")
@@ -156,6 +157,7 @@ def wisconsin_return(i, year):
         "wi_tax": gross,
         "wi_itemized_credit": itemized_credit,
         "wi_school_property_credit": school,
+        "wi_care_credit": care_credit,
         "wi_married_couple_credit": married,
         "wi_net_tax": net,
         "wi_withheld": whole(withheld),

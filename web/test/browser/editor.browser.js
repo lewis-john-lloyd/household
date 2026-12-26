@@ -1706,7 +1706,8 @@ test("each editor part lives on the page it is about, in that page's submenu", a
   await page.waitForSelector("#edit:not([hidden])");
   assert.equal(await page.getAttribute("#view-taxes", "aria-pressed"), "true");
   assert.deepEqual(await page.$$eval("#edit-tabs button", (b) => b.map((x) => x.textContent)), [
-    "This year",
+    "Overview",
+    "Return",
     "History",
     "Form 8949",
     "Next year",
@@ -2170,7 +2171,8 @@ test("taxes, Form 8949: each year's sales by part, a wash sale's code and adjust
   assert.match(row, /1099-B/); // the plan reported another basis for these shares
   assert.match(await page.textContent(`${part} .f8949-filed`), /line 7 as filed.*more than these sales/);
   assert.deepEqual(await page.$$eval("#taxes-body .subtabs button", (b) => b.map((x) => x.textContent)), [
-    "This year",
+    "Overview",
+    "Return",
     "History",
     "Form 8949",
     "Next year",
@@ -5051,6 +5053,73 @@ test("merchants: how each is decided; one switched to line by line and back over
     "merchant WILLOW ST: the same as QUILL & INK",
     "merchant QUILLINK ONLINE: on its own",
   ]);
+  await page.close();
+});
+
+test("taxes open on the overview: the year's figures as budgeted and booked, the return a tab away; care merchants and lines are marked tax eligible", async () => {
+  const line = (key, label, value) => ({ line: key, key, label, value, filed: null });
+  const figure = (key, label, budgeted, booked, counts, note) => ({ year: "2001", key, label, budgeted, booked, counts, note });
+  const page = await open(
+    "window.__answers.getTaxes = " +
+      JSON.stringify({
+        years: [
+          { year: "2001", filed: false, forms: { "Form 1040": [line("1z", "Wages (W-2 box 1)", 90), line("37", "Refund", 5)] } },
+        ],
+        plan: [],
+        accounts: [],
+        notes: [],
+        filed: {},
+        history: [],
+        totals: [],
+        law: [],
+        parts: {},
+        overview: [
+          figure("mortgage_interest", "Mortgage interest", 1200, 900, 900, "All of it counts."),
+          figure("care", "Childcare", 800, 600, 40, "500 counts as care for 1 under 13. 100 is not marked tax eligible yet."),
+          figure("deduction", "Deduction taken", null, null, 3000, "The standard deduction."),
+        ],
+      }) +
+      ";" +
+      OWNERS +
+      "window.__answers.getMerchants = [" +
+      "{ key: 'WILLOW ST', answer: 'every', category: 'kids', filed: 'kids', owner: '', lines: '4', total: '-600', first: '2001-01-01'," +
+      "  last: '2001-06-09', open: '0', by_hand: '0', by_answer: '4', decided: 'your decision', merged: '', example: 'WILLOW ST CAMP', swept: ''," +
+      "  tax_use: 'care', tax_eligible: '' }," +
+      "{ key: 'ACME GROCER', answer: 'every', category: 'food', filed: 'food', owner: '', lines: '9', total: '-90', first: '2001-01-01'," +
+      "  last: '2001-06-09', open: '0', by_hand: '0', by_answer: '9', decided: 'your decision', merged: '', example: 'ACME GROCER 12', swept: ''," +
+      "  tax_use: '', tax_eligible: '' }];",
+  );
+  await page.click("#view-taxes");
+  await page.waitForSelector("#taxes-body .tax-figure");
+  assert.equal(await page.getAttribute("#taxes-body .subtabs button:text-is('Overview')", "aria-pressed"), "true");
+  assert.deepEqual(await page.$$eval("#taxes-body .tax-figure", (r) => r.map((x) => x.querySelector("h3").textContent)), [
+    "Mortgage interest",
+    "Childcare",
+    "Deduction taken",
+  ]);
+  const figureText = (label) => page.textContent(`#taxes-body .tax-figure:has(h3:text-is('${label}'))`);
+  assert.match(await figureText("Childcare"), /Budgeted\$800Booked\$600Counts\$40/); // leak-guard: allow (made up)
+  assert.match(await figureText("Deduction taken"), /^Deduction takenCounts\$3,000/); // leak-guard: allow (made up)
+  await page.click("#taxes-body .subtabs button:text-is('Return')");
+  assert.match(await page.textContent("#taxes-body"), /Federal, Form 1040/);
+  await page.click("#taxes-body .subtabs button:text-is('Overview')");
+  // from the childcare row to the merchants, where one whose lines are care is marked; a grocer is not asked
+  await page.click("#taxes-body button:has-text('Mark care merchants tax eligible')");
+  await page.waitForSelector("#edit:not([hidden]) .md-list .md-row");
+  await page.click(".md-row:has-text('ACME GROCER')");
+  assert.equal(await page.$$eval(".md-detail h3", (h) => h.map((x) => x.textContent).includes("Tax eligible")), false);
+  await page.click(".md-row:has-text('WILLOW ST')");
+  const tax = "section.editor-section:has(> h3:text-is('Tax eligible'))";
+  await page.click(tax + " button:text-is('Keep')");
+  assert.equal(await page.textContent(tax + " .error"), "Nothing changed.");
+  await page.selectOption(tax + " select", "yes");
+  await page.click(tax + " button:text-is('Keep')");
+  assert.deepEqual(await staged(page), ["merchant WILLOW ST: tax eligible"]);
+  assert.deepEqual(await page.evaluate(() => Object.values(window.staged).map((s) => s.edit)), [
+    { kind: "tax_eligible", key: "WILLOW ST", eligible: "yes" },
+  ]);
+  assert.match(await page.textContent(".md-detail .facts"), /Tax eligibleYes/); // shows at once
+  assert.deepEqual(page.errors, []);
   await page.close();
 });
 

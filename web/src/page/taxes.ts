@@ -439,12 +439,15 @@ function pill(options: string[], value: string, onpick: (option: string) => void
 
 // Taxes in two views: this year's projected returns beside the withholding and what the projection assumes,
 // or the history (filed years and this year's projection) with any year's return below when it is chosen.
-var taxView = "year",
+var taxView = "",
   historyYear = "";
 
 function drawTaxes() {
   var body = byId("taxes-body");
   body.textContent = "";
+  // the overview is where the page opens once the engine has written one; until then, the return
+  var figures = (taxes && taxes.overview) || [];
+  if (!taxView) taxView = figures.length ? "overview" : "year";
   subtabs(body, "Taxes", PAGE_PARTS.taxes, taxView, function (v) {
     if (v.indexOf("edit:") === 0) openEdit(v.slice(5));
     else {
@@ -476,6 +479,11 @@ function drawTaxes() {
   var head = el("div", null, "tax-head");
   head.appendChild(el("h2", "Taxes for " + year.year));
   body.appendChild(head);
+  if (taxView === "overview") {
+    if (figures.length) drawTaxOverview(body, year, figures);
+    else empty(body, "No overview yet: the engine's next run writes the year's figures as budgeted and as booked.");
+    return;
+  }
   body.appendChild(
     el(
       "p",
@@ -513,6 +521,64 @@ function drawTaxes() {
   if (taxes!.law && taxes!.law.length) aside.appendChild(lawPanel(taxes!.law));
   side.appendChild(aside);
   body.appendChild(side);
+}
+
+// The page's first view: where the year lands, the withholding that steers it (with the refund to aim at), and
+// the year's figures as budgeted and as booked, each with what of it reaches the return (taxbook.py). The
+// projection uses the booked figure wherever the books have one.
+function drawTaxOverview(body: HTMLElement, year: TaxYear, figures: TaxFigure[]) {
+  body.appendChild(
+    el(
+      "p",
+      "Projected from this year's pay stubs, vests and sales, and from the books: a figure the books have stands in for a typed estimate.",
+      "support",
+    ),
+  );
+  body.appendChild(bottomLines(year.forms));
+  if (taxes!.plan.length) body.appendChild(planCard(taxes!.plan));
+  var panel = el("section", null, "panel tax-figures");
+  panel.appendChild(el("h2", "The year's figures"));
+  panel.appendChild(
+    el(
+      "p",
+      "Budgeted is what the budget planned for the year. Booked is what the books have so far. Counts is what reaches the return.",
+      "support",
+    ),
+  );
+  figures
+    .filter(function (f) {
+      return f.year === year.year;
+    })
+    .forEach(function (f) {
+      var row = el("article", null, "tax-figure");
+      row.appendChild(el("h3", f.label));
+      var nums = el("dl", null, "tax-figure-nums");
+      [
+        ["Budgeted", f.budgeted],
+        ["Booked", f.booked],
+        ["Counts", f.counts],
+      ].forEach(function (pair) {
+        if (pair[1] === null) return;
+        var cell = el("div");
+        cell.appendChild(el("dt", pair[0] as string));
+        cell.appendChild(el("dd", money.format(pair[1] as number)));
+        nums.appendChild(cell);
+      });
+      row.appendChild(nums);
+      if (f.note) row.appendChild(el("p", f.note, "support"));
+      if (f.key === "care")
+        row.appendChild(
+          button(
+            "Mark care merchants tax eligible",
+            function () {
+              openEdit("merchants");
+            },
+            "text",
+          ),
+        );
+      panel.appendChild(row);
+    });
+  body.appendChild(panel);
 }
 
 // the cards with each return's bottom line: owed or refunded

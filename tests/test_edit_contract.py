@@ -134,6 +134,11 @@ SAMPLES = {
         {"key": "acme grocer", "answer": "none"},
         {"key": "QUILL & INK", "answer": "ask", "category": "hobby"},
     ],
+    "tax_eligible": [
+        {"key": "ACME GROCER", "eligible": "yes"},
+        {"key": "acme grocer", "eligible": ""},
+        {"key": "QUILL & INK", "eligible": "no"},
+    ],
     "merchant_merge": [
         {"key": "ACME GROCER", "same_as": "WILLOW ST"},
         {"key": "acme grocer", "same_as": ""},

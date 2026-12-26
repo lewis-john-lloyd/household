@@ -967,6 +967,9 @@ interface Line {
   owner: string; // who a person said the line was for, "" when no one has
   ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
   event: string; // the id of the event it is tagged with, "" for none
+  taxUse: string; // the tax figure its type feeds when lines of it are asked whether they count ("care"), else ""
+  taxEligible: string; // yes, no or "" (no one has said), the answer in force (taxuse.py)
+  taxEligibleBy: string; // whose answer that is: you (this line's own) or merchant
 }
 
 function findLine(values: unknown[][], id: string): Line | null {
@@ -999,6 +1002,9 @@ function findLine(values: unknown[][], id: string): Line | null {
     owner,
     ownerBy: col("owner_by"),
     event: col("event"),
+    taxUse: col("tax_use") === "care" ? "care" : "",
+    taxEligible: col("tax_eligible"),
+    taxEligibleBy: col("tax_eligible_by"),
     id,
     date: col("date").slice(0, 10),
     account: col("account_id"),

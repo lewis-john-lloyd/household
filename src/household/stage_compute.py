@@ -44,6 +44,7 @@ from . import (
     settings,
     sheets,
     tax,
+    taxbook,
     taxhistory,
     taxsources,
     transfers,
@@ -607,7 +608,7 @@ def _budget(c: Compute, books, categorized, actuals):
             say(log, f"  budget line {line}: {warnings.loc[warnings['line'] == line, 'basis'].iloc[-1]}")
     else:
         say(log, "budget: no budget_rules yet")
-    return {"rules": rules, "planned": planned}
+    return {"rules": rules, "planned": planned, "targets": whole if not rules.empty else planned}
 
 
 @timed
@@ -940,7 +941,48 @@ def _withholding_backtests(c: Compute, result, stubs, decisions):
 
 
 @timed
-def _projection(c: Compute, result, books, stubs, jobs, facts, form_8949):
+def _booked(c: Compute, year, books, categorized):
+    """The year's tax figures as the books have them (taxbook.booked)."""
+    return taxbook.booked(
+        year,
+        categorized,
+        books["parameters"],
+        books["decisions"],
+        books["categories"],
+        read_ledger(c.ledger, "investment_activity"),
+        books["accounts"],
+        people.in_force(read_ledger(c.ledger, "people")),
+    )
+
+
+def _tax_overview(c: Compute, year, books, had, stubs, sales, facts, jobs, vests, targets):
+    """The Taxes page's first table (taxbook.overview) and the care lines behind its childcare row."""
+    i, _ = projection.inputs_for(year, stubs, sales, facts, None, jobs, vests, had)
+    federal = tax.federal_return(i, year)
+    state = wisconsin.wisconsin_return({**i, "federal_agi": federal["11a"]}, year)
+    table = taxbook.overview(year, had, i, federal, state, targets, books["parameters"], books["categories"])
+    sheets.replace_table(
+        c.reports, schema.table(schema.REPORTS, "tax_overview"), table.assign(year=year, run_id=c.run_id)
+    )
+    sheets.replace_table(
+        c.reports, schema.table(schema.REPORTS, "care_lines"), had["care_lines"].assign(run_id=c.run_id)
+    )
+    used = [k for k in projection.BOOKED if k in had]
+    credit = i.get("care_credit")
+    say(
+        c.log,
+        f"tax overview {year}: from the books: {', '.join(used) or 'nothing yet'}"
+        + (
+            f"; dependent care: {had.get('care_expenses', 0):,.0f} counts of {had.get('care_paid', 0):,.0f} paid, "
+            f"{had.get('care_unmarked', 0):,.0f} not marked yet, credit {credit['federal']:,} federal and "
+            f"{credit['wi']:,} Wisconsin"
+            if credit
+            else ""
+        ),
+    )
+
+
+def _projection(c: Compute, result, books, stubs, jobs, facts, form_8949, categorized, targets):
     """This year's return projected from the stubs, vests and sales (with last year beside it), the withholding
     plan and the elections. Returns the year's plan and elections for the weekly email (None for another year)."""
     ledger, log = c.ledger, c.log
@@ -963,8 +1005,10 @@ def _projection(c: Compute, result, books, stubs, jobs, facts, form_8949):
             f"{vests['months']}-month average (latest {vests['latest']:,.2f} on {vests['price_date']}; "
             "a month-old date means prices need fetching)",
         )
-    lines, notes = _tax_lines(c, year, stubs, sales, facts, jobs, vests)
-    tax_plan = _withholding_plan(c, year, books, stubs, sales, facts, jobs, vests)
+    had = _booked(c, year, books, categorized)
+    lines, notes = _tax_lines(c, year, stubs, sales, facts, jobs, vests, had, _booked(c, year - 1, books, categorized))
+    _tax_overview(c, year, books, had, stubs, sales, facts, jobs, vests, targets)
+    tax_plan = _withholding_plan(c, year, books, stubs, sales, facts, jobs, vests, had)
     _say_projection(c, result, year, lines, notes)
     tax_elections = _elections(c, result, year, books, stubs, jobs)
     result["projection"] = dict(zip(lines["scenario"], lines["owe_or_refund"]))
@@ -972,11 +1016,11 @@ def _projection(c: Compute, result, books, stubs, jobs, facts, form_8949):
     return tax_plan, tax_elections
 
 
-def _tax_lines(c: Compute, year, stubs, sales, facts, jobs, vests):
+def _tax_lines(c: Compute, year, stubs, sales, facts, jobs, vests, had=None, had_last=None):
     """The year projected, joining the tax history until its return is in, and last year's lines: as filed when
     its return is in return_facts, else from its stubs. Returns the projection's scenarios and notes."""
     reports, run_id, log = c.reports, c.run_id, c.log
-    lines, notes, detail, parts = projection.project(year, stubs, sales, facts, jobs, vests)
+    lines, notes, detail, parts = projection.project(year, stubs, sales, facts, jobs, vests, had)
     lines["year"], lines["run_id"] = year, run_id
     workings = [parts.assign(year=year)]
     sheets.replace_table(reports, schema.table(schema.REPORTS, "projection"), lines)
@@ -1002,7 +1046,7 @@ def _tax_lines(c: Compute, year, stubs, sales, facts, jobs, vests):
             f"{len(off)} off by more than 1",
         )
     elif last in tax.taxdata.PARAMS and (stubs["pay_date"].astype(str).str[:4] == str(last)).any():
-        _, _, last_detail, last_parts = projection.project(last, stubs, sales, facts, jobs, vests)
+        _, _, last_detail, last_parts = projection.project(last, stubs, sales, facts, jobs, vests, had_last)
         details.append(last_detail.assign(year=last))
         workings.append(last_parts.assign(year=last))
         say(log, f"tax_lines: {last} from its pay stubs until its return's figures are in return_facts")
@@ -1015,7 +1059,7 @@ def _tax_lines(c: Compute, year, stubs, sales, facts, jobs, vests):
     return lines, notes
 
 
-def _withholding_plan(c: Compute, year, books, stubs, sales, facts, jobs, vests):
+def _withholding_plan(c: Compute, year, books, stubs, sales, facts, jobs, vests, had=None):
     """For each return, the extra withholding a paycheck that lands the year on the target refund. Returns the
     plan when the year is this one, for the weekly email."""
     reports, run_id, today, log = c.reports, c.run_id, c.today, c.log
@@ -1023,7 +1067,7 @@ def _withholding_plan(c: Compute, year, books, stubs, sales, facts, jobs, vests)
     setting = lambda key, default: float(categorize.household_parameter(params, key, default) or default)  # noqa: E731
     target, rate = setting("target_refund", 2000), setting("planned_supplemental_rate", 0.35)
     # as of today: a paycheck or vest already paid can't be changed, whether or not its stub is in yet
-    plan = projection.withholding_plan(year, stubs, sales, facts, target, rate, jobs, vests, today=today)
+    plan = projection.withholding_plan(year, stubs, sales, facts, target, rate, jobs, vests, today=today, booked=had)
     tax_plan = plan if year == int(today[:4]) else None
     sheets.replace_table(
         reports, schema.table(schema.REPORTS, "withholding_plan"), plan.assign(year=year, run_id=run_id)
@@ -1456,7 +1500,9 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
     tax_plan = tax_elections = None  # this year's, for the weekly email
     if not stubs.empty:
         _withholding_backtests(c, result, stubs, decisions)
-        tax_plan, tax_elections = _projection(c, result, books, stubs, jobs, facts, form_8949)
+        tax_plan, tax_elections = _projection(
+            c, result, books, stubs, jobs, facts, form_8949, categorized, plan["targets"]
+        )
         _pay_plan(c, books, stubs, jobs, actuals)
     _settings_and_receipts(c, params, result)
     tests = _home_tests(c, params)

@@ -60,6 +60,20 @@ var MERCHANT_FIELDS: ListField<MerchantAfter>[] = [
     },
   },
   {
+    key: "tax",
+    label: "Tax eligible",
+    hint: "for merchants whose lines are asked",
+    kind: "choice",
+    choices: [
+      ["yes", "Yes"],
+      ["no", "No"],
+      ["unsaid", "Not said yet"],
+    ],
+    of: function (m) {
+      return m.taxUse ? m.taxEligible || "unsaid" : "";
+    },
+  },
+  {
     key: "amount",
     label: "Total",
     hint: "50, >50, <20 or 20..100 dollars",
@@ -114,7 +128,7 @@ function drawMerchants(body: HTMLElement) {
       return MERCHANT_ANSWERS[m.answer] || MERCHANT_ANSWERS[""];
     },
     staged: function (m) {
-      return ["merchant", "owner", "payee", "merchant_merge"]
+      return ["merchant", "owner", "payee", "merchant_merge", "tax_eligible"]
         .map(function (kind) {
           return changeNote(kind + "|" + m.key);
         })
@@ -140,6 +154,7 @@ function drawMerchants(body: HTMLElement) {
         ["Mostly filed as", m.filed ? pretty(m.filed) + " (" + m.decided + ")" : ""],
         ["For", m.owner ? pretty(m.owner) : ""],
         ["Seen as", m.example],
+        ["Tax eligible", m.taxUse ? TAX_ELIGIBLE[m.taxEligible] || TAX_ELIGIBLE[""] : ""],
         ["Also counts", m.merged.join(", ")],
         ["Given over its lines' own answers", m.swept],
       ]);
@@ -169,6 +184,12 @@ function drawMerchants(body: HTMLElement) {
           "Who its lines are for",
           "For its lines of a kind filed by who it was for, until a line says otherwise.",
         ).appendChild(merchantOwnerForm(m, done));
+      if (m.taxUse)
+        section(
+          panel,
+          "Tax eligible",
+          "Whether what this merchant is paid counts as care for taxes: paid so the adults could work, and not an overnight camp. A line can say otherwise on its own page.",
+        ).appendChild(merchantTaxForm(m, done));
       merchantSame(panel, m, done);
     },
   });
@@ -260,6 +281,37 @@ function merchantAnswerForm(m: MerchantAfter, done: () => void) {
           : a === "ask"
             ? "asked line by line"
             : "no standing answer"),
+    );
+    done();
+  };
+  form.appendChild(actions);
+  form.appendChild(error);
+  return form;
+}
+
+var TAX_ELIGIBLE: Record<string, string> = { yes: "Yes", no: "No", "": "Not said yet" };
+
+// Whether a merchant's lines count for taxes where that is asked (taxuse.py): yes, no, or not said.
+function merchantTaxForm(m: MerchantAfter, done: () => void) {
+  var form = el("form", null, "edit");
+  var said = field(form, "Tax eligible", choice(["", "yes", "no"], m.taxEligible, TAX_ELIGIBLE));
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var keep = el("button", "Keep", "filled");
+  keep.type = "submit";
+  actions.appendChild(keep);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    if (said.value === m.taxEligible) {
+      error.textContent = "Nothing changed.";
+      return;
+    }
+    stage(
+      { kind: "tax_eligible", key: m.key, eligible: said.value },
+      "merchant " +
+        m.key +
+        ": " +
+        (said.value === "yes" ? "tax eligible" : said.value === "no" ? "not tax eligible" : "tax eligibility not said"),
     );
     done();
   };

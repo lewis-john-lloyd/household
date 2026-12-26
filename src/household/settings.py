@@ -47,6 +47,14 @@ SETTINGS = {
     "category=principal, from the amortization schedule, and each escrow part as category=its monthly amount, "
     "sharing what the payment leaves after principal and interest (mortgage_interest=interest, "
     "mortgage_principal=principal, pmi=50, property_tax=200, home_insurance=50)",
+    "tax_care_categories": "The categories that are care for a child, separated by commas: their lines marked tax "
+    "eligible count toward the dependent care credit (default: dcfsa_categories)",
+    "tax_mortgage_interest_categories": "The categories that are mortgage interest paid, separated by commas, for "
+    "the year's tax figures as booked",
+    "tax_property_tax_categories": "The categories that are property tax paid, separated by commas, for the year's "
+    "tax figures as booked",
+    "tax_interest_categories": "The categories that are bank interest received, separated by commas, for the "
+    "year's tax figures as booked",
     "owned_types": "The categories that say what was bought and not who it was for, separated by commas "
     "(hobby, gifts): a line of one is filed under who it was for, and keeps the category as its type",
     "owned_from": "The day the owned types begin, YYYY-MM-DD: lines before it stay under what they were called",
@@ -362,7 +370,7 @@ def check(params):
             out.append((key, v, "is not benefit or saving"))
         elif base == "match_true_up" and v.lower() not in ("yes", "no"):
             out.append((key, v, "is not yes or no"))
-        elif base in ("owned_types", "owners", "retired_categories") and not re.fullmatch(
+        elif (base in ("owned_types", "owners", "retired_categories") or base.startswith("tax_")) and not re.fullmatch(
             r"\s*[a-z][a-z0-9_]*(\s*,\s*[a-z][a-z0-9_]*)*\s*", v
         ):
             out.append((key, v, "is not category names separated by commas"))

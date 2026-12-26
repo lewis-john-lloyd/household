@@ -46,7 +46,8 @@ var PAGE_PARTS: Record<string, string[][]> = {
     ["edit:categories", "Categories"],
   ],
   taxes: [
-    ["year", "This year"],
+    ["overview", "Overview"],
+    ["year", "Return"],
     ["history", "History"],
     ["8949", "Form 8949"],
     ["nextyear", "Next year"],

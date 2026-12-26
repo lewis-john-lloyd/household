@@ -60,6 +60,18 @@ interface TaxPage {
   notes: string[];
   law: Record<string, string>[]; // the latest year's tax law values, each with its document, page and quote
   parts: Record<string, TaxPart[]>; // "year|key": what a projected line is made of (tax_inputs)
+  overview: TaxFigure[]; // the year's figures as budgeted and as booked (taxbook.overview), in its order
+}
+
+/** One of the year's tax figures: what was budgeted for it, what the books have, and what reaches the return. */
+interface TaxFigure {
+  year: string;
+  key: string;
+  label: string;
+  budgeted: number | null; // null where nothing was budgeted, or the figure has no budget
+  booked: number | null; // null where the books have nothing for it yet
+  counts: number | null; // what of it reaches the return, null where that is said of another row
+  note: string;
 }
 
 function rowsOf(values: unknown[][]): Record<string, string>[] {
@@ -152,6 +164,17 @@ function taxPage(tabs: Record<string, unknown[][]>): TaxPage {
     accounts: latest(rowsOf(tabs.elections || [])),
     notes,
     law: latest(rowsOf(tabs.tax_sources || [])).filter((r) => r.item && r.document),
+    overview: latest(rowsOf(tabs.tax_overview || []))
+      .sort((a, b) => Number(a.order) - Number(b.order))
+      .map((r) => ({
+        year: r.year,
+        key: r.key,
+        label: r.label,
+        budgeted: r.budgeted === "" ? null : Number(r.budgeted),
+        booked: r.booked === "" ? null : Number(r.booked),
+        counts: r.counts === "" ? null : Number(r.counts),
+        note: r.note,
+      })),
     parts: taxParts(rowsOf(tabs.tax_inputs || [])),
   };
 }

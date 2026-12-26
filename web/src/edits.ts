@@ -81,6 +81,7 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
     ["category", "sweep"],
   ],
   merchant_merge: [["key", "same_as"], []],
+  tax_eligible: [["key", "eligible"], []],
   event: [
     ["event_id", "name", "date"],
     ["note", "remove"],
@@ -226,6 +227,10 @@ function editProblems(edit: Edit): string[] {
     if (!String(edit.name ?? "").trim()) out.push("name is empty");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(edit.date ?? ""))) out.push("date is not a date (YYYY-MM-DD)");
   }
+  if (edit.kind === "tax_eligible" && edit.eligible !== "" && edit.eligible !== "yes" && edit.eligible !== "no")
+    out.push("eligible must be yes, no or blank");
+  if (edit.kind === "line" && edit.field === "tax_eligible" && edit.value !== "" && edit.value !== "yes" && edit.value !== "no")
+    out.push("tax_eligible must be yes, no or blank");
   if (edit.kind === "merchant") {
     const every = edit.answer === "every";
     if (!every && edit.answer !== "ask" && edit.answer !== "none")
@@ -299,6 +304,7 @@ const MERCHANT_KINDS = [
   "owner",
   "merchant",
   "merchant_merge",
+  "tax_eligible",
 ];
 const YES_NO_FIELDS: Record<string, string> = {
   subscription: "subscription",
@@ -352,6 +358,8 @@ function editTarget(edit: Edit): string {
       return `merchant|${f("key").toUpperCase()}`;
     case "merchant_merge":
       return `merchant_merge|${f("key").toUpperCase()}`;
+    case "tax_eligible":
+      return `tax_eligible|${f("key").toUpperCase()}`;
     case "event":
       return `event|${f("event_id")}`;
     case "person":

@@ -48,7 +48,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import tax, taxdata, valuation, wisconsin, withholding
+from . import care, tax, taxdata, valuation, wisconsin, withholding
 
 PAY_INTERVAL = timedelta(days=14)
 FULL_YEAR_PAYCHECKS = 26
@@ -475,9 +475,15 @@ ESTIMABLE = (
 )
 
 
-def inputs_for(year, paystubs, sales, facts, overrides=None, comp_events=None, vests=None):
+BOOKED = ("charity", "mortgage_interest", "real_estate_tax", "taxable_interest", "ordinary_dividends")
+
+
+def inputs_for(year, paystubs, sales, facts, overrides=None, comp_events=None, vests=None, booked=None):
     """federal_return inputs for the year: stubs plus projection, equity sales, estimates. vests: the grants'
-    schedule and the share price ({"schedule": [(vest_date, shares)], "price": p}), for the vests left."""
+    schedule and the share price ({"schedule": [(vest_date, shares)], "price": p}), for the vests left.
+    booked: the year's figures as the books have them (taxbook.booked): each of BOOKED it holds stands in for
+    the typed estimate, and its care figures earn the dependent care credits (care.credit), federal into
+    nonrefundable_credits and Wisconsin's as wi_care_credit, with the working in care_credit."""
     overrides = {**(overrides or {}), **({"vests": vests} if vests else {})}
     pos = positions(paystubs, year, overrides, comp_events)
     sales = sales[sales["sale_date"].astype(str).str[:4] == str(year)] if not sales.empty else sales
@@ -501,10 +507,20 @@ def inputs_for(year, paystubs, sales, facts, overrides=None, comp_events=None, v
         }
     )
     i["state_income_tax"] = i.get("state_income_tax", 0) or sum(p["state_withheld"] for p in pos.values())
+    booked = booked or {}
+    i.update({k: float(booked[k]) for k in BOOKED if k in booked})
+    if booked.get("care_persons"):
+        agi = tax.federal_return(i, year)["11a"]  # the credit's rate turns on income, which no credit changes
+        benefits = sum(p.get("dependent_care", 0.0) for p in pos.values())
+        i["care_credit"] = care.credit(
+            booked.get("care_expenses", 0.0), booked["care_persons"], benefits, list(earned.values()), agi, year
+        )
+        i["nonrefundable_credits"] = float(i.get("nonrefundable_credits", 0) or 0) + i["care_credit"]["federal"]
+        i["wi_care_credit"] = i["care_credit"]["wi"]
     return i, pos
 
 
-def project(year, paystubs, sales, facts, comp_events=None, vests=None):
+def project(year, paystubs, sales, facts, comp_events=None, vests=None, booked=None):
     """Projected lines per scenario, plus the safe-harbor target from last year's return.
 
     Returns (summary, notes, detail, parts): one summary row per scenario, the notes, every line of both
@@ -521,7 +537,7 @@ def project(year, paystubs, sales, facts, comp_events=None, vests=None):
     harbor = tax.safe_harbor(prior_lines["24"], prior_lines.get("11a", 0)) if "24" in prior_lines else None
     notes, parts = [], pd.DataFrame(columns=WORKING_COLUMNS)
     for name, overrides in SCENARIOS.items():
-        i, pos = inputs_for(year, paystubs, sales, facts, overrides, comp_events, vests)
+        i, pos = inputs_for(year, paystubs, sales, facts, overrides, comp_events, vests, booked)
         r = tax.federal_return(i, year)
         w = wisconsin.wisconsin_return({**i, "federal_agi": r["11a"]}, year)
         if name == "as is":
@@ -811,7 +827,16 @@ def _harbor(year, facts):
 
 
 def withholding_plan(
-    year, paystubs, sales, facts, target=2000.0, supplemental_rate=0.35, comp_events=None, vests=None, today=None
+    year,
+    paystubs,
+    sales,
+    facts,
+    target=2000.0,
+    supplemental_rate=0.35,
+    comp_events=None,
+    vests=None,
+    today=None,
+    booked=None,
 ):
     """For each return, the extra per paycheck that lands the year on a refund of target, on no balance, and
     on owing target, from the year so far plus the projection with future vests withheld at
@@ -828,7 +853,9 @@ def withholding_plan(
     its stub is in the ledger yet: it stays in the projection, and it is not something a change can reach.
     So paychecks_left, vest_wages_left, vests_left and next_vest count only what comes after today, and with
     nothing after it the plan asks for nothing. Without today, everything after the latest stub counts."""
-    i, pos = inputs_for(year, paystubs, sales, facts, {"supplemental_rate": supplemental_rate}, comp_events, vests)
+    i, pos = inputs_for(
+        year, paystubs, sales, facts, {"supplemental_rate": supplemental_rate}, comp_events, vests, booked
+    )
     r = tax.federal_return(i, year)
     w = wisconsin.wisconsin_return({**i, "federal_agi": r["11a"]}, year)
     more = {**i, "wages": i["wages"] + 100, "medicare_wages": i.get("medicare_wages", 0) + 100}

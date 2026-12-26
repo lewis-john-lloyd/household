@@ -275,3 +275,13 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 **Why.** A store answered once as one category and later found to be mixed left its whole history filed wrong, with no way to reopen it short of finding each line; and the other way round, lines answered one by one stayed as they were when the store turned out to be one thing. Order of precedence alone could not say which was meant, since a line's own answer always won. Dating the merchant's answer against the line's makes the later word stand without deleting the earlier one, and taking the merchant's answer back restores every line's own.
 
 **Cost.** A sweep gives way to nothing but time, so a deliberate exception made before it is swept with the rest and has to be made again. A merge changes the key recurring charges and owner answers are looked up by: what was said of the merged key stops applying until it is said of the other.
+
+## 19. The projection reads the books before it reads an estimate
+
+**Decision.** Where the books can say a figure of the return, the projection uses it: deductible giving, mortgage interest and property tax paid, interest and dividends, and the care that counts toward the dependent care credits (`taxbook.booked`, `projection.BOOKED`). A typed estimate is used only for a figure the books have nothing for. Beside each figure the Taxes overview shows what the budget planned, so the gap between the year so far and the year as planned is in view and not folded into the number.
+
+**Why.** The typed estimates went stale without anyone noticing, and one of them had drifted a third away from what was paid. The books are corrected every week; an estimate is typed once.
+
+**Cost.** Early in a year the booked figures are small, so the projection understates the deductions and overstates the tax until the year fills in. The Budgeted column is the reminder; the projection does not blend the two.
+
+**Care is asked, not inferred.** Whether care counts turns on why it was bought, which no category or payee says, so a care line counts only when a person marked it tax eligible (`taxuse.py`). An unmarked line is listed as waiting and is not counted either way.

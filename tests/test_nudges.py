@@ -474,6 +474,41 @@ def test_withholding_names_the_vest_rate_and_opens_before_the_last_vest_that_can
     assert (rows.iloc[0]["show_from"], rows.iloc[0]["show_until"]) == ("2026-11-14", "2026-12-13")
 
 
+def test_pay_deposits_with_no_stub_are_a_download_to_get_once_their_month_is_over():
+    def unpaired(day, person="alex", status="missing stub: did you forget it?"):
+        row = {"date": day, "person": person, "employer": "Acme Widgets", "amount": 50.0, "txn_id": day}
+        return row | {"account_id": "checking", "payee_raw": "ACME WIDGETS PAYROLL", "status": status}
+
+    stubs = pd.DataFrame([stub("2026-09-25", "Regular Pay", 50, 50), stub("2026-09-25", "Regular Pay", 50, 50, "sam")])
+    rows = pd.DataFrame(
+        [
+            unpaired("2026-10-09"),
+            unpaired("2026-10-23"),
+            unpaired("2026-11-06"),
+            unpaired("2026-10-10", status="no deposit"),  # a stub whose pay never arrived is not a download
+        ]
+    )
+    todo = nudges.build(date(2026, 11, 7), params(), stubs=stubs, unpaired=rows)
+    assert todo[["key", "section", "group", "under", "item"]].values.tolist() == [
+        ["paystubs_alex_acme_widgets", "Books upkeep", "Download into the inbox", "Acme Widgets", "Alex's pay stubs"]
+    ]
+    assert todo.iloc[0]["detail"] == (
+        "3 pay deposits have no pay stub, from October 9 to November 6, 2026. "
+        "File: the pay stub PDFs, one a paycheck, under any name"
+    )
+    # said from the day after the oldest one's month ends, and until the stubs are in
+    assert (todo.iloc[0]["show_from"], todo.iloc[0]["show_until"]) == ("2026-11-01", "")
+    one = nudges.build(date(2026, 11, 7), params(), stubs=stubs, unpaired=rows.iloc[2:3])
+    assert one.iloc[0]["detail"].startswith("1 pay deposit has no pay stub, on November 6, 2026.")
+    assert one.iloc[0]["show_from"] == "2026-12-01"
+    # each person's stubs are a line item of their own, said to be fine when nothing is missing
+    every = nudges.build(date(2026, 11, 7), params(), stubs=stubs, unpaired=rows, everything=True).set_index("key")
+    assert every.at["paystubs_sam_acme_widgets", "detail"] == "every pay deposit has its stub"
+    assert every.at["paystubs_sam_acme_widgets", "show_from"] == ""
+    assert every.at["paystubs_alex_acme_widgets", "detail"].startswith("3 pay deposits")
+    assert nudges.build(date(2026, 11, 7), params(), stubs=stubs).empty
+
+
 def test_every_alert_is_a_line_item_with_a_key_even_when_nothing_is_due():
     coverage = pd.DataFrame(
         [

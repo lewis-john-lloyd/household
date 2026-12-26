@@ -280,9 +280,13 @@ def build(
     everything=False,
     tests=None,
     medical_lines=None,
+    unpaired=None,
 ):
     """The nudges: one row per thing to do, with the dates between which it belongs in the weekly email. With
-    everything, each line item that has nothing to do also gets a row saying so, with no dates."""
+    everything, each line item that has nothing to do also gets a row saying so, with no dates.
+
+    unpaired: the pay deposits and stubs that don't pair up (checks.paychecks). A person's deposits with no
+    stub are a download to get, said once the month of the oldest is over, like any other."""
     rows = []
     quiet = {}  # key: (group, name, detail, link) of each line item, said when nothing is due for it
 
@@ -553,6 +557,47 @@ def build(
                     under=under,
                     under_note=once,
                 )
+
+    # pay stubs: no account holds them, so what says one is missing is its deposit (checks.paychecks)
+    if stubs is not None and len(stubs):
+        # a line item for each job with a stub in the last year: an employer long left has none to get
+        lately = stubs[stubs["pay_date"].astype(str).str[:10] >= _iso(today - timedelta(days=365))]
+        for person, employer in sorted(set(zip(lately["person"].astype(str), lately["employer"].astype(str)))):
+            line(
+                "download",
+                alert_key("paystubs", person, employer),
+                f"{person.title()}'s pay stubs",
+                "every pay deposit has its stub",
+                _view(params, "status"),
+                employer,
+            )
+    forgot = (
+        unpaired[unpaired["status"].astype(str).str.startswith("missing stub")]
+        if unpaired is not None and len(unpaired)
+        else None
+    )
+    if forgot is not None and len(forgot):
+        for (person, employer), g in forgot.groupby([forgot["person"].astype(str), forgot["employer"].astype(str)]):
+            days = sorted(d for d in (_day(x) for x in g["date"]) if d)
+            if not days:
+                continue
+            first, last = days[0], days[-1]
+            span = (
+                f"on {first:%B} {first.day}"
+                if first == last
+                else f"from {first:%B} {first.day} to {last:%B} {last.day}"
+            )
+            add(
+                "download",
+                f"{person.title()}'s pay stubs",
+                f"{len(days)} pay deposit{' has' if len(days) == 1 else 's have'} no pay stub, {span}, {last.year}. "
+                "File: the pay stub PDFs, one a paycheck, under any name",
+                # from the day after the oldest one's month ends: a stub can follow its deposit by weeks
+                (pd.Timestamp(first).to_period("M") + 1).start_time.date(),
+                link=_view(params, "status"),
+                key=alert_key("paystubs", person, employer),
+                under=employer,
+            )
 
     line("review", "review", "Review questions", "no questions", _view(params, "edit", "review"))
     if review is not None and len(review):

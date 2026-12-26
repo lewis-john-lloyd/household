@@ -1271,6 +1271,7 @@ def _nudges(
     found,
     tests=None,
     medical_lines=None,
+    unpaired=None,
 ):
     """FSA balances and the weekly email's to-dos."""
     reports, run_id, today, log = c.reports, c.run_id, c.today, c.log
@@ -1299,6 +1300,7 @@ def _nudges(
             everything=True,
             tests=tests,
             medical_lines=medical_lines,
+            unpaired=unpaired,
         ),
         params,
     )
@@ -1456,6 +1458,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
         looked,
         tests,
         medical_lines,
+        checked["forgot"],
     )
     if legacy_id and legacy_year:
         _legacy_check(c, result, legacy_id, legacy_year, legacy_actuals, legacy_blank)

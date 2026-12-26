@@ -449,6 +449,7 @@ function getEditor(): EditorData {
     "editor_subscriptions",
     "nudges",
     "events",
+    "people",
   ];
   const data = editorData(readTabsIfAny_(names));
   console.log(`editor: run ${data.baseRun}, ${data.budgetLines.length} budget lines, ${data.review.length} review questions`);

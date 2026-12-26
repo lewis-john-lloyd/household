@@ -6,7 +6,7 @@ import { join } from "node:path";
 // edits.ts is an Apps Script file like shape.ts: evaluate the compiled file and pick its functions out.
 const compiled = readFileSync(join(__dirname, "..", "src", "edits.js"), "utf8");
 const edits = new Function(
-  `${compiled}\nreturn { records, latestComputeRun, editorData, editProblems, editTarget, changeSet, waitingChangeSets, savedRecord, laterThan, requestId, appliedAnyway, eventId };`,
+  `${compiled}\nreturn { records, latestComputeRun, editorData, editProblems, editTarget, changeSet, waitingChangeSets, savedRecord, laterThan, requestId, appliedAnyway, eventId, newPersonId };`,
 )() as {
   records: (values: unknown[][]) => Row[];
   latestComputeRun: (runLog: unknown[][]) => string;
@@ -24,6 +24,7 @@ const edits = new Function(
   requestId: (request: unknown) => string;
   appliedAnyway: (discarded: Record<string, Discarded>, changesWritten: unknown[][]) => AppliedAnyway[];
   eventId: (name: string, date: string, taken: string[]) => string;
+  newPersonId: (name: string, taken: string[]) => string;
 };
 
 const RUN_LOG: unknown[][] = [
@@ -359,6 +360,27 @@ test("an owner and an event are edits of their own: one per merchant, one per ev
   const event = edits.editTarget({ kind: "line", txn_id: "t1", field: "event", value: "2026-07-04_lake" });
   assert.notEqual(owner, event);
   assert.notEqual(owner, edits.editTarget({ kind: "line", txn_id: "t1", field: "category", value: "hobby" }));
+});
+
+test("a person edit is checked as ingest checks it, and a new person's id is their name", () => {
+  const sam = { kind: "person", person_id: "sam", name: "Sam", role: "child", birth_date: "2001-02-03", line_items: "kids" };
+  assert.deepEqual(edits.editProblems(sam), []);
+  assert.deepEqual(edits.editProblems({ kind: "person", person_id: "alex", name: "Alex", role: "adult" }), []);
+  assert.deepEqual(edits.editProblems({ kind: "person", person_id: "sam", name: "Sam", role: "child", remove: "TRUE" }), []);
+  assert.deepEqual(edits.editProblems({ kind: "person", person_id: "Sam", name: "", role: "parent", birth_date: "June" }), [
+    "person_id must be lower case letters, digits and _, a letter first",
+    "name is empty",
+    'role "parent" is not adult or child',
+    "birth_date is not a date (YYYY-MM-DD)",
+  ]);
+  assert.deepEqual(edits.editProblems({ kind: "person", person_id: "sam", name: "Sam", role: "child" }), [
+    "a child needs a birth_date",
+  ]);
+  assert.equal(edits.editTarget(sam), edits.editTarget({ ...sam, name: "Sammy" })); // one change a person
+  assert.equal(edits.newPersonId("Alex", []), "alex");
+  assert.equal(edits.newPersonId("Alex", ["alex", "alex_2"]), "alex_3");
+  assert.equal(edits.newPersonId("2 Sam-Lee!", []), "sam_lee");
+  assert.equal(edits.newPersonId("???", []), "person");
 });
 
 test("a new event's id is its day and name, and never one already taken", () => {

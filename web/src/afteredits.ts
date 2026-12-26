@@ -26,6 +26,59 @@ function unrunOf(edits: EditInHand[]): Unrun {
   return !edits.length ? "" : edits.some((e) => !e.saved) ? "staged" : "saved";
 }
 
+// ---- people ----
+
+/** One of the household's people as the edits in hand leave them (people.py: the latest row stands). */
+interface PersonAfter {
+  id: string;
+  name: string;
+  role: string; // adult or child
+  born: string; // YYYY-MM-DD, or "" when not given
+  lineItems: string[]; // the line items that are theirs alone
+  unrun: Unrun; // added or changed by an edit in hand
+}
+
+/** The people with the edits in hand applied, adults first and then the oldest first (people.in_force). */
+function peopleAfter(people: Omit<PersonAfter, "unrun">[], edits: EditInHand[]): PersonAfter[] {
+  const out: Record<string, PersonAfter> = {};
+  people.forEach((p) => {
+    out[p.id] = { ...p, unrun: "" };
+  });
+  edits.forEach(({ edit, saved }) => {
+    if (edit.kind !== "person") return;
+    if (edit.remove === "TRUE") delete out[edit.person_id];
+    else
+      out[edit.person_id] = {
+        id: edit.person_id,
+        name: (edit.name || "").trim(),
+        role: edit.role,
+        born: edit.birth_date || "",
+        lineItems: lineItemsOf(edit.line_items || ""),
+        unrun: unrunWith(out[edit.person_id] ? out[edit.person_id].unrun : "", saved),
+      };
+  });
+  const rank = (p: PersonAfter) => (p.role === "adult" ? "0" : "1") + (p.born ? "0" + p.born : "1") + p.name;
+  return Object.keys(out)
+    .map((k) => out[k])
+    .sort((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0));
+}
+
+/** A line_items cell as its names, lower case, each once (people.line_items). */
+function lineItemsOf(text: string): string[] {
+  const out: string[] = [];
+  text.split(",").forEach((n) => {
+    const name = n.trim().toLowerCase();
+    if (name && out.indexOf(name) < 0) out.push(name);
+  });
+  return out;
+}
+
+/** Whole years lived on a day, or null without a birth date or before it (people.age). Both YYYY-MM-DD. */
+function ageOn(born: string, day: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(born) || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day < born) return null;
+  return Number(day.slice(0, 4)) - Number(born.slice(0, 4)) - (day.slice(5) < born.slice(5) ? 1 : 0);
+}
+
 // ---- events ----
 
 /** An event as the edits in hand leave it (owners.py: the latest row per event stands, a removed one goes). */

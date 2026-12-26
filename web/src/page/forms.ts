@@ -15,6 +15,7 @@ var EDIT_HOME: Record<string, string> = {
   settings: "status",
   waiting: "status",
   alerts: "status",
+  people: "status",
 };
 var PAGE_NAMES: Record<string, string> = { flows: "Cashflow", status: "Status", budget: "Budget", taxes: "Taxes" };
 
@@ -33,6 +34,7 @@ var PAGE_PARTS: Record<string, string[][]> = {
     ["overview", "Overview"],
     ["edit:alerts", "Alerts"],
     ["log", "Engine log"],
+    ["edit:people", "Household"],
     ["edit:settings", "Settings"],
     ["edit:waiting", "Saved changes"],
   ],
@@ -144,6 +146,7 @@ function redrawEditor() {
       withholding: drawWithholding,
       duplicates: drawDuplicates,
       events: drawEvents,
+      people: drawPeople,
     }) as Record<string, (body: HTMLElement) => void>
   )[editTab](body);
 }

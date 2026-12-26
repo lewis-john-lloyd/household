@@ -33,6 +33,7 @@ from . import (
     nudges,
     owners,
     paycheck,
+    people,
     payplan,
     pennsylvania,
     projection,
@@ -476,6 +477,13 @@ def _categories(c: Compute, books, categorized):
     sheets.replace_table(reports, schema.table(schema.REPORTS, "daily_types"), by_type.assign(run_id=run_id))
     happened = owners.event_totals(categorize.actual_rows(recent), read_ledger(c.ledger, "events"))
     sheets.replace_table(reports, schema.table(schema.REPORTS, "events"), happened.assign(run_id=run_id))
+    folks = people.in_force(read_ledger(c.ledger, "people"))
+    sheets.replace_table(reports, schema.table(schema.REPORTS, "people"), folks.assign(run_id=run_id))
+    if len(folks):
+        grown = int((folks["role"] == people.ADULT).sum())
+        say(log, f"people: {len(folks)} in the household, {grown} of them adults")
+    for problem in people.problems(folks, books["categories"]["category"], date.fromisoformat(c.today)):
+        say(log, logs.warn(f"people: {problem}"))
     unowned = recent[recent["owner_by"] == owners.ASK]
     household = settings.household(books["parameters"])
     retired = owners.rules_into_retired(books["rules"], household, c.today)

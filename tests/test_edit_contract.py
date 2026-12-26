@@ -129,6 +129,11 @@ SAMPLES = {
         {"event_id": "2026-07-04_lake", "name": "The lake", "date": "2026-07-05", "remove": "TRUE"},
         {"event_id": "2026-08-01_fair", "name": "Fair", "date": "2026-08-01"},
     ],
+    "person": [
+        {"person_id": "alex", "name": "Alex", "role": "adult"},
+        {"person_id": "alex", "name": "Alex", "role": "adult", "remove": "TRUE"},
+        {"person_id": "sam", "name": "Sam", "role": "child", "birth_date": "2001-02-03", "line_items": "kids"},
+    ],
     "security": [
         {"symbol": "ACME", "asset_class": "SDT"},
         {"symbol": "ACME", "asset_class": "SDT 60, BT 40"},

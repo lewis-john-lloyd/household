@@ -7,7 +7,7 @@ import { join } from "node:path";
 const read = (name: string) => readFileSync(join(__dirname, "..", "src", name + ".js"), "utf8");
 const page = new Function(
   ["shape", "budgetview", "edits", "wealth", "medical", "afteredits"].map(read).join("\n") +
-    "\nreturn { homePage, medicalPage, medicalAfter, homeTestsAfter, homeProjectsAfter, monthsOn, eventsAfter, eventsNear };",
+    "\nreturn { homePage, medicalPage, medicalAfter, homeTestsAfter, homeProjectsAfter, monthsOn, eventsAfter, eventsNear, peopleAfter, ageOn };",
 )() as {
   homePage: (tabs: Record<string, unknown[][]>) => HomePage;
   medicalPage: (tabs: Record<string, unknown[][]>) => MedicalPage;
@@ -26,6 +26,8 @@ const page = new Function(
     was?: Record<string, string>,
   ) => EventAfter[];
   eventsNear: <E extends { name: string; date: string }>(events: E[], day: string) => E[];
+  peopleAfter: (people: Omit<PersonAfter, "unrun">[], edits: EditInHand[]) => PersonAfter[];
+  ageOn: (born: string, day: string) => number | null;
 };
 const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, "..", "..", "..", "tests", "fixtures", name), "utf8"));
 const inHand = (edits: Record<string, string>[], saved: boolean): EditInHand[] => edits.map((edit) => ({ edit, saved }));
@@ -188,6 +190,48 @@ test("home projects: payments and papers in hand move each project's sums, where
     ["Gutters"],
   );
   assert.equal(got.events.filter((e) => e.description === "Final")[0].project, "Deck"); // "deck" is Deck
+});
+
+test("people: one added, changed or removed shows at once, adults first and then the oldest", () => {
+  const ran = [
+    { id: "sam", name: "Sam", role: "child", born: "2001-02-03", lineItems: ["kids"] },
+    { id: "alex", name: "Alex", role: "adult", born: "", lineItems: [] },
+  ];
+  assert.deepEqual(
+    page.peopleAfter(ran, []).map((p) => [p.id, p.unrun]),
+    [
+      ["alex", ""],
+      ["sam", ""],
+    ],
+  );
+  const added = {
+    kind: "person",
+    person_id: "partner",
+    name: "Partner",
+    role: "adult",
+    birth_date: "1970-01-01",
+    line_items: "Hobby, hobby",
+  };
+  const renamed = { kind: "person", person_id: "sam", name: "Sammy", role: "child", birth_date: "2001-02-03" };
+  assert.deepEqual(
+    page
+      .peopleAfter(ran, inHand([added], false).concat(inHand([renamed], true)))
+      .map((p) => [p.id, p.name, p.lineItems.join("+"), p.unrun]),
+    [
+      ["partner", "Partner", "hobby", "staged"],
+      ["alex", "Alex", "", ""],
+      ["sam", "Sammy", "", "saved"],
+    ],
+  );
+  const removed = { kind: "person", person_id: "alex", name: "Alex", role: "adult", remove: "TRUE" };
+  assert.deepEqual(
+    page.peopleAfter(ran, inHand([removed], false)).map((p) => p.id),
+    ["sam"],
+  );
+  assert.equal(page.ageOn("2001-02-03", "2014-02-02"), 12);
+  assert.equal(page.ageOn("2001-02-03", "2014-02-03"), 13); // the birthday itself
+  assert.equal(page.ageOn("2001-02-03", "2001-01-01"), null);
+  assert.equal(page.ageOn("", "2014-02-03"), null);
 });
 
 test("events: one added, renamed or removed shows at once, and lines tagged since the last run are counted apart", () => {

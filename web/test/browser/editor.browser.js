@@ -4993,6 +4993,49 @@ test("alerts: each line item is set for people or for no one, and the people are
   await page.close();
 });
 
+test("household: the people listed, adults first; one added with a birth date and their own line items, changed and removed", async () => {
+  const page = await open(
+    "window.__location = { parameter: { view: 'edit', tab: 'people' } };" +
+      OWNERS +
+      "window.__answers.getEditor.people = [" +
+      "{ person_id: 'sam', name: 'Sam', role: 'child', birth_date: '2001-02-03', line_items: 'kids' }," +
+      "{ person_id: 'alex', name: 'Alex', role: 'adult', birth_date: '', line_items: '' }];",
+  );
+  await page.waitForSelector("#edit:not([hidden]) .md-list");
+  assert.ok((await page.$$eval("#edit-tabs button", (b) => b.map((x) => x.textContent))).includes("Household"));
+  const rows = await page.$$eval(".md-row", (r) => r.map((x) => x.textContent));
+  assert.equal(rows[0], "AlexAdult");
+  assert.match(rows[1], /^SamChild, \d+ · Kids$/);
+  await page.click("button:has-text('Add a person')");
+  await page.fill(".md-detail label:has-text('Name') input", "Partner");
+  await page.selectOption(".md-detail label:has-text('Role') select", "child");
+  await page.click(".md-detail button:text-is('Add person')");
+  assert.equal(await page.textContent(".md-detail .error"), "Give the child's birth date.");
+  await page.fill(".md-detail label:has-text('Birth date') input", "2002-03-04");
+  // a line item someone else has is not offered; a chosen one is a chip that can be taken off again
+  const offered = await page.$$eval(".md-detail .line-items-pick select option", (o) => o.map((x) => x.value));
+  assert.ok(offered.includes("family") && !offered.includes("kids") && !offered.includes("misc"));
+  await page.selectOption(".md-detail .line-items-pick select", "family");
+  await page.selectOption(".md-detail .line-items-pick select", "food");
+  await page.click(".md-detail .line-items-pick button[aria-label='Remove Food']");
+  await page.click(".md-detail button:text-is('Add person')");
+  assert.deepEqual(await staged(page), ["person Partner: child, born 2002-03-04"]);
+  assert.deepEqual(await page.evaluate(() => Object.values(window.staged).map((s) => s.edit)), [
+    { kind: "person", person_id: "partner", name: "Partner", role: "child", birth_date: "2002-03-04", line_items: "family" },
+  ]);
+  assert.equal((await page.$$eval(".md-row", (r) => r.map((x) => x.textContent))).length, 3); // shows at once
+  await page.click(".md-row:has-text('Alex')");
+  await page.click(".md-detail button:text-is('Keep')");
+  assert.equal(await page.textContent(".md-detail .error"), "Nothing changed.");
+  await page.click(".md-detail button:has-text('Remove person')");
+  assert.deepEqual(await staged(page), ["person Partner: child, born 2002-03-04", "person Alex: removed"]);
+  assert.equal(
+    (await page.$$eval(".md-row", (r) => r.map((x) => x.textContent))).some((t) => t.startsWith("Alex")),
+    false,
+  );
+  await page.close();
+});
+
 // Owners and events (owners.py): hobby is a type filed under who it was for, kids and family the usual owners,
 // misc a category no longer used.
 const OWNERS =

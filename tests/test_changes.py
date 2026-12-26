@@ -1176,6 +1176,50 @@ def test_owners_events_and_tags_become_their_ledger_rows():
     assert "event 2026-08-01_fair: removed" in result.notes
 
 
+def test_a_person_becomes_a_people_row_and_is_checked():
+    result = changes.parse(
+        doc(
+            {"kind": "person", "person_id": "alex", "name": " Alex ".strip(), "role": "adult"},
+            {
+                "kind": "person",
+                "person_id": "sam",
+                "name": "Sam",
+                "role": "child",
+                "birth_date": "2001-02-03",
+                "line_items": "Kids, hobby,kids",
+            },
+            {"kind": "person", "person_id": "partner", "name": "Partner", "role": "child", "remove": "TRUE"},
+        )
+    )
+    result.check(ledger_reader(**LEDGER))
+    got = result.tables["people"]
+    assert got[["person_id", "name", "role", "birth_date", "line_items", "removed"]].values.tolist() == [
+        ["alex", "Alex", "adult", "", "", ""],
+        ["sam", "Sam", "child", "2001-02-03", "kids, hobby", ""],
+        ["partner", "Partner", "child", "", "", "TRUE"],
+    ]
+    assert "person sam: Sam, child, born 2001-02-03" in result.notes
+    assert "person partner: removed" in result.notes
+    why = refused(
+        doc(
+            {"kind": "person", "person_id": "Sam", "name": "Sam", "role": "child"},
+            {"kind": "person", "person_id": "alex", "name": "", "role": "parent", "birth_date": "1970"},
+        )
+    )
+    for reason in (
+        "person_id 'Sam' must be lower case letters, digits and _, a letter first",
+        "a child needs a birth_date",
+        "name must be 1 to 60 characters on one line",
+        "role 'parent' is not adult or child",
+        "birth_date '1970' is not a date (YYYY-MM-DD)",
+    ):
+        assert reason in why
+    why = refused(doc({"kind": "person", "person_id": "alex", "name": "Alex", "role": "adult", "line_items": "media"}))
+    assert "edit 1 (person alex): not a category: media" in why
+    twice = {"kind": "person", "person_id": "alex", "name": "Alex", "role": "adult"}
+    assert "alex" in refused(doc(twice, twice | {"name": "Al"}))  # one change to a person in a change set
+
+
 def test_an_owner_or_an_event_that_does_not_fit_is_refused():
     why = refused(
         doc(

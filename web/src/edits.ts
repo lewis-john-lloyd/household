@@ -35,6 +35,7 @@ interface EditorData {
   subscriptions: Row[]; // yours, then recurring charges not marked, then the ones you said are not
   alerts: Row[]; // every alert the weekly emails can send (nudges.py): key, section, name, dates, who gets it
   events: Row[]; // each event with what it cost (owners.py): event_id, name, date, lines, total, by_type, by_line_item
+  people: Row[]; // the household's people (people.py): person_id, name, role, birth_date, line_items
 }
 
 const CHANGE_FORMAT = "household_changes";
@@ -78,6 +79,10 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
   event: [
     ["event_id", "name", "date"],
     ["note", "remove"],
+  ],
+  person: [
+    ["person_id", "name", "role"],
+    ["birth_date", "line_items", "note", "remove"],
   ],
   recipient_merge: [["key", "same_as"], []],
   looks_right: [["check", "looks_right"], []],
@@ -174,6 +179,7 @@ function editorData(tabs: Record<string, unknown[][]>): EditorData {
     subscriptions: drop(tab("editor_subscriptions")),
     alerts: drop(tab("nudges")),
     events: drop(tab("events")),
+    people: drop(tab("people")),
   };
 }
 
@@ -215,6 +221,15 @@ function editProblems(edit: Edit): string[] {
     if (!String(edit.name ?? "").trim()) out.push("name is empty");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(edit.date ?? ""))) out.push("date is not a date (YYYY-MM-DD)");
   }
+  if (edit.kind === "person") {
+    const born = String(edit.birth_date ?? "");
+    if (!PERSON_ID.test(String(edit.person_id ?? "")))
+      out.push("person_id must be lower case letters, digits and _, a letter first");
+    if (!String(edit.name ?? "").trim()) out.push("name is empty");
+    if (edit.role !== "adult" && edit.role !== "child") out.push(`role ${JSON.stringify(edit.role)} is not adult or child`);
+    if (born && !/^\d{4}-\d{2}-\d{2}$/.test(born)) out.push("birth_date is not a date (YYYY-MM-DD)");
+    else if (!born && edit.role === "child" && edit.remove !== "TRUE") out.push("a child needs a birth_date");
+  }
   const yesNo = YES_NO_FIELDS[edit.kind];
   if (yesNo && edit[yesNo] !== undefined && edit[yesNo] !== "yes" && edit[yesNo] !== "no")
     out.push(`${yesNo} ${JSON.stringify(edit[yesNo])} is not yes or no`);
@@ -232,6 +247,22 @@ function eventId(name: string, date: string, taken: string[]): string {
     .replace(/^_+|_+$/g, "")
     .slice(0, 40);
   const base = `${date}_${slug || "event"}`;
+  let id = base;
+  for (let n = 2; taken.indexOf(id) >= 0; n++) id = `${base}_${n}`;
+  return id;
+}
+
+// a person's id, as parsers/changes.py has it (PERSON_ID)
+const PERSON_ID = /^[a-z][a-z0-9_]{0,39}$/;
+
+/** An id for a new person from their name ("alex"), not one of taken. */
+function newPersonId(name: string, taken: string[]): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^[_0-9]+|_+$/g, "")
+    .slice(0, 30);
+  const base = slug || "person";
   let id = base;
   for (let n = 2; taken.indexOf(id) >= 0; n++) id = `${base}_${n}`;
   return id;
@@ -301,6 +332,8 @@ function editTarget(edit: Edit): string {
       return `owner|${f("key").toUpperCase()}`;
     case "event":
       return `event|${f("event_id")}`;
+    case "person":
+      return `person|${f("person_id")}`;
     case "looks_right":
       return `looks_right|${f("check")}`;
     case "security":

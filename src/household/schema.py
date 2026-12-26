@@ -315,6 +315,10 @@ LEDGER = (
     # happens. The latest row for an event_id stands; one marked removed takes it out. A line's tag is a
     # txn_corrections row (field event).
     Table("events", ("event_id", "name", "date", "note", "removed", "recorded_at")),
+    # the household's people (people.py): each an adult or a child, with a birth date and the line items that
+    # are theirs alone, separated by commas. The latest row for a person_id stands; one marked removed takes
+    # the person out.
+    Table("people", ("person_id", "name", "role", "birth_date", "line_items", "note", "removed", "recorded_at")),
     # medical care paid out of pocket (medical.py): where each line stands (the latest row per transaction)
     # and its papers (a paper is its transaction and its link; the latest row stands, removed takes it out)
     Table(
@@ -622,6 +626,8 @@ REPORTS = (
     Table("daily_types", ("date", "category", "type", "spend", "one_off", "run_id")),
     # each event with what it cost (owners.event_totals): by_type and by_line_item are JSON {name: amount}
     Table("events", ("event_id", "name", "date", "lines", "total", "by_type", "by_line_item", "run_id")),
+    # the household's people as they stand (people.in_force), adults first
+    Table("people", ("person_id", "name", "role", "birth_date", "line_items", "run_id")),
     # each investment account's money in and out each year, by kind (investments.flows)
     Table("investment_flows", ("year", "account_id", "kind", "amount", "rows", "run_id")),
     Table("sinking_funds", ("month", "line", "category", "set_aside", "spent", "balance", "run_id")),

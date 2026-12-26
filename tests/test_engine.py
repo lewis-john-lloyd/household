@@ -152,6 +152,12 @@ def test_review_asks_who_an_owned_line_was_for_and_compute_files_it_there(sessio
     )
     ledger.worksheet("events").append_rows([["lake", "Lake", "2026-02-02", "", "", "2026-02-05T00:00:00"]])
     ledger.worksheet("txn_corrections").append_rows([["b2", "event", "lake", "2026-02-05T00:00:00", "", "hand"]])
+    ledger.worksheet("people").append_rows(
+        [
+            ["sam", "Sam", "child", "2001-02-03", "kids, media", "", "", "2026-02-05T00:00:00"],
+            ["alex", "Alex", "adult", "", "", "", "", "2026-02-05T00:00:00"],
+        ]
+    )
 
     first = engine.review(session, session.root, log=None)
     queue = rows(ledger, "review")
@@ -204,6 +210,12 @@ def test_review_asks_who_an_owned_line_was_for_and_compute_files_it_there(sessio
     assert (out[("category", "kids")], out[("type", "hobby")]) == (50, 50)
     assert ("type", "kids") not in out.index and ("category", "hobby") not in out.index
     assert any("1 events, 1 lines tagged" in line for line in lines)
+    assert report("people")[["person_id", "role", "birth_date", "line_items"]].values.tolist() == [
+        ["alex", "adult", "", ""],
+        ["sam", "child", "2001-02-03", "kids, media"],
+    ]
+    assert any("people: 2 in the household, 1 of them adults" in line for line in lines)
+    assert any("people: Sam's line item media is not a category" in line for line in lines)
 
 
 def test_answers_written_before_the_review_tab_failed_to_rewrite_are_not_written_twice(session, monkeypatch):

@@ -20,6 +20,10 @@ row a person would otherwise have typed:
   event            a named happening and its day, to   -> events (the latest row for the
                    tag lines with; remove TRUE takes      event_id stands)
                    it out
+  person           one of the household's people: a    -> people (the latest row for the
+                   name, adult or child, a birth          person_id stands)
+                   date and their own line items;
+                   remove TRUE takes them out
   explanation      why a stub's withholding is off     -> proposal_decisions (kind withholding)
   not_duplicate    two lines that are both real        -> proposal_decisions (kind duplicate)
   item             one item's category, from an order  -> item_categories
@@ -107,7 +111,7 @@ import pandas as pd
 
 from .common import ParseError, Result
 from .. import allocation, budget_checks, categorize, compute, giving, hometests, medical, schema, settings, tax
-from .. import decisions, owners
+from .. import decisions, owners, people
 
 NAME = "changes"
 FORMAT = "household_changes"
@@ -151,6 +155,7 @@ KINDS = {
     "recipient": ({"key", "deductible"}, set()),
     "owner": ({"key", "owner"}, set()),
     "event": ({"event_id", "name", "date"}, {"note", "remove"}),
+    "person": ({"person_id", "name", "role"}, {"birth_date", "line_items", "note", "remove"}),
     "recipient_merge": ({"key", "same_as"}, set()),
     "looks_right": ({"check", "looks_right"}, set()),
     "security": ({"symbol", "asset_class"}, {"was"}),
@@ -177,6 +182,8 @@ MERCHANT_KINDS = (
 LINE_FIELDS = ("category", "split", "note", "one_off", "void", "owner", "event")
 EVENT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,59}$")
 EVENT_NAME = 80  # an event's name, at most
+PERSON_ID = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+PERSON_NAME = 60  # a person's name, at most
 JURISDICTIONS = ("federal", "wi")
 FUTURE_SLACK = timedelta(days=1)  # clocks disagree a little; a change set from further ahead is refused
 REPLACES = {"budget_line", "payee_rule", "category", "alias", "parameter", "security", "estimate"}  # carry `was`
@@ -259,6 +266,7 @@ def _label(n, edit):
                     "txn_a",
                     "item_id",
                     "event_id",
+                    "person_id",
                     "category",
                 )
                 if isinstance(edit.get(f), str)
@@ -369,6 +377,21 @@ def _values(kind, e):
             out.append(f"name must be 1 to {EVENT_NAME} characters on one line")
         if not _date(e["date"]):
             out.append(f"date {e['date']!r} is not a date (YYYY-MM-DD)")
+        if e.get("remove", "") not in ("", "TRUE"):
+            out.append("remove must be TRUE or left out")
+    if kind == "person":
+        name = e["name"].strip()
+        if not PERSON_ID.match(e["person_id"]):
+            out.append(f"person_id {e['person_id']!r} must be lower case letters, digits and _, a letter first")
+        if not name or len(name) > PERSON_NAME or any(ord(c) < 32 for c in name):
+            out.append(f"name must be 1 to {PERSON_NAME} characters on one line")
+        if e["role"] not in people.ROLES:
+            out.append(f"role {e['role']!r} is not adult or child")
+        born = e.get("birth_date", "")
+        if born and not _date(born):
+            out.append(f"birth_date {born!r} is not a date (YYYY-MM-DD)")
+        elif not born and e["role"] == people.CHILD and e.get("remove", "") != "TRUE":
+            out.append("a child needs a birth_date")
         if e.get("remove", "") not in ("", "TRUE"):
             out.append("remove must be TRUE or left out")
     if kind == "budget_line":
@@ -535,6 +558,8 @@ def _target(e):
         return ("home_test", e["property_id"], e["test"].strip().lower(), e["date"], place)
     if kind == "event":
         return ("event", e["event_id"])
+    if kind == "person":
+        return ("person", e["person_id"])
     if kind == "medical_line":
         return ("medical_line", e["txn_id"])
     if kind == "medical_document":  # one paper: its transaction and its link (medical.documents)
@@ -643,6 +668,11 @@ def _describe(e):
         return f"event {e['event_id']}: " + (
             "removed" if e.get("remove") == "TRUE" else f"{e['name'].strip()} on {e['date']}"
         )
+    if kind == "person":
+        if e.get("remove") == "TRUE":
+            return f"person {e['person_id']}: removed"
+        born = f", born {e['birth_date']}" if e.get("birth_date") else ""
+        return f"person {e['person_id']}: {e['name'].strip()}, {e['role']}{born}"
     if kind == "recipient_merge":
         return f"recipient {e['key']}: " + (f"the same as {e['same_as']}" if e["same_as"].strip() else "on its own")
     if kind == "recurring_line":
@@ -818,6 +848,20 @@ def _rows(edits, at):
                     "event_id": e["event_id"],
                     "name": " ".join(e["name"].split()),
                     "date": e["date"],
+                    "note": e.get("note", "") or f"from the views {at[:10]}",
+                    "removed": e.get("remove", ""),
+                    "recorded_at": at,
+                },
+            )
+        elif kind == "person":
+            add(
+                "people",
+                {
+                    "person_id": e["person_id"],
+                    "name": " ".join(e["name"].split()),
+                    "role": e["role"],
+                    "birth_date": e.get("birth_date", ""),
+                    "line_items": ", ".join(people.line_items(e.get("line_items", ""))),
                     "note": e.get("note", "") or f"from the views {at[:10]}",
                     "removed": e.get("remove", ""),
                     "recorded_at": at,
@@ -1122,6 +1166,10 @@ def check(edits, read):
                 else:  # a part written type@owner names a line item that can be given a line
                     given = {c.split("@")[1] for c, _ in parts if "@" in c}
                     wrong += [f"split: not a line item to give it to: {o}" for o in sorted(given - may_own)]
+        elif kind == "person":
+            if e.get("remove") != "TRUE":
+                unknown = [i for i in people.line_items(e.get("line_items", "")) if i not in known]
+                wrong += [f"not a category: {i}" for i in unknown]
         elif kind == "security":
             # each code must be a node of the allocation targets in force, or the fund would count nowhere
             nodes = allocation.tree(read("allocation_targets"), datetime.now(timezone.utc).date().isoformat())
@@ -1150,9 +1198,9 @@ def check(edits, read):
                 wrong.append("no such transaction")
         elif kind == "job":
             jobs = read("comp_events")
-            people = set(stubs["person"].astype(str)) if len(stubs) else set()
-            people |= set(jobs["person"].astype(str)) if len(jobs) else set()
-            if e["person"] not in people:
+            paid = set(stubs["person"].astype(str)) if len(stubs) else set()
+            paid |= set(jobs["person"].astype(str)) if len(jobs) else set()
+            if e["person"] not in paid:
                 wrong.append(f"no pay stubs or jobs for {e['person']}")
         elif kind == "owner" and e["owner"].strip() and e["owner"].strip().lower() not in may_own:
             wrong.append(f"not a line item to give it to: {e['owner']}")

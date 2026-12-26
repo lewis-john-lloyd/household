@@ -467,6 +467,42 @@ def test_the_plan_names_the_vest_rate_when_the_extra_cannot_reach_the_goal():
     assert pd.isna(reached[reached["return"] == "federal"].iloc[0]["suggested_rate"])
 
 
+def test_the_plan_counts_only_what_is_still_to_come_as_of_today():
+    # two scheduled vests paid, the second at a rate the person elected (27.5%); one more scheduled
+    stubs = pd.concat(
+        [
+            stubs_through(20),  # the last paycheck 2026-09-25; seven more to 2026-12-31
+            pd.DataFrame(vest_stub("2026-07-15", "v1", rate=0.35) + vest_stub("2026-08-18", "v2", rate=0.275)),
+        ],
+        ignore_index=True,
+    )
+    facts = pd.DataFrame(columns=["year", "kind", "key", "person", "value"])
+    sales = pd.DataFrame(columns=["sale_date", "gain", "term"])
+    vests = {"schedule": [("2026-07-14", 50), ("2026-08-14", 50), ("2026-11-14", 50)], "price": 100.0}
+
+    def plan(today=None):
+        made = projection.withholding_plan(2026, stubs, sales, facts, 2000, 0.275, vests=vests, today=today)
+        return made[made["return"] == "federal"].set_index("target").loc[2000]
+
+    # the August vest is in the stubs, at its elected rate: it is not still to come, so not counted twice
+    before = plan()
+    assert (before["vests_left"], before["next_vest"], before["vest_wages_left"]) == (1, "2026-11-14", 5_000)
+    assert before["paychecks_left"] == 7
+    # run in October with no stub since September: the paychecks since are projected and can't be changed
+    october = plan("2026-10-24")
+    assert (october["paychecks_left"], october["vests_left"], october["next_vest"]) == (5, 1, "2026-11-14")
+    assert october["projected"] == before["projected"] and pd.notna(october["suggested_rate"])
+    # the day of the vest is too late for it: nothing is left for the rate to act on, so none is suggested
+    after = plan("2026-11-14")
+    assert (after["vests_left"], after["next_vest"], after["vest_wages_left"]) == (0, "", 0)
+    assert pd.isna(after["suggested_rate"]) and after["projected"] == before["projected"]
+    assert after["paychecks_left"] == 4
+    # past the year's last paycheck there is nothing to change at all, and the plan says so
+    done = projection.withholding_plan(2026, stubs, sales, facts, 2000, 0.275, vests=vests, today="2026-12-31")
+    assert len(done) == 1 and done.iloc[0]["note"] == "no paychecks left this year to change"
+    assert done.iloc[0]["vests_left"] == 0 and pd.isna(done.iloc[0]["suggested_rate"])
+
+
 def test_the_last_vest_that_can_still_close_a_gap():
     vests = [("2026-10-14", 5000.0), ("2026-11-14", 5000.0), ("2026-12-14", 5000.0)]
     assert projection.rate_by(vests, 600, 0.13) == "2026-12-14"  # one vest's 650 is enough: the last will do

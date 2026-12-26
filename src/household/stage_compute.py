@@ -1005,7 +1005,8 @@ def _withholding_plan(c: Compute, year, books, stubs, sales, facts, jobs, vests)
     params = books["parameters"]
     setting = lambda key, default: float(categorize.household_parameter(params, key, default) or default)  # noqa: E731
     target, rate = setting("target_refund", 2000), setting("planned_supplemental_rate", 0.35)
-    plan = projection.withholding_plan(year, stubs, sales, facts, target, rate, jobs, vests)
+    # as of today: a paycheck or vest already paid can't be changed, whether or not its stub is in yet
+    plan = projection.withholding_plan(year, stubs, sales, facts, target, rate, jobs, vests, today=today)
     tax_plan = plan if year == int(today[:4]) else None
     sheets.replace_table(
         reports, schema.table(schema.REPORTS, "withholding_plan"), plan.assign(year=year, run_id=run_id)

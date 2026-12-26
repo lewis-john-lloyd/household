@@ -214,7 +214,11 @@ test("an exporter that ran lately is said at the foot of an email that goes anyw
                "PayPal and Venmo need no download.";
   const foot = s.sent[0].body.split("\n").slice(-3);  // the note, a blank line, then the closing line
   assert.deepEqual(foot.slice(0, 2), [note, ""]);
-  assert.match(foot[2], /As of November 7, 2026\. Sent on Saturdays only when something of yours needs doing\.$/);
+  // the books speak from their last compute: said when that was another day
+  assert.match(
+    foot[2],
+    /As of November 7, 2026, from the books as last computed on November 1, 2026\. Sent on Saturdays only when something of yours needs doing\.$/,
+  );
   assert.ok(s.sent[0].htmlBody.indexOf(note) > 0);
 });
 
@@ -290,4 +294,17 @@ test("text in the email is escaped in its HTML", () => {
   s.context.weekly();
   assert.match(s.sent[0].htmlBody, /&lt;b&gt;x&lt;\/b&gt;/);
   assert.doesNotMatch(s.sent[0].htmlBody, /<b>x<\/b>/);
+});
+
+test("the closing line says which day's books it speaks from, when that is not today", () => {
+  const s = script();
+  const item = { section: "Books upkeep", group: "Answer in Review", item: "1 question", detail: "covering 1 line",
+                 link: "", routing: "owner", to: "" };
+  const closing = (computed) => s.context.deliveries([item], "owner@example.com", "2026-11-07", "", computed)[0].text
+    .split("\n").pop();
+  assert.equal(closing("2026-11-04"),
+               "As of November 7, 2026, from the books as last computed on November 4, 2026. " +
+               "Sent on Saturdays only when something of yours needs doing.");
+  assert.equal(closing("2026-11-07"), "As of November 7, 2026. Sent on Saturdays only when something of yours needs doing.");
+  assert.equal(closing(""), "As of November 7, 2026. Sent on Saturdays only when something of yours needs doing.");
 });

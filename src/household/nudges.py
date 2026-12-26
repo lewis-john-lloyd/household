@@ -254,7 +254,12 @@ def fsa_balances(stubs, categorized, params, today, elections=None):
 
 
 def _last_paycheck(stubs, person, employer, year):
+    """The year's last paycheck for a person at an employer, counted on from their latest paycheck. An
+    off-cycle stub (a vest, a correction: its pay period one day) is not a paycheck to count on from."""
     mine = stubs[(stubs["person"].astype(str) == str(person)) & (stubs["employer"].astype(str) == str(employer))]
+    if {"period_start", "period_end"} <= set(mine.columns):
+        cycle = mine[mine["period_start"].astype(str) != mine["period_end"].astype(str)]
+        mine = cycle if len(cycle) else mine
     if mine.empty:
         return None
     dates = projection.remaining_pay_dates(str(mine["pay_date"].astype(str).max())[:10], year)
@@ -373,7 +378,10 @@ def build(
             now, extra, lands = float(r["current_extra"]), float(r["suggested_extra"]), float(r["lands_at"])
             vest = float(r["vest_rate"]) if pd.notna(r.get("vest_rate")) else None
             # the supplemental rate is the other lever, and only for federal withholding on vests and bonuses
-            supplemental = federal and vest is not None and abs(lands - target) > tolerance
+            # and only while a vest is still to come: the plan says how many are (none once the year's last
+            # has been paid; a plan from before it said is taken to have some)
+            none_left = pd.notna(r.get("vests_left")) and int(r["vests_left"]) == 0
+            supplemental = federal and vest is not None and abs(lands - target) > tolerance and not none_left
             if abs(extra - now) < 0.01 and not supplemental:
                 continue  # nothing the household can change gets closer
             verdict = (
@@ -409,7 +417,10 @@ def build(
                         else f"gets to {'a refund of ' if at >= 0 else 'owing '}{_money(at)}, as near as the rate goes"
                     )
                 )
-                show_from, show_until = min(show_from, by - timedelta(days=LEAD_DAYS)), max(last, by)
+                # the sentence names the next vest, so it is only true until that vest: the email goes out for
+                # days after a run, and the run after the vest says the one after it
+                show_from = min(show_from, by - timedelta(days=LEAD_DAYS))
+                show_until = min(max(last, by), soon - timedelta(days=1))
             elif supplemental:
                 steps.append(
                     f"{'then ' if steps else ''}{'lower' if lands > target else 'raise'} the supplemental "

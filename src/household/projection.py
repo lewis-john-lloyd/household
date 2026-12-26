@@ -200,6 +200,7 @@ def employer_position(rows, backtest, year, overrides, wi_backtest=None, ended=F
             state += wi - _current(stub, "tax", list(wisconsin.WI_LINES))
         out["state_withheld"] += state
     out["paychecks_left"] = len(dates)
+    out["pay_dates"] = [d.isoformat() for d in dates]
     if len(dates) + done > FULL_YEAR_PAYCHECKS:
         out["notes"].append(f"{len(dates) + done} paychecks this year; the 27th carries no deductions")
     if dates:
@@ -809,7 +810,9 @@ def _harbor(year, facts):
     return tax.safe_harbor(lines["24"], lines.get("11a", 0)) if "24" in lines else None
 
 
-def withholding_plan(year, paystubs, sales, facts, target=2000.0, supplemental_rate=0.35, comp_events=None, vests=None):
+def withholding_plan(
+    year, paystubs, sales, facts, target=2000.0, supplemental_rate=0.35, comp_events=None, vests=None, today=None
+):
     """For each return, the extra per paycheck that lands the year on a refund of target, on no balance, and
     on owing target, from the year so far plus the projection with future vests withheld at
     supplemental_rate. projected and lands_at: refund positive, owed negative. The change goes on the
@@ -819,7 +822,12 @@ def withholding_plan(year, paystubs, sales, facts, target=2000.0, supplemental_r
     The page previews both knobs from the same rows: vest_wages_left is the vest income still to come this
     year, so a vest rate of q moves the federal refund by (q - vest_rate) * vest_wages_left, and an extra of
     x moves it by (x - current_extra) * paychecks_left. marginal_rate is the tax on the next dollar of wages
-    (federal; Wisconsin on its rows), what a vest costs beside what it withholds."""
+    (federal; Wisconsin on its rows), what a vest costs beside what it withholds.
+
+    today: the day the plan is made. A paycheck or a vest dated on or before it has been paid, whether or not
+    its stub is in the ledger yet: it stays in the projection, and it is not something a change can reach.
+    So paychecks_left, vest_wages_left, vests_left and next_vest count only what comes after today, and with
+    nothing after it the plan asks for nothing. Without today, everything after the latest stub counts."""
     i, pos = inputs_for(year, paystubs, sales, facts, {"supplemental_rate": supplemental_rate}, comp_events, vests)
     r = tax.federal_return(i, year)
     w = wisconsin.wisconsin_return({**i, "federal_agi": r["11a"]}, year)
@@ -830,10 +838,14 @@ def withholding_plan(year, paystubs, sales, facts, target=2000.0, supplemental_r
         "federal": round((r_more["24"] - r["24"]) / 100, 4),
         "wisconsin": round((w_more["wi_net_tax"] - w["wi_net_tax"]) / 100, 4),
     }
-    vest_wages = round(sum(v.get("vest_wages_left", 0.0) for v in pos.values()), 2)
+    day = str(today)[:10] if today else ""
     vests = sorted(day_wages for v in pos.values() for day_wages in v.get("vests", []))
+    vests = [(d, wages) for d, wages in vests if str(d)[:10] > day]
+    vest_wages = round(sum(wages for _, wages in vests), 2)
     harbor = _harbor(year, facts)
     federal = {"withheld": round(r["25a"] + r["25c"], 2), "total_tax": round(r["24"], 2), "safe_harbor": harbor}
+    if day:  # only the paychecks still to be cut
+        pos = {k: {**v, "paychecks_left": sum(d > day for d in v.get("pay_dates", []))} for k, v in pos.items()}
     left = [(k, v) for k, v in pos.items() if v["paychecks_left"]]
     vest = next((v.get("vest_rate") for v in pos.values() if v.get("vest_rate") is not None), None)
     p = taxdata.params(year)

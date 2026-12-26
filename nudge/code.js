@@ -103,7 +103,7 @@ function routed(item, nudges) {
  * Each person's email: [{to, subject, text, html}], one per address with something to do. An alert set to no
  * one is left out; an unassigned one goes to the owner, marked; the script's own trouble goes to the owner.
  */
-function deliveries(items, owner, today, note) {
+function deliveries(items, owner, today, note, computed) {
   const by = {};
   const give = (address, item) => (by[address] = by[address] || []).push(item);
   for (const item of items) {
@@ -112,7 +112,8 @@ function deliveries(items, owner, today, note) {
     if (to.length) to.forEach((a) => give(a, item));
     else give(owner, Object.assign({}, item, { unassigned: item.routing !== "owner" }));
   }
-  return Object.keys(by).sort().map((address) => Object.assign({ to: address }, compose(by[address], today, note)));
+  return Object.keys(by).sort().map((address) =>
+    Object.assign({ to: address }, compose(by[address], today, note, computed)));
 }
 
 /** The latest run_log row for a stage, or null. */
@@ -243,7 +244,7 @@ function escapeHtml(text) {
  * together under that name, in the order the names first come. An item marked unassigned says no one is set
  * to get it.
  */
-function compose(items, today, note) {
+function compose(items, today, note, computed) {
   if (!items.length) return null;
   const rank = (list, name) => (list.indexOf(name) < 0 ? list.length : list.indexOf(name));
   const groupOf = (i) => i.section + "\n" + i.group;
@@ -319,7 +320,10 @@ function compose(items, today, note) {
   const unassigned = items.filter((i) => i.unassigned).length;
   const footer = (unassigned ? "No one is set to get " + (unassigned === 1 ? "one of these" : unassigned + " of these") +
                   ", so they come to you: choose who gets each on Status, Alerts in the views. " : "") +
-                 "As of " + longDate(today) + ". Sent on Saturdays only when something of yours needs doing.";
+                 "As of " + longDate(today) +
+                 // what the books say is as old as their last compute: said when that was another day
+                 (computed && computed !== today ? ", from the books as last computed on " + longDate(computed) : "") +
+                 ". Sent on Saturdays only when something of yours needs doing.";
   if (note) {
     text.push(note, "");
     html.push('<p style="color:#49454f;font-size:12px;margin:24px 0 0">' + escapeHtml(note) + "</p>");
@@ -405,7 +409,9 @@ function weeklyEmails_(today, owner) {
       items.push(trouble("The inbox couldn't be listed", String(e) + hint_(e, "").replace(/^(?=.)/, ". ")));
     }
   }
-  return deliveries(items, owner, today, receiptsNote(exporter, tabs.nudges, today));
+  const compute = lastRun(tabs.run_log, "compute");
+  return deliveries(items, owner, today, receiptsNote(exporter, tabs.nudges, today),
+                    compute ? day(compute.computed_at) : "");
 }
 
 function today_() {

@@ -8,7 +8,12 @@ flat rate, or regular pay withheld by Publication 15-T's percentage method:
     withheld = tentative - Step 3 / periods + Step 4(c)
 
 The backtest compares that with what the stub shows. Supplemental stubs must
-match a flat rate exactly. For regular stubs the residual is the W-4's own
+match a flat rate exactly: one of the statutory rates, or a rate the person has
+elected with the employer. An elected rate is learned from the stubs themselves:
+an off-cycle stub (its pay period a single day, where the employer's paychecks
+cover more) has no table that applies to it, so withholding between the lowest
+and highest flat rates on one is that rate, and the same rate on the person's
+other stubs there is recognized too. For regular stubs the residual is the W-4's own
 adjustment, Step 4(c) extra minus Step 3 credits per period, so it is decoded
 back into whole-dollar W-4 entries (for example "Step 4(c) 525, Step 3 4,000").
 A residual that decodes is explained, and the report shows when the settings
@@ -74,6 +79,34 @@ def stub_summary(rows):
     return pd.DataFrame(out)
 
 
+def _at(rate, stub):
+    """Whether a stub's withholding is its base at this flat rate, to the cent."""
+    return abs(round(rate * stub["base"], 2) - stub["withheld"]) < CENT
+
+
+def _one_day(stub):
+    return bool(stub["period_start"]) and stub["period_start"] == stub["period_end"]
+
+
+def elected_rates(stubs):
+    """{(person, employer): {rate}} for the flat rates a person has elected on supplemental pay, beyond the
+    statutory ones: the rate, to a hundredth of a percent, an off-cycle stub was withheld at (stub_summary's
+    rows). Only where the employer's stubs are not all one-day ones (a reader that knows no pay period gives
+    every stub one day), and only between the lowest and highest flat rates, which an election can't leave."""
+    out = {}
+    for key, mine in stubs.groupby(["person", "employer"], sort=False):
+        days = mine["period_start"].astype(str) == mine["period_end"].astype(str)
+        if days.all():
+            continue
+        for s in mine[days].to_dict("records"):
+            if s["base"] <= 0 or s["withheld"] <= 0 or any(_at(r, s) for r in FLAT_RATES):
+                continue
+            rate = round(s["withheld"] / s["base"], 4)
+            if FLAT_RATES[0] < rate < FLAT_RATES[-1] and _at(rate, s):
+                out.setdefault(key, set()).add(rate)
+    return out
+
+
 def explained_by_people(decisions, prefix):
     """{stub_id: note} for withholding residuals a person has explained.
 
@@ -112,6 +145,7 @@ def backtest(paystubs, explained=None):
     if paystubs.empty:
         return pd.DataFrame(columns=cols)
     stubs = stub_summary(paystubs)
+    elected = elected_rates(stubs)
     rows = []
     for s in stubs.to_dict("records"):
         year = int(s["pay_date"][:4])
@@ -121,13 +155,15 @@ def backtest(paystubs, explained=None):
         elif s["base"] == 0 and s["withheld"] == 0:
             row.update(kind="empty", expected=0.0, residual=0.0, explanation="nothing to withhold")
         else:
-            flat = next((r for r in FLAT_RATES if abs(round(r * s["base"], 2) - s["withheld"]) < CENT), None)
+            flat = next((r for r in FLAT_RATES if _at(r, s)), None)
+            if flat is None:
+                flat = next((r for r in sorted(elected.get((s["person"], s["employer"]), ())) if _at(r, s)), None)
             if flat is not None:
                 row.update(
                     kind="supplemental",
                     expected=round(flat * s["base"], 2),
                     residual=0.0,
-                    explanation=f"flat {flat:.0%}",
+                    explanation=f"flat {flat:.0%}" if flat in FLAT_RATES else f"flat {flat:.2%}, an elected rate",
                 )
             else:
                 periods = periods_per_year(s["period_start"], s["period_end"])

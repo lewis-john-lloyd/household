@@ -213,6 +213,15 @@ def test_withholding_says_what_still_moves_it_and_skips_a_return_nothing_can_mov
         "projected a refund of 9,000 against a target refund of 2,000: lower the "
         "supplemental rate for vests and bonuses (now 35%) to close the rest"
     ]
+    # once the year's last vest has been paid the rate moves nothing: with the extra at nothing too, no item
+    spent = already | {"vests_left": 0, "next_vest": ""}
+    assert nudges.build(date(2026, 11, 6), params(), plan=pd.DataFrame([spent]), stubs=stubs).empty
+    spent = fed | {"vests_left": 0, "next_vest": ""}
+    rows = nudges.build(date(2026, 11, 6), params(), plan=pd.DataFrame([spent]), stubs=stubs)
+    assert rows["detail"].tolist() == [
+        "projected a refund of 9,000 against a target refund of 2,000: set the extra withholding to 0.00 a paycheck "
+        "(now 80.00) for the last 4 paychecks, which gets to a refund of 8,680"
+    ]
 
 
 def test_a_401k_off_its_limit_is_due_before_the_last_paycheck():
@@ -444,8 +453,13 @@ def test_withholding_names_the_vest_rate_and_opens_before_the_last_vest_that_can
         "projected a refund of 9,000 against a target refund of 2,000: set the supplemental rate for vests and "
         "bonuses to 31.25% (now 35%) before the October 14 vest: with the 3 vests left that lands on it"
     ]
-    # shown from 30 days before the last vest that can still reach it, through the last paycheck
-    assert (rows.iloc[0]["show_from"], rows.iloc[0]["show_until"]) == ("2026-10-15", "2026-12-25")
+    # shown from 30 days before the last vest that can still reach it, and never once the vest it names has
+    # come: this plan's sentence is about October's vest, so it is the next run's that the email carries
+    assert (rows.iloc[0]["show_from"], rows.iloc[0]["show_until"]) == ("2026-10-15", "2026-10-13")
+    later = fed | {"vests_left": 2, "next_vest": "2026-11-14"}
+    rows = nudges.build(date(2026, 10, 20), params(), plan=pd.DataFrame([later]), stubs=stubs)
+    assert "before the November 14 vest" in rows.iloc[0]["detail"]
+    assert (rows.iloc[0]["show_from"], rows.iloc[0]["show_until"]) == ("2026-10-15", "2026-11-13")
 
     # the rate can't go low enough: the email says how near it gets, from before the next vest
     floor = {"suggested_rate": 0.22, "rate_lands_at": 4400.0, "vests_left": 1, "next_vest": "2026-12-14"}
@@ -457,7 +471,7 @@ def test_withholding_names_the_vest_rate_and_opens_before_the_last_vest_that_can
         "vests and bonuses to 22% (now 35%) before the December 14 vest: with the 1 vest left that gets to a "
         "refund of 4,400, as near as the rate goes"
     ]
-    assert rows.iloc[0]["show_from"] == "2026-11-14"
+    assert (rows.iloc[0]["show_from"], rows.iloc[0]["show_until"]) == ("2026-11-14", "2026-12-13")
 
 
 def test_every_alert_is_a_line_item_with_a_key_even_when_nothing_is_due():

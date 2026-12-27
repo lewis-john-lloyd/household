@@ -452,7 +452,10 @@ def jobs_from(paystubs, params, year, vests=None, comp_events=None):
     backtest, wi_backtest = withholding.backtest(stubs), wisconsin.backtest(stubs)
     latest = str(stubs["pay_date"].astype(str).max())[:10]
     household = settings.household(params)
-    rate = settings.number(params, "planned_supplemental_rate", 0.35)
+    # the election in force as the year opens, else the rate planned before any was recorded
+    rate = projection.rate_on(
+        projection.vest_rates(household), f"{year}-01-01", settings.number(params, "planned_supplemental_rate", 0.35)
+    )
 
     def assume(key, person, value, setting, about):
         said.append({"year": year, "key": key, "person": person, "value": value, "setting": setting, "about": about})

@@ -234,18 +234,24 @@ def employer_position(rows, backtest, year, overrides, wi_backtest=None, ended=F
             if d > latest_vest and d.year == year and (ends is None or d < ends):
                 by_date[d] = by_date.get(d, 0.0) + float(shares)
         rate = overrides.get("supplemental_rate", float((recent["withheld"].sum() / recent["base"].sum()).round(2)))
+        # each vest at the election in force on its day (vest_rates), unless the question asks for one rate
+        elected = None if "supplemental_rate" in overrides else scheduled.get("rates")
+        held = 0.0
         for _day, shares in sorted(by_date.items()):
             amount = shares * price
             out["wages"] += amount
-            out["federal_withheld"] += amount * rate
+            held += amount * rate_on(elected, _day.isoformat(), rate)
             if wi_settings is not None:
                 wi = amount * wisconsin.flat_rate(amount, 26)
                 out["wi_withheld"] += wi
                 out["state_withheld"] += wi
             _add_medicare(out, amount, year)
+        out["federal_withheld"] += held
         out["vests_left"] = len(by_date)
         out["vest_wages_left"] = sum(by_date.values()) * price
         out["vests"] = [(d.isoformat(), shares * price) for d, shares in sorted(by_date.items())]
+        if elected and out["vest_wages_left"]:
+            rate = round(held / out["vest_wages_left"], 4)  # what they come to together, for the plan's arithmetic
         out["vest_rate"] = rate
         out["notes"].append(
             f"{len(by_date)} more scheduled vests, {sum(by_date.values()):,.0f} shares at about "
@@ -579,6 +585,51 @@ def project(year, paystubs, sales, facts, comp_events=None, vests=None, booked=N
 
 
 FEDERAL = "Form 1040"
+VEST_RATE = "vest_rate:"  # vest_rate:<day> = the federal rate vests are withheld at from that day on
+
+
+def vest_rates(household):
+    """[(day, rate)] in date order: each election of the federal rate vests are withheld at, from the
+    household's settings ({key: value}). A rate is a fraction; one written as a percent (35) is read as one."""
+    out = []
+    for key, value in (household or {}).items():
+        if not str(key).startswith(VEST_RATE) or not str(value).strip():
+            continue
+        try:
+            day, rate = date.fromisoformat(str(key)[len(VEST_RATE) :].strip()[:10]), float(value)
+        except ValueError:
+            continue
+        out.append((day.isoformat(), rate / 100 if rate > 1 else rate))
+    return sorted(out)
+
+
+def rate_on(rates, day, default=None):
+    """The election in force on a day: the latest dated on or before it, default when there is none."""
+    hit = [rate for since, rate in rates or [] if since <= str(day)[:10]]
+    return hit[-1] if hit else default
+
+
+def vest_rate_checks(year, paystubs, backtest, rates, tolerance=0.005):
+    """[(pay_date, person, withheld at, elected)] for each vest stub of the year, dated on or after the first
+    election, that was withheld at another rate than the election in force that day says: the election was
+    not applied at payroll, or the record of it here is not what was elected."""
+    if not rates or backtest is None or backtest.empty:
+        return []
+    bt = backtest[(backtest["pay_date"].astype(str).str[:4] == str(year)) & (backtest["kind"] == "supplemental")]
+    ids = paystubs["stub_id"].astype(str)
+    out = []
+    for s in bt.sort_values("pay_date", kind="stable").to_dict("records"):
+        elected = rate_on(rates, s["pay_date"])
+        if elected is None or not float(s["base"]):
+            continue
+        if _current(paystubs[ids == str(s["stub_id"])], "income", contains=VEST_PAY) <= 0:
+            continue
+        at = float(s["withheld"]) / float(s["base"])
+        if abs(at - elected) > tolerance:
+            out.append((str(s["pay_date"])[:10], str(s["person"]), round(at, 4), elected))
+    return out
+
+
 WISCONSIN = "Wisconsin Form 1"
 DETAIL_COLUMNS = ["scenario", "order", "form", "line", "key", "label", "value", "filed"]
 
@@ -864,7 +915,14 @@ def withholding_plan(
     So paychecks_left, vest_wages_left, vests_left and next_vest count only what comes after today, and with
     nothing after it the plan asks for nothing. Without today, everything after the latest stub counts."""
     i, pos = inputs_for(
-        year, paystubs, sales, facts, {"supplemental_rate": supplemental_rate}, comp_events, vests, booked
+        year,
+        paystubs,
+        sales,
+        facts,
+        {} if supplemental_rate is None else {"supplemental_rate": supplemental_rate},
+        comp_events,
+        vests,
+        booked,
     )
     r = tax.federal_return(i, year)
     w = wisconsin.wisconsin_return({**i, "federal_agi": r["11a"]}, year)

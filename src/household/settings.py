@@ -18,7 +18,11 @@ from . import categorize, mortgage
 
 SETTINGS = {
     "target_refund": "The federal and Wisconsin refund to aim withholding at, in dollars (default 2000)",
-    "planned_supplemental_rate": "The federal rate vests and bonuses are withheld at from now on (default 0.35)",
+    "planned_supplemental_rate": "The federal rate vests and bonuses are withheld at from now on, for a household "
+    "that has recorded no vest_rate election (default 0.35)",
+    "vest_rate": "An election of the federal rate vests are withheld at, as vest_rate:<YYYY-MM-DD> = the rate from "
+    "that day on (0.22, or 22): the latest on or before a vest's day is the one in force, and a vest withheld at "
+    "another rate is flagged; kept on Taxes, in the withholding plan",
     "after_tax_401k_converts_to_roth": "TRUE when the 401(k) plan converts after-tax money to Roth on its own",
     "property_tax_paid_next_year": "TRUE when a property tax bill is paid in the January after it is billed, so it "
     "counts on the next year's return. Otherwise it counts in the year it is billed, as when a loan's escrow pays "
@@ -430,6 +434,13 @@ def check(params):
             r"\s*[a-z][a-z0-9_]*(\s*,\s*[a-z][a-z0-9_]*)*\s*", v
         ):
             out.append((key, v, "is not category names separated by commas"))
+        elif base == "vest_rate":
+            try:
+                date.fromisoformat(key.partition(":")[2])
+                if not 0 <= float(v) <= 100:
+                    raise ValueError
+            except ValueError:
+                out.append((key, v, "is not a rate from a day (vest_rate:YYYY-MM-DD = 0.22)"))
         elif base == "default_owner" and not re.fullmatch(r"[a-z][a-z0-9_]*", v):
             out.append((key, v, "is not a category name"))
         elif base in ("birth_date", "hsa_established", "next_bonus_date", "owned_from"):

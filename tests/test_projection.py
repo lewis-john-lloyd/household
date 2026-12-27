@@ -509,3 +509,39 @@ def test_the_last_vest_that_can_still_close_a_gap():
     assert projection.rate_by(vests, 700, 0.13) == "2026-11-14"  # two are needed
     assert projection.rate_by(vests, 1900, 0.13) == "2026-10-14"  # all three
     assert projection.rate_by(vests, 5000, 0.13) == "2026-10-14"  # more than they can move: as soon as can be
+
+
+def test_each_vest_to_come_is_withheld_at_the_election_in_force_on_its_day():
+    household = {"vest_rate:2026-10-01": "0.37", "vest_rate:2026-08-01": "22", "vest_rate:soon": "0.3", "other": "1"}
+    rates = projection.vest_rates(household)
+    facts = pd.DataFrame(columns=["year", "kind", "key", "person", "value"])
+    sales = pd.DataFrame(columns=["sale_date", "gain", "term"])
+    assert rates == [("2026-08-01", 0.22), ("2026-10-01", 0.37)]  # in date order, a percent read as one
+    assert [projection.rate_on(rates, d) for d in ("2026-07-31", "2026-08-01", "2026-12-25")] == [None, 0.22, 0.37]
+    stubs = pd.concat(
+        [stubs_through(14), pd.DataFrame(vest_stub("2026-06-15", "v1") + vest_stub("2026-07-15", "v2", rate=0.35))]
+    )
+    schedule = [(f"2026-{m:02d}-15", 100.0) for m in range(6, 13)]
+    vests = {"schedule": schedule, "price": 50.0, "months": 3, "latest": 50.0, "price_date": "2026-07-15"}
+    plain, pos = projection.inputs_for(2026, stubs, sales, facts, None, None, vests)
+    left = [v for v in pos.values() if v["vests_left"]][0]
+    assert [d for d, _ in left["vests"]] == [f"2026-{m:02d}-15" for m in range(8, 13)]  # five to come, 5,000 each
+    elected, pos2 = projection.inputs_for(2026, stubs, sales, facts, None, None, {**vests, "rates": rates})
+    # August and September at 22%, October to December at 37%, in place of the rate seen on the stubs
+    seen = left["vest_rate"]
+    moved = 5_000 * (2 * 0.22 + 3 * 0.37) - 5 * 5_000 * seen
+    assert round(elected["federal_withheld"] - plain["federal_withheld"], 2) == round(moved, 2)
+    assert [v for v in pos2.values() if v["vests_left"]][0]["vest_rate"] == round((2 * 0.22 + 3 * 0.37) / 5, 4)
+    # a question that asks for one rate still gets it, whatever was elected
+    asked, _ = projection.inputs_for(
+        2026, stubs, sales, facts, {"supplemental_rate": 0.22}, None, {**vests, "rates": rates}
+    )
+    one, _ = projection.inputs_for(2026, stubs, sales, facts, {"supplemental_rate": 0.22}, None, vests)
+    assert asked["federal_withheld"] == one["federal_withheld"]
+    # a vest stub withheld at another rate than the election in force that day is found; one before any is not
+    late = pd.concat(
+        [stubs, pd.DataFrame(vest_stub("2026-08-14", "v3", rate=0.35) + vest_stub("2026-10-15", "v4", rate=0.37))]
+    )
+    off = projection.vest_rate_checks(2026, late, withholding.backtest(late), rates)
+    assert off == [("2026-08-14", "alex", 0.35, 0.22)]
+    assert projection.vest_rate_checks(2026, late, withholding.backtest(late), []) == []

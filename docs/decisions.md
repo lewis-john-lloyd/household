@@ -305,3 +305,11 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 **How an effect is found.** Both returns are worked again without the pay, or with 1,000 more of the thing, and the difference in what is owed is the answer (`taxlevers.owed`). No marginal rate is looked up, so a floor, a cap, a phase-out and the loss limit count as the returns count them, and an effect of nothing is said as nothing.
 
 **Cost.** Which one-off pay a stub is, the stub says: its income line is named for stock, or a bonus, or neither (`taxlevers.one_off`). The words that mean stock are a short list in `projection.VEST_PAY`, so an employer that calls a vest something else needs its word added. Each effect is measured against the whole year as it stands, so the effects of two things do not add up exactly to the effect of both.
+
+## 22. The rate vests are withheld at is an election with a day
+
+**Decision.** A household elects the federal rate its vests are withheld at, and can change it whenever it likes. So it is kept as what it is: each election a setting named for the day it starts (`vest_rate:<day>`), the latest on or before a vest's day in force. The projection withholds each vest to come at the election in force on its day, the plan card shows the elections as a history, and a vest stub withheld at another rate than the election in force that day is flagged.
+
+**Why.** It was one number, `planned_supplemental_rate`, meaning "from now on". That could not say a rate was changed in October, so a year with two rates projected the vests to come at whichever the recent stubs happened to show, and there was nothing to hold a stub against: a payroll that ignored an election looked the same as one that applied it.
+
+**What stayed.** A household that records no election is planned as before, at the one planned rate. A what-if that asks for one rate (a scenario, the knob's preview) still gets that rate whatever was elected.

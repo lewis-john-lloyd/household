@@ -977,6 +977,35 @@ def _booked(c: Compute, year, books, categorized):
     )
 
 
+def _vest_rates(c: Compute, year, books, stubs, vests):
+    """The elections of the rate vests are withheld at (vest_rate:<day> settings) put with the vesting schedule,
+    so each vest to come is withheld at the one in force on its day; and the year's vest stubs that were
+    withheld at another rate than the election in force, said and counted for Status."""
+    rates = projection.vest_rates(settings.household(books["parameters"]))
+    if not rates:
+        return 0
+    if vests is not None:
+        vests["rates"] = rates
+    now = projection.rate_on(rates, c.today)
+    say(
+        c.log,
+        f"vest rate: {len(rates)} election{'' if len(rates) == 1 else 's'} ("
+        + ", ".join(f"{rate:.2%} from {day}" for day, rate in rates)
+        + "); in force today: "
+        + ("none yet" if now is None else f"{now:.2%}"),
+    )
+    off = projection.vest_rate_checks(year, stubs, withholding.backtest(stubs), rates)
+    for day, person, at, elected in off:
+        say(
+            c.log,
+            logs.warn(
+                f"vest rate: {person}'s vest paid {day} was withheld at {at:.2%}, and the election in force "
+                f"that day says {elected:.2%}: payroll did not apply it, or the election recorded here is not the one made"
+            ),
+        )
+    return len(off)
+
+
 def _care_waiting(c: Compute, year, had):
     """How many of the year's care lines no one has marked tax eligible or not: each counts toward nothing until
     it is, so Status asks (the count is in the run's summary), and the log says which merchants they are."""
@@ -1069,6 +1098,7 @@ def _projection(c: Compute, result, books, stubs, jobs, facts, form_8949, catego
             f"{vests['months']}-month average (latest {vests['latest']:,.2f} on {vests['price_date']}; "
             "a month-old date means prices need fetching)",
         )
+    result["vest_rate_mismatches"] = _vest_rates(c, year, books, stubs, vests)
     had = _booked(c, year, books, categorized)
     lines, notes = _tax_lines(c, year, stubs, sales, facts, jobs, vests, had, _booked(c, year - 1, books, categorized))
     tax_plan = _withholding_plan(c, year, books, stubs, sales, facts, jobs, vests, had)
@@ -1131,7 +1161,9 @@ def _withholding_plan(c: Compute, year, books, stubs, sales, facts, jobs, vests,
     reports, run_id, today, log = c.reports, c.run_id, c.today, c.log
     params = books["parameters"]
     setting = lambda key, default: float(categorize.household_parameter(params, key, default) or default)  # noqa: E731
-    target, rate = setting("target_refund", 2000), setting("planned_supplemental_rate", 0.35)
+    target = setting("target_refund", 2000)
+    # the elections say what each vest is withheld at, by its day; with none, the one rate planned from now on
+    rate = None if (vests or {}).get("rates") else setting("planned_supplemental_rate", 0.35)
     # as of today: a paycheck or vest already paid can't be changed, whether or not its stub is in yet
     plan = projection.withholding_plan(year, stubs, sales, facts, target, rate, jobs, vests, today=today, booked=had)
     tax_plan = plan if year == int(today[:4]) else None
@@ -1149,7 +1181,8 @@ def _withholding_plan(c: Compute, year, books, stubs, sales, facts, jobs, vests,
         )
         say(
             log,
-            f"withholding plan {year}, {row['return']}: with vests at {rate:.0%}, "
+            f"withholding plan {year}, {row['return']}: with vests at "
+            f"{'the election in force on each' if rate is None else format(rate, '.0%')}, "
             f"{'refund' if row['projected'] >= 0 else 'owe'} {abs(row['projected']):,.0f}; for {goal}, "
             f"{row['person']} ({row['employer']}) withholds {row['suggested_extra']:,.2f} extra a "
             f"paycheck (now {row['current_extra']:,.2f}) for {row['paychecks_left']} paychecks"

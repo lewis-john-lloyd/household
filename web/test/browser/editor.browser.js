@@ -2942,11 +2942,18 @@ test("a setting a number uses is changed beside it: the tax plan's target, a ret
   const sent = await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]);
   assert.deepEqual(sent, [{ kind: "parameter", key: "target_refund", value: "40", was: { value: "50" } }]);
   // a setting not in the ledger yet is a new one: no was
-  const rate = "#taxes-body .setting-control[data-setting='planned_supplemental_rate']";
-  await page.click(rate + " button:has-text('Change')");
-  await page.fill(rate + " input", "0.3");
-  await page.click(rate + " button:has-text('Keep')");
-  assert.deepEqual(await staged(page), ["setting planned_supplemental_rate = 0.3"]);
+  // the rate vests are withheld at is an election from a day, kept with its history
+  await page.waitForSelector("#vest-elections form"); // the editor's data is loaded by now: its form is open
+  assert.match(await page.textContent("#vest-elections"), /No election is recorded yet/);
+  await page.click("#vest-elections button:has-text('Record an election')");
+  assert.match(await page.textContent("#vest-elections .error"), /Give the day it starts and the rate as a percent/);
+  await page.fill("#vest-elections input[type=date]", "2001-02-03");
+  await page.fill("#vest-elections input[type=number]", "30");
+  await page.click("#vest-elections button:has-text('Record an election')");
+  assert.deepEqual(await staged(page), ["vests withheld at 30% from 2001-02-03"]);
+  const kept = await page.evaluate(() => Object.values(staged).map((x) => x.edit));
+  assert.deepEqual(kept, [{ kind: "parameter", key: "vest_rate:2001-02-03", value: "0.3", was: null }]);
+  assert.match(await page.textContent("#vest-elections .election-list"), /30% from 2001-02-03, in force from then on/);
   // the law behind the numbers: closed, drawn only when opened
   assert.equal(await page.locator("#taxes-body details.law table").count(), 0);
   await page.click("#taxes-body details.law summary");
@@ -3624,7 +3631,7 @@ test("the withholding plan offers the vest rate that closes what the extra a pay
   // the rate tried is kept as the setting the next run plans with
   await page.click("#tax-plan button:has-text('Keep 23.75% for vests')");
   await page.waitForSelector("#pending-list li", { state: "attached" });
-  assert.deepEqual(await staged(page), ["setting planned_supplemental_rate = 0.2375"]);
+  assert.match((await staged(page)).join("|"), /^vests withheld at 23\.75% from \d{4}-\d{2}-\d{2}$/);
   assert.deepEqual(page.errors, []);
   await page.close();
 });
@@ -3715,14 +3722,14 @@ test("the withholding plan's two knobs preview at once, and a vest rate kept is 
   // keeping the rate stages the setting; the table plans with it after the redraw
   await page.click("#tax-plan button:has-text('Keep 22% for vests')");
   await page.waitForSelector("#pending-list li", { state: "attached" });
-  assert.deepEqual(await staged(page), ["setting planned_supplemental_rate = 0.22"]);
+  assert.match((await staged(page)).join("|"), /^vests withheld at 22% from \d{4}-\d{2}-\d{2}$/);
   assert.equal(await noBalance(), "$770.00"); // leak-guard: allow (made up)
   assert.equal(await page.inputValue("#tax-plan input[aria-label^='Rate future vests']"), "22");
-  assert.match(await page.textContent("#tax-plan [data-setting='planned_supplemental_rate']"), /set to 0.22/);
+  assert.match(await page.textContent("#vest-elections .election-list"), /22% from \d{4}-\d{2}-\d{2}, in force from then on/);
   assert.equal(await page.$("#tax-plan button:has-text('Keep 22')"), null);
-  // putting the setting back in its own control returns the plan to the rate it ran with
-  await page.click("#tax-plan [data-setting='planned_supplemental_rate'] button:has-text('Change')");
-  await page.click("#tax-plan [data-setting='planned_supplemental_rate'] button:has-text('Undo')");
+  // taking the election back returns the plan to the rate it ran with
+  await page.click("#vest-elections button:has-text('Take back')");
+  assert.deepEqual(await staged(page), []);
   assert.equal(await noBalance(), "$250.00"); // leak-guard: allow (made up)
   assert.equal(await page.inputValue("#tax-plan input[aria-label^='Rate future vests']"), "35");
   assert.deepEqual(page.errors, []);
@@ -3836,7 +3843,7 @@ test("equity: the tax on this year's vests at the rate vests are withheld at, th
   // kept on the Taxes page, it is the rate the Equity page shows from then on
   await page.click("#tax-plan button:has-text('Keep 22% for vests')");
   await page.waitForSelector("#pending-list li", { state: "attached" });
-  assert.deepEqual(await staged(page), ["setting planned_supplemental_rate = 0.22"]);
+  assert.match((await staged(page)).join("|"), /^vests withheld at 22% from \d{4}-\d{2}-\d{2}$/);
   await page.click("#view-equity");
   assert.equal(await page.inputValue("#equity-body .equity-tax input"), "22");
   assert.equal(await page.$("#equity-body .equity-tax button:has-text('Keep')"), null);

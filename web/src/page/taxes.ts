@@ -857,8 +857,136 @@ function planBasis(p: Row): PlanBasis {
   };
 }
 
-// The vest rate the plan should show: one staged or saved and not yet applied, else the one it ran with.
+// The elections of the rate vests are withheld at, in date order: each from a day on (the vest_rate:<day>
+// settings), as the edits in hand leave them. The latest on or before a vest's day is the one in force
+// (projection.vest_rates). Empty until the editor's data is loaded.
+interface VestElection {
+  day: string;
+  rate: number;
+  inHand: boolean; // staged or saved and not yet run
+}
+function vestElections(): VestElection[] {
+  if (!editor) return [];
+  var keys: Record<string, boolean> = {};
+  (editor.parameters || []).forEach(function (p) {
+    if (p.key.indexOf("vest_rate:") === 0) keys[p.key] = true;
+  });
+  [staged, savedEdits].forEach(function (held) {
+    Object.keys(held).forEach(function (t) {
+      var e = held[t].edit as Record<string, string>;
+      if (e.kind === "parameter" && String(e.key).indexOf("vest_rate:") === 0) keys[e.key] = true;
+    });
+  });
+  return Object.keys(keys)
+    .map(function (key) {
+      var value = settingNow(key);
+      var rate = Number(value);
+      return {
+        day: key.slice("vest_rate:".length),
+        rate: value === "" || isNaN(rate) ? NaN : rate > 1 ? rate / 100 : rate,
+        inHand: !!edited(editTarget({ kind: "parameter", key: key })),
+      };
+    })
+    .filter(function (e) {
+      return !isNaN(e.rate) && isDate(e.day);
+    })
+    .sort(function (a, b) {
+      return a.day < b.day ? -1 : a.day > b.day ? 1 : 0;
+    });
+}
+
+// The elections, with the way to make one from a day and to take one back; the next run plans with them.
+function vestElectionBox(ranRate: number | null, redraw: () => void): HTMLElement {
+  var box = el("div", null, "plan-setting vest-elections");
+  box.id = "vest-elections";
+  box.appendChild(el("span", "What vests are withheld at", "support"));
+  if (!editor) {
+    if (ranRate != null) box.appendChild(el("strong", ratePercent(ranRate) + "%", "setting-value"));
+    box.appendChild(
+      button(
+        "Elections and their history",
+        function () {
+          withEditor(redraw, "vest-elections");
+        },
+        "text",
+      ),
+    );
+    return box;
+  }
+  var mine = vestElections();
+  if (!mine.length)
+    box.appendChild(
+      el(
+        "p",
+        "No election is recorded yet, so the plan uses one rate from now on" +
+          (ranRate != null ? ", " + ratePercent(ranRate) + "%" : "") +
+          ". Record the rate you elected and the day it starts: each vest is then withheld at the election in force on its day, and a vest withheld at another rate is flagged.",
+        "support",
+      ),
+    );
+  var list = el("ul", null, "election-list");
+  mine.forEach(function (e, n) {
+    var li = el("li");
+    li.appendChild(el("strong", ratePercent(e.rate) + "%"));
+    li.appendChild(document.createTextNode(" from " + e.day + (n === mine.length - 1 ? ", in force from then on" : "")));
+    var t = editTarget({ kind: "parameter", key: "vest_rate:" + e.day });
+    if (e.inHand) li.appendChild(el("span", stagedText(t) ? "waiting to be saved" : "applies at the next run", "tag warn"));
+    li.appendChild(
+      button(
+        "Take back",
+        function () {
+          stageSetting("vest_rate:" + e.day, "", "the election of " + ratePercent(e.rate) + "% from " + e.day + " taken back");
+          redraw();
+        },
+        "text",
+      ),
+    );
+    list.appendChild(li);
+  });
+  if (mine.length) box.appendChild(list);
+  var form = el("form", null, "edit inline");
+  var day = dateInput(today());
+  day.setAttribute("aria-label", "The day the election starts");
+  var rate = document.createElement("input");
+  rate.type = "number";
+  rate.step = "0.01";
+  rate.min = "0";
+  rate.max = "100";
+  rate.placeholder = "%";
+  rate.setAttribute("aria-label", "The rate, as a percent");
+  var error = el("div", "", "error");
+  var add = el("button", "Record an election", "text");
+  add.type = "submit";
+  form.appendChild(day);
+  form.appendChild(rate);
+  form.appendChild(add);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    var pct = Number(rate.value);
+    if (!isDate(day.value) || rate.value === "" || isNaN(pct) || pct < 0 || pct > 100) {
+      error.textContent = "Give the day it starts and the rate as a percent, like 22.";
+      return;
+    }
+    var value = String(Math.round(pct * 100) / 10000);
+    stageSetting("vest_rate:" + day.value, value, "vests withheld at " + ratePercent(Number(value)) + "% from " + day.value);
+    redraw();
+  };
+  box.appendChild(form);
+  box.appendChild(error);
+  return box;
+}
+
+// The vest rate the plan should show: the election in force from the latest day when one was made or taken
+// back since the run, else a planned rate staged or saved and not yet applied, else the one it ran with.
 function plannedVestRate(plan: Row[]): number | null {
+  var mine = vestElections();
+  if (
+    mine.length &&
+    mine.some(function (m) {
+      return m.inHand;
+    })
+  )
+    return mine[mine.length - 1].rate;
   var e = edited(editTarget({ kind: "parameter", key: "planned_supplemental_rate" }));
   var v = e ? Number((e.edit as Record<string, string>).value) : NaN;
   if (!isNaN(v) && (e!.edit as Record<string, string>).value !== "") return v > 1 ? v / 100 : v;
@@ -897,22 +1025,11 @@ function knobRate(plan: Row[]): number | null {
   return planned;
 }
 
-// Stage the rate as the planned_supplemental_rate setting; the next run plans with it.
+// Keep a rate tried on the knob: an election of it from today (vest_rate:<today>); the next run plans with it.
 function keepVestRate(rate: number, where: string, after: () => void) {
   withEditor(function () {
-    var known = (editor!.parameters || []).filter(function (p) {
-      return p.key === "planned_supplemental_rate";
-    })[0];
     var value = String(Math.round(rate * 10000) / 10000);
-    stage(
-      {
-        kind: "parameter",
-        key: "planned_supplemental_rate",
-        value: value,
-        was: known && known.source !== "not set" ? { value: known.value } : null,
-      },
-      "setting planned_supplemental_rate = " + value,
-    );
+    stageSetting("vest_rate:" + today(), value, "vests withheld at " + ratePercent(rate) + "% from " + today());
     after();
   }, where);
 }
@@ -920,8 +1037,8 @@ function keepVestRate(rate: number, where: string, after: () => void) {
 // For each return, the extra withholding per paycheck that lands the year on a refund, on no balance, and
 // on owing, from the year so far plus the projection. The two knobs, the rate future vests are withheld at
 // and the extra a paycheck, preview here before a run: both move withholding only, so the plan's rows
-// shift in a straight line (budgetview.ts planPreview). A vest rate kept here is staged as the
-// planned_supplemental_rate setting, and the table plans with it at once; the extra is changed at payroll.
+// shift in a straight line (budgetview.ts planPreview). A vest rate kept here is staged as an election from
+// today (vest_rate:<today>), and the table plans with it at once; the extra is changed at payroll.
 function planCard(plan: Row[]) {
   var card = el("article", null, "card plan");
   card.appendChild(el("h2", "Withholding for the rest of the year"));
@@ -1252,10 +1369,7 @@ function planCard(plan: Row[]) {
   refund.appendChild(el("span", "The refund it aims for", "support"));
   refund.appendChild(settingControl("target_refund", target, drawTaxes));
   settings.appendChild(refund);
-  var withheld = el("div", null, "plan-setting");
-  withheld.appendChild(el("span", "What future vests are withheld at", "support"));
-  withheld.appendChild(settingControl("planned_supplemental_rate", ranRate == null ? "" : String(ranRate), drawTaxes));
-  settings.appendChild(withheld);
+  settings.appendChild(vestElectionBox(ranRate, drawTaxes));
   card.appendChild(settings);
   card.id = "tax-plan";
   if (planScroll) {

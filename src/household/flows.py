@@ -398,10 +398,12 @@ def build(paystubs, categorized, categories, equity_sales=None, kinds=None):
     kind = signed["type"].astype(str).str.strip() if "type" in signed else signed["category"]
     # the same spending by what was bought: a line filed under who it was for counts under its type (owners.py)
     by_type = signed.assign(category=kind.where(kind != "", signed["category"]))
-    # once the household keeps types, a line nothing gives a type is its own node there (linetypes.UNTYPED)
+    # once the household keeps types, what nothing gives a type is one node there (UNTYPED): the spending of each
+    # category its lines are filed under, as the category level has it, so the two levels spend the same in any
+    # period. What such a category brought in stays its own, as money back or income.
     said = signed["type_by"].astype(str).str.strip() if "type_by" in signed else None
-    if said is not None and (said != "").any():
-        by_type = by_type.assign(category=by_type["category"].where(said != "", UNTYPED))
+    typed = said is not None and (said != "").any()
+    loose = set(signed.loc[said == "", "category"].astype(str).str.strip()) if typed else set()
     by_type = by_type.groupby(["month", "category"], as_index=False)["amount"].sum()
     signed = signed.groupby(["month", "category"], as_index=False)["amount"].sum()
 
@@ -423,6 +425,8 @@ def build(paystubs, categorized, categories, equity_sales=None, kinds=None):
             by_period = spent.assign(period=spent["month"].map(lambda m, k=period_kind: _periods(m)[min(k, 1)]))
             by_period = by_period.groupby(["period", "category"], as_index=False)["amount"].sum()
             detail = pd.DataFrame(_category_flows(by_period, groups) if level != DETAIL else [], columns=cols)
+            if level == TYPE and loose:
+                detail.loc[(detail["source"] == ACCOUNTS) & detail["target"].isin(loose), "target"] = UNTYPED
             d = pd.concat([detail, pay_detail[min(period_kind, 1)]], ignore_index=True)
             d = d[d[src].notna()]
             d = d.assign(

@@ -392,6 +392,11 @@ def test_by_type_a_line_nothing_gives_a_type_is_untyped_once_any_line_has_one():
         t: a for (_, t), a in edges(df, "2026-03", "type").items() if t in ("restaurant", "untyped", "food")
     }  # noqa: E731
     assert spent(flows.build(pd.DataFrame(), kept, CATEGORIES)) == {"restaurant": 60.0, "untyped": 40.0}
+    # a category that brought money in that month stays itself: it is income, not something bought
+    paid_in = pd.concat([kept, frame([txn(4, "2026-03-22", 25.0, "interest")]).assign(type="interest", type_by="")])
+    into = edges(flows.build(pd.DataFrame(), paid_in, CATEGORIES), "2026-03", "type")
+    assert spent(flows.build(pd.DataFrame(), paid_in, CATEGORIES)) == {"restaurant": 60.0, "untyped": 40.0}
+    assert any("interest" in s for s, _ in into)
     # before the household keeps types, each line stands under its own name
     before = kept.assign(type=["pay", "household", "food"], type_by="")
     by_type = edges(flows.build(pd.DataFrame(), before, CATEGORIES), "2026-03", "type")

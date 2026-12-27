@@ -12,7 +12,7 @@ type Fact = [string, string | number | Node | null | undefined];
 function facts(panel: HTMLElement, pairs: Fact[]) {
   var dl = el("dl", null, "facts");
   pairs.forEach(function (p) {
-    if (p[1] === "" || p[1] === null || p[1] === undefined) return;
+    if (p[1] === "" || p[1] == null) return;
     dl.appendChild(el("dt", p[0]));
     var dd = el("dd");
     if (typeof p[1] === "object") dd.appendChild(p[1] as Node);
@@ -94,10 +94,7 @@ function listMatches<T>(item: T, filters: ListFilter[], fields: ListField<T>[]):
     var v = field.of(item);
     if (f.kind === "amount") {
       var n = Math.abs(Number(v) || 0);
-      return (
-        (f.min === null || f.min === undefined || n >= f.min - 0.005) &&
-        (f.max === null || f.max === undefined || n <= f.max + 0.005)
-      );
+      return (f.min == null || n >= f.min - 0.005) && (f.max == null || n <= f.max + 0.005);
     }
     if (f.kind === "choice") return v === f.value;
     return test(f.value, v);

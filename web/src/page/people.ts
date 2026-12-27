@@ -25,7 +25,7 @@ function personTarget(id: string) {
 // "12" for someone with a birth date behind them, "" otherwise
 function personAge(p: PersonAfter): string {
   var age = ageOn(p.born, today());
-  return age === null ? "" : String(age);
+  return age == null ? "" : String(age);
 }
 
 function drawPeople(body: HTMLElement) {

@@ -342,10 +342,10 @@ function homeTestVerdict(kind: HomeTestKind, result: string): string {
   if (!m) return "unread";
   const value = Number(m[2]),
     below = m[1] === "<";
-  if (kind.level === null) return "no level";
+  if (kind.level == null) return "no level";
   const over = kind.inclusive ? value >= kind.level : value > kind.level;
   if (over && !(below && value <= kind.level)) return "act";
-  if (kind.watch !== null && value >= kind.watch && !below) return "watch";
+  if (kind.watch != null && value >= kind.watch && !below) return "watch";
   return "ok";
 }
 
@@ -405,7 +405,7 @@ function homeTestsAfter(tests: HomeTest[], kinds: HomeTestKind[], edits: EditInH
         checked: "",
         defaultLevel: null,
         defaultEvery: null,
-        unrun: saved === null ? "" : unrunWith("", saved),
+        unrun: saved == null ? "" : unrunWith("", saved),
       };
       kindOf.set(test, k);
     }
@@ -770,7 +770,7 @@ function homeProjectsAfter(
         event: "document",
         kind: String(e.document).trim(),
         description: String(e.vendor || "").trim(),
-        amount: amount === null ? null : cents(amount),
+        amount: amount == null ? null : cents(amount),
         credit: 0,
         basisAdded: 0,
         link: String(e.link).trim(),
@@ -799,7 +799,7 @@ function homeProjectsAfter(
   names.forEach((name, key) => {
     const g = out.filter((r) => !r.gone && projectKeyOf(r.project) === key);
     const amounts = (kind: string) =>
-      g.filter((r) => r.event === "document" && r.kind === kind && r.amount !== null).map((r) => r.amount as number);
+      g.filter((r) => r.event === "document" && r.kind === kind && r.amount != null).map((r) => r.amount as number);
     const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
     const quotes = amounts("quote"),
       agreed = sum(amounts("contract")),

@@ -6,7 +6,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
   cls?: string,
 ): HTMLElementTagNameMap[K] {
   var e = document.createElement(tag);
-  if (text !== undefined && text !== null) e.textContent = String(text);
+  if (text !== undefined && text != null) e.textContent = String(text);
   if (cls) e.className = cls;
   return e;
 }

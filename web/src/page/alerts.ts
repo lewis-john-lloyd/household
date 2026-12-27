@@ -47,7 +47,7 @@ function stageSetting(key: string, value: string, text: string) {
   var t = editTarget({ kind: "parameter", key: key });
   var row = storedRow(key);
   var saved = savedEdits[t] ? String((savedEdits[t].edit as Record<string, string>).value) : null;
-  if (value === (saved !== null ? saved : row ? row.value : "")) {
+  if (value === (saved != null ? saved : row ? row.value : "")) {
     unstage(t);
     return;
   }

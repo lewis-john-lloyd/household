@@ -14,6 +14,15 @@ const HTML = fs.readFileSync(path.join(__dirname, "..", "..", "dist", "index.htm
 // names it: then it waits in window.__held until the test calls window.__release(name).
 const FAKE = `
 window.__calls = []; window.__held = []; window.__hold = {}; window.__fail = {};
+// What the real google.script.run hands the page: a copy of the server's answer in which an object's property
+// whose value is null is gone (it reads undefined). An array keeps its nulls.
+function asSent(v) {
+  if (Array.isArray(v)) return v.map(asSent);
+  if (v === null || typeof v !== "object") return v;
+  var out = {};
+  Object.keys(v).forEach(function (k) { if (v[k] !== null && v[k] !== undefined) out[k] = asSent(v[k]); });
+  return out;
+}
 window.__answers = {
   getStatus: { stages: [{ stage: "compute", runId: "r1", at: "2001-03-02T07:00:00Z", summary: {}, lines: ["run r1"] }],
                attention: [], warnings: [], versions: { engine: "", views: "", note: "" }, exporter: null, stale: false,
@@ -48,7 +57,7 @@ function runner(ok, fail) {
         var value = name === "saveChanges" ? { id: "f1", name: "changes_2001-03-02T070000.000Z_a1.json", count: args[0].length,
                                                madeFolder: false, warning: window.__saveWarning || "" }
                                            : window.__answers[name];
-        ok && ok(value);
+        ok && ok(asSent(value));
       };
       if (window.__hold[name]) window.__held.push({ name: name, answer: answer }); else setTimeout(answer, 0);
     };

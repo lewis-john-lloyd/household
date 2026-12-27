@@ -56,7 +56,7 @@ function loadRetirement() {
 }
 
 function shareText(v: number | null | undefined) {
-  return v === null || v === undefined ? "–" : whole.format(v);
+  return v == null ? "–" : whole.format(v);
 }
 
 function agesIn(ages: string, from: number, year: number) {
@@ -790,7 +790,7 @@ function drawRetireSocialSecurity(body: HTMLElement, d: RetirementPage) {
       facts.appendChild(el("dt", k));
       facts.appendChild(el("dd", v, "amount"));
     };
-    add("The statement's estimate", b.statement === null ? "–" : money.format(b.statement));
+    add("The statement's estimate", b.statement == null ? "–" : money.format(b.statement));
     add("Figured here, working to " + b.claimAge, money.format(b.computed));
     add("Retiring in " + (d.chosenYear || "–"), money.format(b.plan));
     add("A year once claimed, with any spouse's half", money.format(b.planYearly));
@@ -975,7 +975,7 @@ function drawRetireBudget(body: HTMLElement, d: RetirementPage) {
   }
   var counted = function (k: "firstYear" | "atRetirement") {
     return lines.reduce(function (s, b) {
-      return s + (b.kind !== "category" && b[k] !== null ? (b[k] as number) : 0);
+      return s + (b.kind !== "category" && b[k] != null ? (b[k] as number) : 0);
     }, 0);
   };
   var now = lines.reduce(function (s, b) {
@@ -1022,7 +1022,7 @@ function drawRetireBudget(body: HTMLElement, d: RetirementPage) {
     cellName.appendChild(name);
     if (b.kind === "added") cellName.appendChild(el("span", "added", "tag plain"));
     if (b.kind === "loan") cellName.appendChild(el("span", "loan ends", "tag plain"));
-    if (b.lumpy !== null) {
+    if (b.lumpy != null) {
       var lump = el("span", "one-off?", "tag warn");
       lump.title = whole.format(b.lumpy) + " of it came in two months, so it may not recur";
       cellName.appendChild(lump);
@@ -1040,7 +1040,7 @@ function drawRetireBudget(body: HTMLElement, d: RetirementPage) {
             "small",
           );
     var amount = function (v: number | null) {
-      return v === null ? "in group" : money.format(v);
+      return v == null ? "in group" : money.format(v);
     };
     var row = t.row(
       [

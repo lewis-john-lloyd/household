@@ -167,8 +167,8 @@ function wTable(parent: HTMLElement, headers: string[], numeric: number[]) {
         var x = keyOf(a, i),
           y = keyOf(b, i);
         if (x === y) return 0;
-        if (x === null) return 1;
-        if (y === null) return -1;
+        if (x == null) return 1;
+        if (y == null) return -1;
         return (x < y ? -1 : 1) * sign;
       });
       seg.length = 0;
@@ -779,7 +779,7 @@ function drawAllocation(body: HTMLElement, d: WealthPage) {
   body.appendChild(grid2);
   var al = panel(grid2, "Allocation", "Against the targets in allocation_targets. 529s are left out; I-Bonds count as US bonds.");
   var after = d.allocation.some(function (r) {
-    return r.proposedShare !== null;
+    return r.proposedShare != null;
   });
   var at = wTable(al, ["Asset class", "Target", "Now", "", after ? "After" : "", "Off by"], [1, 2, 4, 5]);
   d.allocation.forEach(function (r) {
@@ -800,7 +800,7 @@ function drawAllocation(body: HTMLElement, d: WealthPage) {
         pct.format(r.targetShare),
         pct.format(r.currentShare),
         meter,
-        after && r.proposedShare !== null ? pct.format(r.proposedShare) : "",
+        after && r.proposedShare != null ? pct.format(r.proposedShare) : "",
         change(r.deltaValue),
       ],
       r.leaf ? (r.depth ? "sub" : "") : "group",
@@ -921,7 +921,7 @@ function drawLots(body: HTMLElement, d: WealthPage) {
     }, 0);
   };
   var priced = d.openLots.filter(function (l) {
-    return l.value !== null;
+    return l.value != null;
   });
   var carried = sum(d.openLots, "washAdded");
   figures(body, [
@@ -959,8 +959,8 @@ function drawLots(body: HTMLElement, d: WealthPage) {
         l.holdingFrom !== l.acquired ? longDate(l.holdingFrom) : "",
         l.shares.toFixed(3),
         money.format(l.basis),
-        l.value === null ? "–" : money.format(l.value),
-        l.gain === null ? "–" : change(l.gain),
+        l.value == null ? "–" : money.format(l.value),
+        l.gain == null ? "–" : change(l.gain),
         TERM_NAMES[l.term] || l.term,
       ]);
     });

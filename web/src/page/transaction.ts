@@ -461,7 +461,7 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
       return a + (x.cents || 0);
     }, 0);
     var blanks = p.filter(function (x) {
-      return x.cents === null;
+      return x.cents == null;
     }).length;
     var names = p.map(function (x) {
       return x.category;
@@ -516,7 +516,7 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
       ? null
       : p
           .map(function (x) {
-            return x.category + (x.cents === null ? "" : " " + amountText(x.cents));
+            return x.category + (x.cents == null ? "" : " " + amountText(x.cents));
           })
           .join("; ");
   }

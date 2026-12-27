@@ -185,7 +185,7 @@ function priceChecks(l: ViewLine, lines: Row[]): Row[] {
 // changed price stand in, worked out here.
 function checksFor(l: ViewLine, lines: Row[]): { c: BudgetCheck; settled: boolean }[] {
   var all: BudgetCheck[] =
-    budget.data!.checks === null || budget.data!.checks === undefined
+    budget.data!.checks == null
       ? priceChecks(l, lines).map(function (t) {
           return {
             check: "price_changed|" + t.key + "|" + t.last + "|" + Number(t.latest).toFixed(2),

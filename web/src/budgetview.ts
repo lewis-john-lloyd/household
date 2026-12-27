@@ -251,7 +251,7 @@ function budgetView(book: BudgetBook, period: string, compare: string, sameWeeks
       l.recurring.push(e);
     }
     if (now) {
-      if (r.expected !== null) e.expected = (e.expected ?? 0) + r.expected;
+      if (r.expected != null) e.expected = (e.expected ?? 0) + r.expected;
       e.actual += r.actual;
     }
     if (then) e.compared += r.actual;
@@ -312,7 +312,7 @@ function budgetView(book: BudgetBook, period: string, compare: string, sameWeeks
     l.recurring = l.recurring
       .map((e) => ({
         ...e,
-        expected: e.expected === null ? null : toCents(e.expected),
+        expected: e.expected == null ? null : toCents(e.expected),
         actual: toCents(e.actual),
         compared: toCents(e.compared),
       }))
@@ -401,7 +401,7 @@ const RAISE_MIN = 0.5; // recurring.RAISE_MIN
  * (tests/fixtures/charge_prices.json), so the page's preview can't drift from it.
  */
 function priceChanged(latest: number, previous: number | null): boolean {
-  return previous !== null && Math.abs(latest - previous) > Math.max(PRICE_STEP * previous, RAISE_MIN);
+  return previous != null && Math.abs(latest - previous) > Math.max(PRICE_STEP * previous, RAISE_MIN);
 }
 
 // recurring.CADENCES, GAP_TOLERANCE and SHARE: the cadences a charge's gaps are held to, shortest first
@@ -479,7 +479,7 @@ const PENALTY_FREE_BALANCE = 1000; // tax.PENALTY_FREE_BALANCE
 const CURRENT_YEAR_SHARE = 0.9; // tax.CURRENT_YEAR_SHARE
 
 function planShift(row: PlanBasis, rate: number, extra: number): number {
-  var vestRate = row.vest_rate === null ? rate : row.vest_rate;
+  var vestRate = row.vest_rate == null ? rate : row.vest_rate;
   return (
     (row.return === "federal" ? (rate - vestRate) * row.vest_wages_left : 0) + (extra - row.current_extra) * row.paychecks_left
   );
@@ -491,7 +491,7 @@ function planPreview(row: PlanBasis, rate: number, extra: number): { lands: numb
   if (row.return !== "federal") return { lands: lands, penaltyFree: null };
   var owe = -lands,
     total = row.total_tax || 0;
-  var needed = row.safe_harbor === null ? CURRENT_YEAR_SHARE * total : Math.min(CURRENT_YEAR_SHARE * total, row.safe_harbor);
+  var needed = row.safe_harbor == null ? CURRENT_YEAR_SHARE * total : Math.min(CURRENT_YEAR_SHARE * total, row.safe_harbor);
   return { lands: lands, penaltyFree: owe < PENALTY_FREE_BALANCE || (row.withheld || 0) + shift >= needed };
 }
 
@@ -515,7 +515,7 @@ function planRate(
   floor: number = SUPPLEMENTAL_FLAT,
   ceiling: number = SUPPLEMENTAL_TOP,
 ): number | null {
-  if (row.return !== "federal" || row.vest_rate === null || !row.vest_wages_left) return null;
+  if (row.return !== "federal" || row.vest_rate == null || !row.vest_wages_left) return null;
   var lands = planPreview(row, row.vest_rate, extra).lands;
   var rate = Math.min(Math.max(row.vest_rate + (goal - lands) / row.vest_wages_left, floor), ceiling);
   return Math.round(rate * 10000) / 10000;
@@ -557,7 +557,7 @@ function spendingOverTime(
   var everCents: Record<string, number> = {};
   var add = function (date: string, category: string, cents: number) {
     var key = keyOf(category);
-    if (key === null) return;
+    if (key == null) return;
     var month = date.slice(0, 7);
     (net[key] = net[key] || {})[month] = (net[key][month] || 0) + cents;
     everCents[key] = (everCents[key] || 0) + cents;
@@ -739,13 +739,13 @@ function compileSearch(
       return line.date.slice(0, to.length) <= to;
     });
   }
-  if (query.min !== null && query.min !== undefined && !isNaN(query.min)) {
+  if (query.min != null && query.min !== undefined && !isNaN(query.min)) {
     var lo = Math.round(query.min * 100);
     tests.push(function (line) {
       return Math.abs(Math.round(line.amount * 100)) >= lo;
     });
   }
-  if (query.max !== null && query.max !== undefined && !isNaN(query.max)) {
+  if (query.max != null && query.max !== undefined && !isNaN(query.max)) {
     var hi = Math.round(query.max * 100);
     tests.push(function (line) {
       return Math.abs(Math.round(line.amount * 100)) <= hi;
@@ -1147,11 +1147,11 @@ function suggest(text: string, draft: string, from: Suggesting): SearchOption[] 
           label:
             f.label +
             " " +
-            (a.min !== null && a.max !== null
+            (a.min != null && a.max != null
               ? a.min === a.max
                 ? "of " + a.min
                 : a.min + " to " + a.max
-              : a.min !== null
+              : a.min != null
                 ? "at least " + a.min
                 : "at most " + a.max),
           detail: "Dollars, in or out",

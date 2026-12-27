@@ -90,7 +90,7 @@ function resultWords(result: string, unit: string) {
 function levelWords(k: HomeTestKind | undefined) {
   if (!k) return "no level set";
   if (k.found) return "none should be found";
-  if (k.level === null) return "no level set";
+  if (k.level == null) return "no level set";
   return (k.inclusive ? "act at " : "act above ") + k.level + (k.unit ? " " + k.unit : "");
 }
 
@@ -413,7 +413,7 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
     var setTitle =
       kind && !kind.own
         ? "Use your own level or interval"
-        : kind && (kind.level !== null || kind.every)
+        : kind && (kind.level != null || kind.every)
           ? "Change its level or interval"
           : "Give it a level and an interval";
     set.appendChild(el("summary", setTitle));
@@ -432,7 +432,7 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
         one(
           "Act " + (kind && kind.inclusive ? "at" : "above"),
           "home_test_level:" + first.test,
-          kind && kind.level !== null ? String(kind.level) : "", // the value in use, the kind's own when none is set
+          kind && kind.level != null ? String(kind.level) : "", // the value in use, the kind's own when none is set
         );
       one("Months until it is due again", "home_test_every:" + first.test, kind && kind.every ? String(kind.every) : "");
       if (!kind || kind.own) one("Its name", "home_test_name:" + first.test, name === homeTestName(first.test) ? "" : name);

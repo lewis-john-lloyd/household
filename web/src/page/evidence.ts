@@ -211,8 +211,8 @@ function settingControl(key: string, shown: string | null, after?: () => void): 
           return p.key === key && p.source !== "not set";
         })[0]
       : undefined;
-    var now = e ? String((e.edit as Record<string, string>).value) : shown !== null ? shown : stored ? stored.value : null;
-    if (now !== null) box.appendChild(el("strong", now === "" ? "not set" : now, "setting-value"));
+    var now = e ? String((e.edit as Record<string, string>).value) : shown != null ? shown : stored ? stored.value : null;
+    if (now != null) box.appendChild(el("strong", now === "" ? "not set" : now, "setting-value"));
     box.appendChild(el("code", key, "setting-key"));
     if (e)
       box.appendChild(
@@ -241,7 +241,7 @@ function settingControl(key: string, shown: string | null, after?: () => void): 
               "Keep",
               function () {
                 var v = value.value.trim();
-                if (v === (now === null && known ? known.value : now)) {
+                if (v === (now == null && known ? known.value : now)) {
                   draw();
                   return;
                 }

@@ -95,7 +95,9 @@ def overview(year, had, inputs, federal, wisconsin, targets, params, categories)
     money = lambda v: f"{v:,.0f}"  # noqa: E731
     agi = federal["11a"]
     grouped = categories[categories["group"].astype(str) == giving.GROUP]["category"] if len(categories) else []
-    used = lambda key: "" if key in had else " (a typed estimate: the books have none yet)" if g(key) else ""  # noqa: E731
+    used = lambda key: (  # noqa: E731
+        "" if key in had else f" (a typed estimate of {money(g(key))}: the books have none yet)" if g(key) else ""
+    )
     itemizing = federal["12e"] > p["standard_deduction_mfj"]
     floor = p["charity_floor_rate"] * agi
     rows = [

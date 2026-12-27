@@ -262,7 +262,7 @@ function budgetTable(v: BudgetView) {
         st = { text: money.format(v.deductible.given) + " deductible in " + v.deductible.year, tone: "" };
       var sc = cell(row, "", "text status");
       if (st) sc.appendChild(statusTag(st, st.tone === "check" ? checkAction(st, l.category, v) : undefined));
-      if (l.balance !== null) sc.appendChild(statusTag(fundText(l.balance)));
+      if (l.balance != null) sc.appendChild(statusTag(fundText(l.balance)));
       row.setAttribute("aria-haspopup", "dialog");
       sc.appendChild(openHint());
       var open = function () {
@@ -318,7 +318,7 @@ function budgetTable(v: BudgetView) {
         ];
         cell(rec, about.filter(Boolean).join(", "), "text");
         cell(rec, "", "text");
-        cell(rec, r.expected === null ? "" : money.format(r.expected));
+        cell(rec, r.expected == null ? "" : money.format(r.expected));
         cell(rec, money.format(r.actual));
         cell(rec, "");
         var rs = cell(rec, "", "text status");

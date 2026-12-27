@@ -23,6 +23,10 @@ Every code file is named in lower case, the Apps Scripts' included (`code.js`, `
 
 Optional local hooks: `pip install pre-commit && pre-commit install`, and `git config core.hooksPath .githooks` for the push guard.
 
+An answer the page gets from the server (`google.script.run`) is a copy in which an object's property whose
+value is `null` is gone: the page reads `undefined`. So the page asks `== null`, never `=== null`, of anything
+the server sent, and the browser tests' stand-in for the server drops those properties the same way (`asSent`).
+
 ## Tax law
 
 Federal and state rates, limits and withholding tables live in `src/household/taxdata.py`; each state's return and withholding method is in a module of its own. Every value cites the page of a source document that states it (`CITATIONS`), and each source is pinned by the SHA-256 of the PDF it was checked against (`DOCUMENTS`). The `tax_sources` report lists every value with its citation and a link to the PDF in the record store.

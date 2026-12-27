@@ -180,7 +180,7 @@ function tabDragOver(x: number, y: number) {
 }
 
 function tabDragEnd() {
-  if (tabHold !== null) clearTimeout(tabHold);
+  if (tabHold != null) clearTimeout(tabHold);
   tabHold = null;
   var d = tabDrag;
   tabDrag = null;

@@ -347,7 +347,7 @@ function payChart(
     if (moved) text = r.employer;
     else if (hours) text = r.fte === 1 ? "full time" : Math.round(r.fte * 100) + "% time";
     else if (raise) {
-      if (runFrom === null) runFrom = prev.pay;
+      if (runFrom == null) runFrom = prev.pay;
       var nextRaise =
         after &&
         after.employer.toLowerCase() === r.employer.toLowerCase() &&
@@ -420,6 +420,6 @@ function payChart(
     });
   });
   return function (i: number | null) {
-    choose(i === null ? -1 : i);
+    choose(i == null ? -1 : i);
   };
 }

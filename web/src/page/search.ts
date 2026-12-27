@@ -140,7 +140,7 @@ function searchFilters(q: SearchQuery): { field: string; label: string; value: s
       var lo = q.min,
         hi = q.max;
       var has = function (n: number | null | undefined) {
-        return n !== null && n !== undefined && !isNaN(n);
+        return n != null && !isNaN(n);
       };
       if (has(lo) || has(hi))
         out.push({
@@ -305,7 +305,7 @@ function drawSearch() {
   var results = el("section", null, "panel search-results");
   layout.appendChild(results);
   var cardBox = el("details", null, "panel search-card");
-  if (searchState.cardOpen === null) searchState.cardOpen = window.innerWidth > 800;
+  if (searchState.cardOpen == null) searchState.cardOpen = window.innerWidth > 800;
   cardBox.open = searchState.cardOpen;
   cardBox.ontoggle = function () {
     searchState.cardOpen = cardBox.open;
@@ -366,7 +366,7 @@ function drawSearch() {
       } else if (bf && bf.kind === "amount") {
         var pair = el("div", null, "pair");
         var num = function (v: number | null | undefined, name: string, set: (n: number | null) => void) {
-          var i = textInput(v === null || v === undefined ? "" : String(v), "mono", name === "Smallest" ? "0" : "any");
+          var i = textInput(v == null ? "" : String(v), "mono", name === "Smallest" ? "0" : "any");
           i.inputMode = "decimal";
           i.setAttribute("aria-label", name + " amount, dollars");
           i.oninput = function () {

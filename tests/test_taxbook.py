@@ -117,5 +117,5 @@ def test_a_booked_figure_stands_in_for_the_estimate_and_care_earns_both_credits(
     ]
     assert "500 is not marked tax eligible yet" in table.loc["care", "note"]
     assert table.loc["mortgage_interest", "booked"] == 12000.0
-    assert table.loc["charity", "booked"] == "" and "a typed estimate" in table.loc["charity", "note"]
+    assert table.loc["charity", "booked"] == "" and "a typed estimate of " in table.loc["charity", "note"]
     assert table.loc["deduction", "counts"] == federal["12e"]

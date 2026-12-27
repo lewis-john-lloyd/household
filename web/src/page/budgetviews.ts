@@ -235,7 +235,7 @@ function kindView(v: BudgetView) {
     items.forEach(function (x) {
       var middle: HTMLElement | null = null;
       if (x.status && x.status.tone === "check") middle = statusTag(x.status, checkAction(x.status, x.category, v));
-      else if (x.balance !== null) {
+      else if (x.balance != null) {
         middle = statusTag(fundText(x.balance));
         if (x.status) middle.title = x.status.text;
       } else if (x.status) middle = statusTag(x.status);
@@ -276,7 +276,7 @@ function cardsView(v: BudgetView) {
         null,
         x.status && x.status.tone === "check"
           ? ""
-          : x.balance !== null
+          : x.balance != null
             ? fundText(x.balance).text
             : x.status
               ? x.status.text

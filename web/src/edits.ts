@@ -206,9 +206,9 @@ function editProblems(edit: Edit): string[] {
     const value = edit[f];
     if (required.indexOf(f) < 0 && optional.indexOf(f) < 0) out.push(`unknown field ${f}`);
     else if (f === "was") {
-      if (value !== null && (typeof value !== "object" || Object.values(value as Row).some((v) => typeof v !== "string"))) {
+      if (value != null && (typeof value !== "object" || Object.values(value as Row).some((v) => typeof v !== "string"))) {
         out.push("was must be null or an object of strings");
-      } else if (value !== null && WAS_FIELDS[edit.kind]) {
+      } else if (value != null && WAS_FIELDS[edit.kind]) {
         const missing = WAS_FIELDS[edit.kind].filter((w) => !(w in (value as Row)));
         if (missing.length) out.push(`was must give every field the edit replaces; missing ${missing.join(", ")}`);
       }

@@ -42,7 +42,7 @@ function drawEquity() {
     });
     var box = el("section", null, "equity-symbol");
     box.appendChild(equityHead(s, grants));
-    if (s.price === null) empty(box, "No price for " + s.symbol + " yet: compute values the shares once prices has a close.");
+    if (s.price == null) empty(box, "No price for " + s.symbol + " yet: compute values the shares once prices has a close.");
     else box.appendChild(equitySteps_(s, grants, d));
     var tax = vestTaxPanel(s, grants, d);
     if (tax) box.appendChild(tax);
@@ -162,7 +162,7 @@ function vestTaxPanel(s: EquitySymbol, grants: EquityGrant[], d: EquityPage): HT
           " a share. The Taxes plan shows the whole year at this rate.";
     actions.textContent = "";
     var planned = plannedVestRate(plan);
-    if (planned !== null && Math.abs(rate - planned) > 1e-9) {
+    if (planned != null && Math.abs(rate - planned) > 1e-9) {
       actions.appendChild(
         button(
           "Keep " + ratePercent(rate) + "% for vests",
@@ -217,7 +217,7 @@ function equityHead(s: EquitySymbol, grants: EquityGrant[]) {
   titles.appendChild(
     el(
       "span",
-      s.symbol + (s.price !== null ? " at " + cents.format(s.price) + (s.price_date ? ", " + longDay(s.price_date) : "") : ""),
+      s.symbol + (s.price != null ? " at " + cents.format(s.price) + (s.price_date ? ", " + longDay(s.price_date) : "") : ""),
       "a2-eyebrow",
     ),
   );
@@ -233,21 +233,21 @@ function equityHead(s: EquitySymbol, grants: EquityGrant[]) {
   };
   card(
     "Held",
-    s.value !== null ? money.format(s.value) : shares(s.held),
+    s.value != null ? money.format(s.value) : shares(s.held),
     shares(s.held) + ", a basis of " + money.format(s.basis),
   );
   card(
     "Gain if sold today",
-    s.gain !== null ? signedMoney(s.gain) : "No price",
-    s.price !== null ? "At " + cents.format(s.price) + " a share, less their basis" : "Needs a price",
-    s.gain !== null && s.gain < -0.5 ? "warn" : "",
+    s.gain != null ? signedMoney(s.gain) : "No price",
+    s.price != null ? "At " + cents.format(s.price) + " a share, less their basis" : "Needs a price",
+    s.gain != null && s.gain < -0.5 ? "warn" : "",
   );
   var left = grants.filter(function (g) {
     return g.unvested > 0;
   });
   card(
     "Still to vest",
-    s.unvested_value !== null ? money.format(s.unvested_value) : shares(s.unvested),
+    s.unvested_value != null ? money.format(s.unvested_value) : shares(s.unvested),
     shares(s.unvested) + " across " + countOf(left.length, "grant", "grants"),
   );
   var next = left
@@ -320,7 +320,7 @@ function equitySteps_(s: EquitySymbol, grants: EquityGrant[], d: EquityPage) {
   );
   var steps = el("p", null, "support");
   steps.appendChild(document.createTextNode("Steps, in dollars a share: "));
-  steps.appendChild(settingControl("equity_price_steps", d.stepsSet !== null ? d.stepsSet : d.steps.join(", ")));
+  steps.appendChild(settingControl("equity_price_steps", d.stepsSet != null ? d.stepsSet : d.steps.join(", ")));
   panel.appendChild(steps);
   return panel;
 }
@@ -346,16 +346,16 @@ function grantsPanel(s: EquitySymbol, grants: EquityGrant[]) {
     cell(row, (Math.round(g.vested * 1000) / 1000).toLocaleString("en-US"), "num");
     var left = cell(row, "", "num");
     left.appendChild(el("div", (Math.round(g.unvested * 1000) / 1000).toLocaleString("en-US")));
-    if (s.price !== null && g.unvested > 0)
+    if (s.price != null && g.unvested > 0)
       left.appendChild(el("div", money.format(g.unvested * sharePrice(g.award_type, s.price, g.grant_price)), "support"));
     cell(row, g.next_vest ? longDay(g.next_vest) : "Vested", "text");
     var priced = cell(row, "", "text");
     priced.appendChild(
-      settingControl("grant_price:" + grantKey(g.grant_id), g.grant_price !== null ? String(g.grant_price) : null),
+      settingControl("grant_price:" + grantKey(g.grant_id), g.grant_price != null ? String(g.grant_price) : null),
     );
     if (g.price_from === "award page") priced.appendChild(el("div", "from the award page", "support"));
     var since = cell(row, "", "num");
-    if (s.price === null || g.grant_price === null) since.appendChild(el("span", "Needs a grant price", "support"));
+    if (s.price == null || g.grant_price == null) since.appendChild(el("span", "Needs a grant price", "support"));
     else if (OPTION_TYPES.indexOf(g.award_type) >= 0)
       since.appendChild(el("span", cents.format(Math.max(s.price - g.grant_price, 0)) + " a share over it", ""));
     else {
@@ -543,7 +543,7 @@ function vestingChart(s: EquitySymbol, grants: EquityGrant[], months: EquityMont
     el(
       "p",
       "Months vested at each vest's value when the ledger has it; months to come at " +
-        (s.price !== null ? cents.format(s.price) + " a share, the latest price" : "the latest price") +
+        (s.price != null ? cents.format(s.price) + " a share, the latest price" : "the latest price") +
         ", an option's at what that is over its grant price.",
       "support",
     ),

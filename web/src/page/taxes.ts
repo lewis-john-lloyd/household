@@ -372,7 +372,7 @@ function drawTaxHistory(body: HTMLElement) {
             if (!r) return;
             var prev = at[prevKey] && at[prevKey][p] ? at[prevKey][p].value : null;
             var change =
-              prev === null
+              prev == null
                 ? ""
                 : " (" + (r.value - prev >= 0 ? "+" : "-") + money.format(Math.abs(r.value - prev)) + " on " + before + ")";
             tip.appendChild(
@@ -558,7 +558,7 @@ function drawTaxOverview(body: HTMLElement, year: TaxYear, figures: TaxFigure[])
         ["Booked", f.booked],
         ["Counts", f.counts],
       ].forEach(function (pair) {
-        if (pair[1] === null) return;
+        if (pair[1] == null) return;
         var cell = el("div");
         cell.appendChild(el("dt", pair[0] as string));
         cell.appendChild(el("dd", money.format(pair[1] as number)));
@@ -708,7 +708,7 @@ function drawForm8949(body: HTMLElement) {
       var acquired = el("span", r.acquired);
       if (r.holdingFrom && r.holdingFrom !== r.acquired) acquired.appendChild(el("span", "held from " + r.holdingFrom, "tag"));
       var basis = el("span", centsText(r.basis));
-      if (r.reportedBasis !== null && Math.abs(r.reportedBasis - (r.basis - r.washCarried)) > 0.02) {
+      if (r.reportedBasis != null && Math.abs(r.reportedBasis - (r.basis - r.washCarried)) > 0.02) {
         var tag = el("span", "1099-B: " + centsText(r.reportedBasis), "tag warn");
         tag.title =
           "The plan reported a different basis for these shares: check the 1099-B, and use code B if the basis it shows is wrong";
@@ -744,7 +744,7 @@ function drawForm8949(body: HTMLElement) {
     );
     var line =
       names[1] +
-      (p.filed === null
+      (p.filed == null
         ? y.filedOnFile
           ? ": nothing filed"
           : ": not filed yet"
@@ -917,7 +917,7 @@ function planCard(plan: Row[]) {
   result.setAttribute("aria-live", "polite");
   var tables = el("div");
   var rateInput: HTMLInputElement | null = null;
-  if (vestWages > 0 && planKnobs.rate !== null) {
+  if (vestWages > 0 && planKnobs.rate != null) {
     var rateRow = el("label", null, "plan-knob");
     rateRow.appendChild(el("span", "Vests withheld at"));
     rateInput = textInput(String(ratePercent(planKnobs.rate)), "knob-input");
@@ -970,7 +970,7 @@ function planCard(plan: Row[]) {
 
   var drawResult = function () {
     result.textContent = "";
-    var rate = planKnobs.rate === null ? 0 : planKnobs.rate;
+    var rate = planKnobs.rate == null ? 0 : planKnobs.rate;
     Object.keys(extraInputs).forEach(function (name) {
       var basis = planBasis(byReturn[name][0]);
       var now = planPreview(basis, rate, planKnobs.extra[name]);
@@ -1032,7 +1032,7 @@ function planCard(plan: Row[]) {
       );
       result.appendChild(by);
     }
-    if (vestWages > 0 && marginal !== null) {
+    if (vestWages > 0 && marginal != null) {
       var per = 1000;
       result.appendChild(
         el(
@@ -1057,7 +1057,7 @@ function planCard(plan: Row[]) {
   var drawActions = function () {
     actions.textContent = "";
     var rate = planKnobs.rate;
-    if (rateInput && rate !== null && Math.abs(rate - (planned === null ? -1 : planned)) > 1e-9)
+    if (rateInput && rate != null && Math.abs(rate - (planned == null ? -1 : planned)) > 1e-9)
       actions.appendChild(
         button(
           "Keep " + ratePercent(rate) + "% for vests",
@@ -1094,7 +1094,7 @@ function planCard(plan: Row[]) {
 
   var drawTables = function () {
     tables.textContent = "";
-    var rate = planKnobs.rate === null ? 0 : planKnobs.rate;
+    var rate = planKnobs.rate == null ? 0 : planKnobs.rate;
     Object.keys(byReturn).forEach(function (name) {
       var rows = byReturn[name],
         first = rows[0];
@@ -1108,7 +1108,7 @@ function planCard(plan: Row[]) {
       if (first.target !== "" && first.target !== undefined) target = first.target;
       var basis = planBasis(first);
       var now = planPreview(basis, rate, basis.current_extra).lands;
-      var rateMoved = name === "federal" && ranRate !== null && Math.abs(rate - ranRate) > 1e-9 && vestWages > 0;
+      var rateMoved = name === "federal" && ranRate != null && Math.abs(rate - ranRate) > 1e-9 && vestWages > 0;
       section.appendChild(
         el(
           "p",
@@ -1167,7 +1167,7 @@ function planCard(plan: Row[]) {
         // the extra can't get there (it can't go below nothing): the rate on the vests still to come is the
         // other knob, and the one that closes the rest is offered to try
         var closing = Math.abs(at.lands - goal) > 1 && rateInput ? planRate(planBasis(p), extra, goal) : null;
-        if (closing !== null && Math.abs(closing - rate) > 1e-9) {
+        if (closing != null && Math.abs(closing - rate) > 1e-9) {
           var reaches = Math.abs(planPreview(planBasis(p), closing, extra).lands - goal) <= 1;
           var tryRate = button(
             (reaches ? "vests at " : "nearest: vests at ") + ratePercent(closing) + "%",
@@ -1213,7 +1213,7 @@ function planCard(plan: Row[]) {
     el(
       "p",
       "From the year so far plus the projection" +
-        (ranRate !== null && vestWages > 0 ? ", run with future vests withheld at " + ratePercent(ranRate) + "%" : "") +
+        (ranRate != null && vestWages > 0 ? ", run with future vests withheld at " + ratePercent(ranRate) + "%" : "") +
         ".",
       "support small-print",
     ),
@@ -1226,7 +1226,7 @@ function planCard(plan: Row[]) {
   settings.appendChild(refund);
   var withheld = el("div", null, "plan-setting");
   withheld.appendChild(el("span", "What future vests are withheld at", "support"));
-  withheld.appendChild(settingControl("planned_supplemental_rate", ranRate === null ? "" : String(ranRate), drawTaxes));
+  withheld.appendChild(settingControl("planned_supplemental_rate", ranRate == null ? "" : String(ranRate), drawTaxes));
   settings.appendChild(withheld);
   card.appendChild(settings);
   card.id = "tax-plan";

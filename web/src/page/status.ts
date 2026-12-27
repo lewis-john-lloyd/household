@@ -662,7 +662,7 @@ function drawProjection(rows: [string, number][], year: string, wi: number | nul
   var facts = el("dl", null, "facts tax-glance");
   facts.appendChild(el("dt", "Federal"));
   facts.appendChild(el("dd", signed(asIs[1]), "amount " + (asIs[1] > 0 ? "owe" : "refund")));
-  if (wi !== null && wi !== undefined) {
+  if (wi != null) {
     facts.appendChild(el("dt", "Wisconsin"));
     facts.appendChild(el("dd", signed(wi), "amount " + (wi > 0 ? "owe" : "refund")));
   }

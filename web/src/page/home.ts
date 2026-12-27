@@ -126,11 +126,11 @@ function drawOneHome(body: HTMLElement, d: HomePage, h: Home, line: Record<strin
   };
   if (Object.keys(unrunLines).length) body.appendChild(unrunKey(work.unrun));
   figures(body, [
-    val("equity") !== null ? [val("equity") as number, "equity at the value counted"] : null,
+    val("equity") != null ? [val("equity") as number, "equity at the value counted"] : null,
     [owed, "owed"],
-    val("value_used") !== null ? [val("value_used") as number, "value counted (" + (line.value_used.note || "") + ")"] : null,
-    val("estimate_median") !== null ? [val("estimate_median") as number, "median estimate"] : null,
-    val("basis") !== null ? [val("basis") as number, "adjusted basis"] : null,
+    val("value_used") != null ? [val("value_used") as number, "value counted (" + (line.value_used.note || "") + ")"] : null,
+    val("estimate_median") != null ? [val("estimate_median") as number, "median estimate"] : null,
+    val("basis") != null ? [val("basis") as number, "adjusted basis"] : null,
   ]);
   var grid = el("div", null, "w-grid");
   body.appendChild(grid);
@@ -811,15 +811,15 @@ function drawImprovements(body: HTMLElement, d: HomePage, h: Home) {
         box.appendChild(unrunMark(el("dd", value), mark));
         sums.appendChild(box);
       };
-      if (p.quotedLow !== null)
+      if (p.quotedLow != null)
         sum(
           "Quoted",
-          p.quotedHigh !== null && p.quotedHigh !== p.quotedLow
+          p.quotedHigh != null && p.quotedHigh !== p.quotedLow
             ? money.format(p.quotedLow) + " to " + money.format(p.quotedHigh)
             : money.format(p.quotedLow),
         );
-      if (p.agreed !== null) sum("Agreed", money.format(p.agreed));
-      if (p.invoiced !== null) sum("Invoiced", money.format(p.invoiced));
+      if (p.agreed != null) sum("Agreed", money.format(p.agreed));
+      if (p.invoiced != null) sum("Invoiced", money.format(p.invoiced));
       sum("Paid", money.format(p.paid));
       sum("Adds to basis", money.format(p.basisAdded));
       card.appendChild(sums);
@@ -860,7 +860,7 @@ function drawImprovements(body: HTMLElement, d: HomePage, h: Home) {
             ),
           );
         li.appendChild(what);
-        li.appendChild(unrunMark(el("span", x.amount === null ? "" : money.format(x.amount), "tl-amount"), gone ? "" : x.unrun));
+        li.appendChild(unrunMark(el("span", x.amount == null ? "" : money.format(x.amount), "tl-amount"), gone ? "" : x.unrun));
         var open = el("span", null, "tl-link");
         var linked = receiptLink(x.link, x.event === "document" ? "Open" : "Receipt");
         if (typeof linked === "string") open.textContent = linked;
@@ -906,7 +906,7 @@ function drawImprovements(body: HTMLElement, d: HomePage, h: Home) {
                       date: x.date,
                       kind: x.kind,
                       vendor: x.description,
-                      amount: x.amount === null ? "" : String(x.amount),
+                      amount: x.amount == null ? "" : String(x.amount),
                       link: x.link,
                     },
                     true,

@@ -30,6 +30,7 @@ export const PAGE = [
   "edittabs",
   "events",
   "merchants",
+  "navorder",
   "people",
   "investments",
   "home",

@@ -26,6 +26,22 @@ function unrunOf(edits: EditInHand[]): Unrun {
   return !edits.length ? "" : edits.some((e) => !e.saved) ? "staged" : "saved";
 }
 
+// ---- the order of pages and their parts ----
+
+/** keys in the order saved names them: the saved ones first, as saved, then any it does not name, as they were. */
+function inSavedOrder(keys: string[], saved: string[] | undefined): string[] {
+  const first = (saved || []).filter((k, i, all) => keys.indexOf(k) >= 0 && all.indexOf(k) === i);
+  return first.concat(keys.filter((k) => first.indexOf(k) < 0));
+}
+
+/** A saved order setting's value as its keys ("status, flows" gives ["status", "flows"]). */
+function orderKeys(value: string): string[] {
+  return value
+    .split(",")
+    .map((k) => k.trim())
+    .filter(Boolean);
+}
+
 // ---- merchants ----
 
 /** A merchant as the edits in hand leave it (merchants.py): how its lines are decided and what was said of it. */

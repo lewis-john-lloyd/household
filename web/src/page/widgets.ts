@@ -401,7 +401,11 @@ function tabBar(box: HTMLElement, label: string, parts: string[][], current: str
   box.className = "subtabs";
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", label);
-  parts.forEach(function (t) {
+  // a page's own parts are drawn in the order the household keeps (navorder.ts), and can be dragged into another
+  var page = Object.keys(PAGE_PARTS).filter(function (p) {
+    return PAGE_PARTS[p] === parts;
+  })[0];
+  (page ? partsInOrder(page) : parts).forEach(function (t) {
     var b = button(t[1], function () {
       pick(t[0]);
     });
@@ -409,6 +413,10 @@ function tabBar(box: HTMLElement, label: string, parts: string[][], current: str
     b.setAttribute("aria-pressed", String(current === t[0]));
     box.appendChild(b);
   });
+  if (page)
+    reorderable(box, function (keys) {
+      setNavOrder(page, keys);
+    });
   return box;
 }
 

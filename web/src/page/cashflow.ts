@@ -156,7 +156,10 @@ var flowsTab = "sankey",
 // Sankey, Table or Over time: a chart is drawn only while it shows, since it is sized to its box
 function setFlowsTab(tab: string) {
   flowsTab = tab;
-  pressTab(byId("flows-tabs"), tab);
+  var page = tab === "search" ? "books" : "flows"; // Search is a part of Books, drawn here
+  tabBar(byId("flows-tabs"), PAGE_NAMES[page], PAGE_PARTS[page], tab, function (part) {
+    openPart(page, part);
+  });
   byId("flows-sankey").hidden = tab !== "sankey";
   byId("flow-summary").hidden = tab !== "table";
   byId("flows-overtime").hidden = tab !== "overtime";

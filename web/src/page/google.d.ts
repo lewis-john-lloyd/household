@@ -20,6 +20,7 @@ interface ServerCalls {
   getTransaction: typeof getTransaction;
   getReviewLines: typeof getReviewLines;
   getMerchants: typeof getMerchants;
+  getNavOrder: typeof getNavOrder;
   getTaxes: typeof getTaxes;
   getForm8949: typeof getForm8949;
   getInvestments: typeof getInvestments;

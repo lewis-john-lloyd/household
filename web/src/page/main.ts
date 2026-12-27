@@ -99,6 +99,7 @@ function setView(next: string) {
     [
       "view-status",
       "view-flows",
+      "view-books",
       "view-budget",
       "view-investments",
       "view-equity",
@@ -107,7 +108,7 @@ function setView(next: string) {
       "view-taxes",
       "view-jobs",
     ],
-    "view-" + (view === "edit" ? EDIT_HOME[editTab] || "flows" : view),
+    "view-" + (view === "edit" ? EDIT_HOME[editTab] || "books" : view === "flows" && flowsTab === "search" ? "books" : view),
   );
   if (view === "edit") drawEditTabs();
   byId("status").hidden = view !== "status";
@@ -136,8 +137,15 @@ google.charts.setOnLoadCallback(function () {
     setView("status");
   });
   byId("view-flows").addEventListener("click", function () {
-    setView("flows");
+    openPart("flows", flowsTab === "search" ? partsInOrder("flows")[0][0] : flowsTab);
   });
+  byId("view-books").addEventListener("click", function () {
+    openPart("books", partsInOrder("books")[0][0]); // its first part, as its tabs are ordered
+  });
+  reorderable(document.querySelector("nav.tabs") as HTMLElement, function (keys) {
+    setNavOrder("", keys);
+  });
+  loadNavOrder();
   byId("view-budget").addEventListener("click", function () {
     setView("budget");
   });

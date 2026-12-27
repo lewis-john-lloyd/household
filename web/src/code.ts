@@ -733,6 +733,16 @@ function getReviewLines(key: string, who?: boolean): ReviewLine[] {
   return reviewLines(readTab_("categorized"), String(key || "").trim(), [], !!who);
 }
 
+/** The saved order of the pages and of each page's parts: the page_order and part_order:<page> settings. */
+function getNavOrder(): Record<string, string> {
+  allow_();
+  const out: Record<string, string> = {};
+  records(readTabsIfAny_(["editor_parameters"]).editor_parameters || []).forEach((r) => {
+    if ((r.key === "page_order" || r.key.indexOf("part_order:") === 0) && r.value) out[r.key] = r.value;
+  });
+  return out;
+}
+
 /** Each merchant seen since review began, as merchants.py lists them, for the Merchants editor. */
 function getMerchants(): Row[] {
   allow_();

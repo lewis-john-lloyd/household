@@ -7,7 +7,7 @@ import { join } from "node:path";
 const read = (name: string) => readFileSync(join(__dirname, "..", "src", name + ".js"), "utf8");
 const page = new Function(
   ["shape", "budgetview", "edits", "wealth", "medical", "afteredits"].map(read).join("\n") +
-    "\nreturn { homePage, medicalPage, medicalAfter, homeTestsAfter, homeProjectsAfter, monthsOn, eventsAfter, eventsNear, peopleAfter, ageOn, merchantsAfter };",
+    "\nreturn { homePage, medicalPage, medicalAfter, homeTestsAfter, homeProjectsAfter, monthsOn, eventsAfter, eventsNear, peopleAfter, ageOn, merchantsAfter, inSavedOrder, orderKeys };",
 )() as {
   homePage: (tabs: Record<string, unknown[][]>) => HomePage;
   medicalPage: (tabs: Record<string, unknown[][]>) => MedicalPage;
@@ -29,6 +29,8 @@ const page = new Function(
   peopleAfter: (people: Omit<PersonAfter, "unrun">[], edits: EditInHand[]) => PersonAfter[];
   ageOn: (born: string, day: string) => number | null;
   merchantsAfter: (rows: Record<string, string>[], edits: EditInHand[]) => MerchantAfter[];
+  inSavedOrder: (keys: string[], saved: string[] | undefined) => string[];
+  orderKeys: (value: string) => string[];
 };
 const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, "..", "..", "..", "tests", "fixtures", name), "utf8"));
 const inHand = (edits: Record<string, string>[], saved: boolean): EditInHand[] => edits.map((edit) => ({ edit, saved }));
@@ -191,6 +193,15 @@ test("home projects: payments and papers in hand move each project's sums, where
     ["Gutters"],
   );
   assert.equal(got.events.filter((e) => e.description === "Final")[0].project, "Deck"); // "deck" is Deck
+});
+
+test("a saved order puts the tabs it names first and leaves the rest as built", () => {
+  const built = ["a", "b", "c", "d"];
+  assert.deepEqual(page.inSavedOrder(built, undefined), built);
+  assert.deepEqual(page.inSavedOrder(built, ["c", "a"]), ["c", "a", "b", "d"]); // b and d were added since, or never moved
+  assert.deepEqual(page.inSavedOrder(built, ["d", "gone", "d", "b"]), ["d", "b", "a", "c"]); // a tab no longer there, and one named twice
+  assert.deepEqual(page.orderKeys(" edit:review ,search,, edit:events "), ["edit:review", "search", "edit:events"]);
+  assert.deepEqual(page.orderKeys(""), []);
 });
 
 test("merchants: an answer changed, a key merged or split off shows at once, most lines first", () => {

@@ -22,6 +22,7 @@ window.__answers = {
   getWaiting: [],
   getWaitingEdits: [],
   getAppliedAnyway: [],
+  getNavOrder: {},
   discardWaiting: { remembered: true, warning: "" },
   findSave: null,
   getPeriods: [],
@@ -97,8 +98,7 @@ async function changeSetting(page, key, value) {
 
 // review, payee rules and duplicates live on Cashflow
 async function openReview(page) {
-  await page.click("#view-flows");
-  await page.click("#flows-tabs button[data-tab='edit:review']");
+  await page.click("#view-books"); // Books opens on its first part, Review
 }
 
 const staged = (page) => page.$$eval("#pending-list li", (lis) => lis.map((li) => li.firstChild.textContent));
@@ -1703,6 +1703,90 @@ test("jobs: choosing a stretch of a pay line shows it, and a correction is stage
   await page.close();
 });
 
+test("tabs are dragged into an order that shows at once and is kept as a setting; a saved order is read at start", async () => {
+  const page = await open(
+    "window.__answers.getNavOrder = { page_order: 'taxes, status', 'part_order:books': 'edit:merchants, search, nonsense' };",
+  );
+  const pages = () => page.$$eval("nav.tabs button", (b) => b.map((x) => x.textContent));
+  const parts = (bar) => page.$$eval(bar + " button", (b) => b.map((x) => x.textContent));
+  // the saved order first, then whatever it does not name, as built; a name it does not know is passed over
+  await page.waitForFunction(() => document.querySelector("nav.tabs button").textContent === "Taxes");
+  assert.deepEqual((await pages()).slice(0, 4), ["Taxes", "Status", "Jobs", "Budget"]);
+  await page.click("#view-books"); // Books opens on the part that is first now
+  await page.waitForSelector("#edit:not([hidden])");
+  assert.deepEqual(await parts("#edit-tabs"), [
+    "Merchants",
+    "Search",
+    "Review",
+    "Events",
+    "Payee rules",
+    "Categories",
+    "Duplicates",
+  ]);
+  assert.equal(await page.getAttribute("#edit-tabs button[data-tab='edit:merchants']", "aria-pressed"), "true");
+  // drag Review to the front: past the middle of the first tab
+  const from = await page.locator("#edit-tabs button[data-tab='edit:review']").boundingBox();
+  const to = await page.locator("#edit-tabs button[data-tab='edit:merchants']").boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+  await page.mouse.move(to.x + 4, to.y + to.height / 2, { steps: 4 });
+  await page.mouse.up();
+  assert.deepEqual((await parts("#edit-tabs")).slice(0, 3), ["Review", "Merchants", "Search"]);
+  assert.equal(await page.getAttribute("#edit-tabs button[data-tab='edit:merchants']", "aria-pressed"), "true"); // the drag opened nothing
+  assert.deepEqual(await staged(page), [
+    "Books's parts in the order: Review, Merchants, Search, Events, Payee rules, Categories, Duplicates",
+  ]);
+  // a page, moved with the keyboard: Alt and an arrow
+  await page.focus("#view-budget");
+  await page.keyboard.press("Alt+ArrowLeft");
+  await page.keyboard.press("Alt+ArrowLeft");
+  assert.deepEqual((await pages()).slice(0, 4), ["Taxes", "Budget", "Status", "Jobs"]);
+  const edits = await page.evaluate(() => Object.values(window.staged).map((s) => s.edit));
+  assert.deepEqual(edits, [
+    {
+      kind: "parameter",
+      key: "part_order:books",
+      value: "edit:review, edit:merchants, search, edit:events, edit:rules, edit:categories, edit:duplicates",
+      was: null,
+    },
+    {
+      kind: "parameter",
+      key: "page_order",
+      value: "taxes, budget, status, jobs, flows, books, home, investments, equity, retirement",
+      was: null,
+    },
+  ]);
+  // on a touch screen: a tab held a moment and then dragged moves; a swipe without the hold is a scroll and moves nothing
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const touch = (type, x, y) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const mid = async (tab) => {
+    const box = await page.locator(`#edit-tabs button[data-tab='${tab}']`).boundingBox();
+    return [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2), box];
+  };
+  let [sx, sy] = await mid("edit:duplicates");
+  let [tx, ty, target] = await mid("edit:categories");
+  await touch("touchStart", sx, sy);
+  await touch("touchMove", tx, ty); // at once: a swipe
+  await touch("touchEnd");
+  assert.deepEqual((await parts("#edit-tabs")).slice(-2), ["Categories", "Duplicates"]);
+  await touch("touchStart", sx, sy);
+  await page.waitForTimeout(450); // held
+  await touch("touchMove", tx, ty);
+  await touch("touchMove", Math.round(target.x + 4), ty);
+  await touch("touchEnd");
+  assert.deepEqual((await parts("#edit-tabs")).slice(-2), ["Duplicates", "Categories"]);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  // the order holds when the bar is drawn again, and a plain click still opens a part
+  await page.click("#edit-tabs button[data-tab='edit:review']");
+  assert.deepEqual((await parts("#edit-tabs")).slice(0, 3), ["Review", "Merchants", "Search"]);
+  assert.equal(await page.getAttribute("#edit-tabs button[data-tab='edit:review']", "aria-pressed"), "true");
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test("each editor part lives on the page it is about, in that page's submenu", async () => {
   const page = await open("window.__location = { parameter: { view: 'edit', tab: 'withholding' } };");
   await page.waitForSelector("#edit:not([hidden])");
@@ -1717,40 +1801,39 @@ test("each editor part lives on the page it is about, in that page's submenu", a
     "Withholding",
   ]);
   await page.click("#view-budget");
-  await page.click("#budget-tabs button[data-tab='edit:categories']");
-  await page.waitForSelector("#edit:not([hidden])");
-  assert.equal(await page.getAttribute("#view-budget", "aria-pressed"), "true");
-  assert.equal(await page.getAttribute("#edit-tabs button[data-tab='edit:categories']", "aria-pressed"), "true");
-  await page.click("#edit-tabs button[data-tab=lines]"); // back to the budget's own part
-  await page.waitForSelector("#budget:not([hidden])");
+  assert.deepEqual(await page.$$eval("#budget-tabs button", (b) => b.map((x) => x.textContent)), ["Lines", "Recurring"]);
   assert.deepEqual(await page.$$eval("nav.tabs button", (b) => b.map((x) => x.textContent)), [
     "Status",
     "Jobs",
     "Budget",
     "Cashflow",
+    "Books",
     "Taxes",
     "Home",
     "Investments",
     "Equity",
     "Retirement",
   ]);
+  // Cashflow is for looking: its three views. Books is the lines and how each is filed, Review first
+  await page.click("#view-flows");
+  assert.deepEqual(await page.$$eval("#flows-tabs button", (b) => b.map((x) => x.textContent)), ["Sankey", "Table", "Over time"]);
   await openReview(page);
-  assert.equal(await page.getAttribute("#view-flows", "aria-pressed"), "true");
-  assert.deepEqual(await page.$$eval("#edit-tabs button", (b) => b.map((x) => x.textContent)), [
-    "Sankey",
-    "Table",
-    "Over time",
-    "Search",
-    "Events",
-    "Review",
-    "Merchants",
-    "Payee rules",
-    "Duplicates",
-  ]);
+  assert.equal(await page.getAttribute("#view-books", "aria-pressed"), "true");
+  const books = ["Review", "Search", "Events", "Merchants", "Payee rules", "Categories", "Duplicates"];
+  assert.deepEqual(await page.$$eval("#edit-tabs button", (b) => b.map((x) => x.textContent)), books);
   assert.equal(await page.getAttribute("#edit-tabs button[data-tab='edit:review']", "aria-pressed"), "true");
-  await page.click("#edit-tabs button[data-tab=table]"); // back to the flow of money
-  await page.waitForSelector("#flows:not([hidden])");
-  assert.equal(await page.getAttribute("#flows-tabs button[data-tab=table]", "aria-pressed"), "true");
+  await page.click("#edit-tabs button[data-tab='edit:categories']");
+  assert.equal(await page.getAttribute("#view-books", "aria-pressed"), "true");
+  // Search is drawn by the Cashflow view, but it is a part of Books: Books stays lit and its parts stay beside it
+  await page.click("#edit-tabs button[data-tab=search]");
+  await page.waitForSelector("#flows:not([hidden]) #flows-search:not([hidden])");
+  assert.equal(await page.getAttribute("#view-books", "aria-pressed"), "true");
+  assert.deepEqual(await page.$$eval("#flows-tabs button", (b) => b.map((x) => x.textContent)), books);
+  await page.click("#flows-tabs button[data-tab='edit:review']");
+  await page.waitForSelector("#edit:not([hidden])");
+  await page.click("#view-flows"); // and Cashflow opens on a view of its own, not on Search
+  assert.equal(await page.getAttribute("#view-flows", "aria-pressed"), "true");
+  assert.equal(await page.getAttribute("#flows-tabs button[data-tab=sankey]", "aria-pressed"), "true");
   assert.deepEqual(page.errors, []);
   await page.close();
 });
@@ -2982,7 +3065,8 @@ test("performance: ten years of a household's spending draws and redraws quickly
   assert.ok(overTime.bars > 115, "ten years of months drew");
   assert.ok(overTime.ms < 150, `spending over time took ${Math.round(overTime.ms)} ms`);
   // search: twenty thousand lines filtered by patterns on three fields, sorted and drawn (200 rows at a time)
-  await page.click("#flows-tabs button:has-text('Search')");
+  await page.click("#view-books");
+  await page.click("#edit-tabs button:has-text('Search')");
   await page.waitForSelector("#flows-search .search-table");
   const search = await page.evaluate(() => {
     searchState.range = { unit: "days", days: 4000, end: "today" }; // all ten years
@@ -4734,7 +4818,8 @@ test("search: lines found by patterns on any field, sorted by any column, moved 
     { now: "2026-03-15T12:00:00" },
   );
   await page.click("#view-flows");
-  await page.click("#flows-tabs button:has-text('Search')");
+  await page.click("#view-books");
+  await page.click("#edit-tabs button:has-text('Search')");
   await page.waitForSelector("#flows-search .search-table");
   assert.equal(await page.isHidden("#controls"), true);
   const ids = () => page.$$eval("#flows-search .search-row td:nth-child(3) div:first-child", (d) => d.map((x) => x.textContent));

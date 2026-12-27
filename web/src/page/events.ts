@@ -1,4 +1,4 @@
-// Cashflow's Events: the named happenings lines are tagged with (a trip, a tournament, a party), each with what
+// Books's Events: the named happenings lines are tagged with (a trip, a tournament, a party), each with what
 // it cost by what was bought and by the line items that paid. An event is a name and the day it happens; a line
 // is tagged by hand, on its own page, in Review or many at once in Search. A tag never changes where a line is
 // filed or the day it counts on (owners.py), so an event's cost is every line tagged with it whenever it was paid.

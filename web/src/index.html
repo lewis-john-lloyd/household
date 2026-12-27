@@ -566,6 +566,8 @@
       .tax-figure-nums dt { font-size: 12px; color: var(--on-surface-variant); }
       .tax-figure-nums dd { margin: 0; font-size: 18px; font-variant-numeric: tabular-nums; }
       .tax-figure p.support { margin: 4px 0 0; }
+      .reordering, .reordering button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grabbing; }
+      nav.tabs button.dragging, .subtabs button.dragging { opacity: 0.6; outline: 2px dashed var(--primary); outline-offset: 2px; }
       .merged-keys { list-style: none; margin: 0 0 12px; padding: 0; }
       .merged-keys li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px;
         border-bottom: 1px solid var(--outline-variant); }
@@ -1254,6 +1256,7 @@
         <button id="view-jobs" aria-pressed="false">Jobs</button>
         <button id="view-budget" aria-pressed="false">Budget</button>
         <button id="view-flows" aria-pressed="false">Cashflow</button>
+        <button id="view-books" aria-pressed="false">Books</button>
         <button id="view-taxes" aria-pressed="false">Taxes</button>
         <button id="view-home" aria-pressed="false">Home</button>
         <button id="view-investments" aria-pressed="false">Investments</button>

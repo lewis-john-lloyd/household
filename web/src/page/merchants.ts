@@ -1,4 +1,4 @@
-// Cashflow's Merchants: every merchant seen since review began (merchants.py), how its lines are decided and what
+// Books's Merchants: every merchant seen since review began (merchants.py), how its lines are decided and what
 // was said of it. Here a merchant's answer is changed or taken back, the merchant is switched between one
 // category for every line and a question for each line, and keys that are one merchant are merged or split.
 

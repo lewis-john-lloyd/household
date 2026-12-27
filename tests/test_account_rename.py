@@ -153,3 +153,15 @@ def test_compute_reads_through_the_reading_and_ingest_as_written(session):  # no
     assert "a_roth_new" in accounts and "a_roth" not in accounts
     holdings = files["ledger"].tabs["holdings"].rows
     assert "a_roth" in {r[holdings[0].index("account_id")] for r in holdings[1:]}  # the ledger keeps the old id
+
+
+def test_a_saved_tab_order_is_names_separated_by_commas():
+    good = {"page_order": "taxes, status,flows", "part_order:books": "edit:review, search, edit:events"}
+    assert settings.check(params(**good)) == []
+    problems = {
+        k: why for k, _, why in settings.check(params(**{"page_order": "Taxes; Status", "part_order:books": ","}))
+    }
+    assert problems == {
+        "page_order": "is not page or part names separated by commas",
+        "part_order:books": "is not page or part names separated by commas",
+    }

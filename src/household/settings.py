@@ -47,6 +47,10 @@ SETTINGS = {
     "category=principal, from the amortization schedule, and each escrow part as category=its monthly amount, "
     "sharing what the payment leaves after principal and interest (mortgage_interest=interest, "
     "mortgage_principal=principal, pmi=50, property_tax=200, home_insurance=50)",
+    "page_order": "The pages along the top of the views, in the order to show them, separated by commas; set by "
+    "dragging a page's tab (default: as built)",
+    "part_order": "A page's parts in the order to show them, separated by commas, as part_order:<page>; set by "
+    "dragging a part's tab (default: as built)",
     "tax_care_categories": "The categories that are care for a child, separated by commas: their lines marked tax "
     "eligible count toward the dependent care credit (default: dcfsa_categories)",
     "tax_mortgage_interest_categories": "The categories that are mortgage interest paid, separated by commas, for "
@@ -370,6 +374,8 @@ def check(params):
             out.append((key, v, "is not benefit or saving"))
         elif base == "match_true_up" and v.lower() not in ("yes", "no"):
             out.append((key, v, "is not yes or no"))
+        elif base in ("page_order", "part_order") and not re.fullmatch(r"[a-z0-9_:]+(\s*,\s*[a-z0-9_:]+)*", v.strip()):
+            out.append((key, v, "is not page or part names separated by commas"))
         elif (base in ("owned_types", "owners", "retired_categories") or base.startswith("tax_")) and not re.fullmatch(
             r"\s*[a-z][a-z0-9_]*(\s*,\s*[a-z][a-z0-9_]*)*\s*", v
         ):

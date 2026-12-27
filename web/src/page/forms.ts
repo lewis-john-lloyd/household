@@ -5,31 +5,42 @@
 // Status. Each page's submenu lists its own parts and its editor parts together; an "edit:" part opens the
 // editor under that page's name.
 var EDIT_HOME: Record<string, string> = {
-  review: "flows",
-  rules: "flows",
-  duplicates: "flows",
-  events: "flows",
-  merchants: "flows",
-  transaction: "flows",
-  categories: "budget",
+  review: "books",
+  rules: "books",
+  duplicates: "books",
+  events: "books",
+  merchants: "books",
+  transaction: "books",
+  categories: "books",
   withholding: "taxes",
   settings: "status",
   waiting: "status",
   alerts: "status",
   people: "status",
 };
-var PAGE_NAMES: Record<string, string> = { flows: "Cashflow", status: "Status", budget: "Budget", taxes: "Taxes" };
+var PAGE_NAMES: Record<string, string> = {
+  flows: "Cashflow",
+  books: "Books",
+  status: "Status",
+  budget: "Budget",
+  taxes: "Taxes",
+};
 
 var PAGE_PARTS: Record<string, string[][]> = {
   flows: [
     ["sankey", "Sankey"],
     ["table", "Table"],
     ["overtime", "Over time"],
+  ],
+  // the lines themselves and how each gets filed. Search is drawn by the Cashflow view (it shares its lines and
+  // drawer) but is a part of Books: openPart("flows", "search") still opens it, for the links that say so
+  books: [
+    ["edit:review", "Review"],
     ["search", "Search"],
     ["edit:events", "Events"],
-    ["edit:review", "Review"],
     ["edit:merchants", "Merchants"],
     ["edit:rules", "Payee rules"],
+    ["edit:categories", "Categories"],
     ["edit:duplicates", "Duplicates"],
   ],
   status: [
@@ -43,7 +54,6 @@ var PAGE_PARTS: Record<string, string[][]> = {
   budget: [
     ["lines", "Lines"],
     ["recurring", "Recurring"],
-    ["edit:categories", "Categories"],
   ],
   taxes: [
     ["overview", "Overview"],
@@ -89,7 +99,7 @@ function openPart(page: string, part: string) {
     setView("taxes");
     return;
   }
-  if (page === "flows") {
+  if (page === "flows" || page === "books") {
     flowsTab = part;
     setView("flows");
     setFlowsTab(part);

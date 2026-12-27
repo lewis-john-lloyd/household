@@ -56,6 +56,8 @@ SETTINGS = {
     "dragging a page's tab (default: as built)",
     "part_order": "A page's parts in the order to show them, separated by commas, as part_order:<page>; set by "
     "dragging a part's tab (default: as built)",
+    "group_order": "The groups in the order the pages list them, separated by commas; set by dragging a group on "
+    "Books, Categories, Groups (default: the largest budget first on Budget, by name elsewhere)",
     "tax_care_categories": "The categories that are care for a child, separated by commas: their lines marked tax "
     "eligible count toward the dependent care credit (default: dcfsa_categories)",
     "tax_mortgage_interest_categories": "The categories that are mortgage interest paid, separated by commas, for "
@@ -418,9 +420,9 @@ def check(params):
             out.append((key, v, "is not yes or no"))
         elif base in ("page_order", "part_order") and not re.fullmatch(r"[a-z0-9_:]+(\s*,\s*[a-z0-9_:]+)*", v.strip()):
             out.append((key, v, "is not page or part names separated by commas"))
-        elif (base in ("owned_types", "owners", "retired_categories") or base.startswith("tax_")) and not re.fullmatch(
-            r"\s*[a-z][a-z0-9_]*(\s*,\s*[a-z][a-z0-9_]*)*\s*", v
-        ):
+        elif (
+            base in ("owned_types", "owners", "retired_categories", "group_order") or base.startswith("tax_")
+        ) and not re.fullmatch(r"\s*[a-z][a-z0-9_]*(\s*,\s*[a-z][a-z0-9_]*)*\s*", v):
             out.append((key, v, "is not category names separated by commas"))
         elif base == "default_owner" and not re.fullmatch(r"[a-z][a-z0-9_]*", v):
             out.append((key, v, "is not a category name"))

@@ -5356,6 +5356,24 @@ test("categories, types and groups: a category renamed, typed, merged and ended;
   assert.deepEqual((await edits()).slice(-1), [
     { kind: "category", category: "hobby", group: "play", priority: "", was: { group: "fun", priority: "" } },
   ]);
+  // the groups are put in an order, by dragging or with Alt and an arrow: the list and Budget follow it
+  const chips = () => page.$$eval(".group-order button", (b) => b.map((x) => x.textContent));
+  assert.deepEqual(await chips(), ["home", "living", "play"]);
+  await page.focus(".group-order button:text-is('play')");
+  await page.keyboard.press("Alt+ArrowLeft");
+  await page.focus(".group-order button:text-is('play')");
+  await page.keyboard.press("Alt+ArrowLeft");
+  assert.deepEqual(await chips(), ["play", "home", "living"]);
+  assert.deepEqual((await edits()).slice(-1), [
+    { kind: "parameter", key: "group_order", value: "play, home, living", was: null },
+  ]);
+  const listed = await page.$$eval(".md-row .md-title", (r) => r.map((x) => x.textContent));
+  assert.deepEqual(listed, ["play", "home", "living"]);
+  // a group renamed keeps its place under the new name
+  await page.click(".md-row:has-text('living')");
+  await page.fill(".md-detail label:has-text('Name') input", "daily");
+  await page.click(".md-detail button:text-is('Keep')");
+  assert.deepEqual(await chips(), ["play", "home", "daily"]);
   assert.deepEqual(page.errors, []);
   await page.close();
 });

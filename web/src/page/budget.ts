@@ -159,6 +159,7 @@ function linesFor(category: string) {
 function drawLinesTab(body: HTMLElement) {
   if (!budget.period) setLens(budget.lens);
   var book = budget.data!.book;
+  book.groupOrder = groupOrderNow();
   var v = budgetView(book, budget.period, budget.compare, budget.sameWeeks, today());
   body.appendChild(budgetControls(v));
   if (!book.targets.length && !book.days.length) {

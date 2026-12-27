@@ -24,6 +24,7 @@ interface BudgetBook {
   // [date, category, type, spend, one-off part]: spend filed under category that is of type (daily_types)
   types?: [string, string, string, number, number][];
   typeNames?: string[]; // the types the household keeps (linetypes.py): absent or empty before types are kept
+  groupOrder?: string[]; // the groups the household gave a place (group_order): they come first, in that order
   oneOffs?: [string, string, number][]; // [date, category, the part of that spend from lines marked one-off]
   groups: Record<string, string>; // category -> group
   loans?: Record<string, string>; // category -> the loan whose payment splits into it (editor_categories)
@@ -333,6 +334,9 @@ function budgetView(book: BudgetBook, period: string, compare: string, sameWeeks
     g.compared += l.compared;
     g.lines.push(l);
   }
+  // a group the household gave a place comes first, in that order; the rest follow, the largest budget first
+  const saved = book.groupOrder || [];
+  const place = (name: string): number => (saved.indexOf(name) < 0 ? saved.length : saved.indexOf(name));
   const sorted = Array.from(groups.values())
     .map((g) => ({
       ...g,
@@ -344,6 +348,7 @@ function budgetView(book: BudgetBook, period: string, compare: string, sameWeeks
     .sort(
       (a, b) =>
         (a.name === "Other" ? 1 : 0) - (b.name === "Other" ? 1 : 0) ||
+        place(a.name) - place(b.name) ||
         b.target - a.target ||
         b.actual - a.actual ||
         a.name.localeCompare(b.name),

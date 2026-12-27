@@ -570,6 +570,9 @@
       .tax-figure-nums dd.refund { color: var(--success); }
       .tax-figures .card.plan { margin-top: 12px; }
       .tax-also { margin-top: 12px; }
+      .group-order { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
+      .group-order button { border: 1px solid var(--outline); border-radius: 16px; background: transparent; color: var(--on-surface); min-height: 36px; padding: 0 14px; cursor: grab; touch-action: none; }
+      .group-order button.dragging { background: var(--secondary-container); color: var(--on-secondary-container); }
       nav.tabs button .count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; box-sizing: border-box; margin-left: 8px;
         padding: 0 6px; border-radius: 10px; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 500; }
       .reordering, .reordering button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grabbing; }

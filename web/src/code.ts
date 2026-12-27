@@ -743,7 +743,8 @@ function getNavOrder(): Record<string, string> {
   const out: Record<string, string> = {};
   const tabs = readTabsIfAny_(["editor_parameters", "editor_review"]);
   records(tabs.editor_parameters || []).forEach((r) => {
-    if ((r.key === "page_order" || r.key.indexOf("part_order:") === 0) && r.value) out[r.key] = r.value;
+    const order = r.key === "page_order" || r.key === "group_order" || r.key.indexOf("part_order:") === 0;
+    if (order && r.value) out[r.key] = r.value;
   });
   // and how many questions wait in Review, for the mark on the Books tab
   out.review = String(Math.max((tabs.editor_review || []).length - 1, 0));

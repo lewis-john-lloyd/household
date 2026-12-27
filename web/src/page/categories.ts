@@ -99,12 +99,19 @@ function drawCategories(body: HTMLElement) {
 var CATEGORY_USE: Record<string, string> = { owned: "asks which budget line", owner: "offered first", retired: "ended" };
 
 function drawCategoryList(body: HTMLElement) {
+  // by group in the household's order, the ungrouped last, then by name
+  var order = groupsNow().map(function (g) {
+    return g.name;
+  });
   var rank = function (c: Row) {
-    return (categoryNow(c).group || "~") + "|" + c.category; // by group, the ungrouped last, then by name
+    var g = categoryNow(c).group;
+    return [g ? order.indexOf(g) : order.length, c.category] as [number, string];
   };
   masterDetail(body, {
     items: categoriesNow().sort(function (a, b) {
-      return rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0;
+      var x = rank(a),
+        y = rank(b);
+      return x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0);
     }),
     noun: "categories",
     unit: ["category", "categories"],
@@ -587,15 +594,29 @@ function groupsNow(): GroupRow[] {
     var g = categoryNow(c).group;
     (by[g] = by[g] || []).push(c);
   });
-  return Object.keys(by)
-    .sort()
-    .map(function (name) {
-      return { name: name, members: by[name] };
-    });
+  // in the order the household put them, the rest by name, what has no group last
+  var names = Object.keys(by).sort(function (a, b) {
+    return (a ? 0 : 1) - (b ? 0 : 1) || (a < b ? -1 : a > b ? 1 : 0);
+  });
+  return inSavedOrder(names, groupOrderNow()).map(function (name) {
+    return { name: name, members: by[name] };
+  });
 }
 
 // Move every category of a group to another name: a rename when the name is new, a merge when it is a group.
 function regroup(g: GroupRow, to: string) {
+  // its place in the order goes with it: under the new name, or to the group it folds into
+  var order = groupOrderNow();
+  if (order.indexOf(g.name) >= 0)
+    setGroupOrder(
+      order
+        .map(function (n) {
+          return n === g.name ? to : n;
+        })
+        .filter(function (n, i, all) {
+          return all.indexOf(n) === i;
+        }),
+    );
   g.members.forEach(function (c) {
     var now = categoryNow(c);
     stage(
@@ -612,6 +633,28 @@ function regroup(g: GroupRow, to: string) {
 }
 
 function drawGroups(body: HTMLElement) {
+  // the order the pages list the groups in: drag one, or move it with Alt and an arrow key
+  var named = groupsNow().filter(function (g) {
+    return g.name;
+  });
+  if (named.length > 1) {
+    body.appendChild(
+      el("p", "Drag a group to where the pages should list it. Budget and this page follow the order.", "support"),
+    );
+    var strip = el("div", null, "group-order");
+    strip.setAttribute("aria-label", "The groups in order");
+    named.forEach(function (g) {
+      var b = el("button", g.name);
+      b.type = "button";
+      b.dataset.tab = g.name; // what the reorder reads as its key
+      strip.appendChild(b);
+    });
+    reorderable(strip, function (keys) {
+      setGroupOrder(keys);
+      redrawEditor();
+    });
+    body.appendChild(strip);
+  }
   masterDetail(body, {
     items: groupsNow(),
     noun: "groups",

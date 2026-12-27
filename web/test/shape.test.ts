@@ -817,6 +817,12 @@ test("a month not over, beside the same days of another: the whole month's targe
   );
   const media = v.groups[1].lines[0];
   assert.deepEqual(media.recurring, [{ key: "PAGE TURNER BOOKS", expected: 10, actual: 13, compared: 10 }]);
+  // a group the household gave a place comes first, in that order, whatever its size
+  const placed = shape.budgetView({ ...book(), groupOrder: ["fun", "gone"] }, "2026-11", "2025-11", true, "2026-11-07");
+  assert.deepEqual(
+    placed.groups.map((g) => g.name),
+    ["fun", "living"],
+  );
   assert.deepEqual([v.target, v.actual, v.compared, v.recurring], [80, 25, 8, 13]);
   const whole = shape.budgetView(book(), "2026-11", "2025-11", false, "2026-11-07");
   assert.deepEqual(

@@ -72,8 +72,8 @@ SETTINGS = {
     "default_owner": "The line item a line of an owned type goes to when no one has said who it was for; "
     "left unset, review asks",
     "owners": "The line items offered first when the views ask who something was for, separated by commas",
-    "retired_categories": "Categories no longer used, separated by commas: a line filed under one since "
-    "owned_from is asked about again",
+    "retired_categories": "Categories no longer used, separated by commas, each with the day it ended as "
+    "name@YYYY-MM-DD (owned_from when it gives none): a line filed under one since that day is asked about again",
     "pay_line": "Whether a deduction on a pay stub is a benefit or a saving, where its name doesn't say "
     "(pay_line:<the deduction's name, lower case, other characters as _> = benefit or saving): a retirement "
     "plan or an HSA is a saving by its name, and anything else a benefit",
@@ -301,12 +301,14 @@ def renamed(params, aliases):
     lists = out["key"].astype(str).isin(CATEGORY_LISTS) & (out["jurisdiction"].astype(str) == "household")
 
     def now(value):
-        seen = []
-        for name in (n.strip() for n in str(value).split(",")):
-            name = names.get(name, name)
+        seen, said = [], []
+        for entry in (n.strip() for n in str(value).split(",")):
+            name, at, day = entry.partition("@")  # a category's own day goes with it under its new name
+            name = names.get(name.strip(), name.strip())
             if name and name not in seen:
                 seen.append(name)
-        return ", ".join(seen)
+                said.append(name + at + day.strip())
+        return ", ".join(said)
 
     out.loc[lists, "value"] = out.loc[lists, "value"].map(now)
     return out
@@ -420,9 +422,13 @@ def check(params):
             out.append((key, v, "is not yes or no"))
         elif base in ("page_order", "part_order") and not re.fullmatch(r"[a-z0-9_:]+(\s*,\s*[a-z0-9_:]+)*", v.strip()):
             out.append((key, v, "is not page or part names separated by commas"))
-        elif (
-            base in ("owned_types", "owners", "retired_categories", "group_order") or base.startswith("tax_")
-        ) and not re.fullmatch(r"\s*[a-z][a-z0-9_]*(\s*,\s*[a-z][a-z0-9_]*)*\s*", v):
+        elif base == "retired_categories" and not re.fullmatch(
+            r"\s*{0}(\s*,\s*{0})*\s*".format(r"[a-z][a-z0-9_]*(@\d{4}-\d{2}-\d{2})?"), v
+        ):
+            out.append((key, v, "is not category names separated by commas, each with or without @YYYY-MM-DD"))
+        elif (base in ("owned_types", "owners", "group_order") or base.startswith("tax_")) and not re.fullmatch(
+            r"\s*[a-z][a-z0-9_]*(\s*,\s*[a-z][a-z0-9_]*)*\s*", v
+        ):
             out.append((key, v, "is not category names separated by commas"))
         elif base == "default_owner" and not re.fullmatch(r"[a-z][a-z0-9_]*", v):
             out.append((key, v, "is not a category name"))

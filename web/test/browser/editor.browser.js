@@ -5312,7 +5312,7 @@ test("categories, types and groups: a category renamed, typed, merged and ended;
     { kind: "category_type", category: "groceries", type: "petrol" },
   ]);
   assert.ok((await rows()).some((r) => r.startsWith("groceries")) && !(await rows()).some((r) => r.startsWith("food"))); // at once
-  // counted under another, and ended from the household's cutover day
+  // counted under another, and ended from its own day (the household's cutover day is only what the form starts at)
   await page.click(".md-row:has-text('family')");
   const merge = "section.editor-section:has(> h3:text-is('Count it under another'))";
   await page.selectOption(merge + " select", "household");
@@ -5321,9 +5321,17 @@ test("categories, types and groups: a category renamed, typed, merged and ended;
     { kind: "alias", alias: "family", category: "household", note: "merged", was: null },
   ]);
   await page.click(".md-row:has-text('household')");
-  await page.click("section.editor-section:has(> h3:text-is('End it')) button:has-text('End it from 2001-01-01')");
-  assert.deepEqual((await edits()).slice(-1), [{ kind: "parameter", key: "retired_categories", value: "household", was: null }]);
-  assert.equal(await page.isVisible("section.editor-section:has(> h3:text-is('Ended'))"), true);
+  const end = "section.editor-section:has(> h3:text-is('End it'))";
+  assert.equal(await page.inputValue(end + " input[type=date]"), "2001-01-01");
+  await page.fill(end + " input[type=date]", "2001-03-01");
+  await page.click(end + " button:text-is('End it')");
+  assert.deepEqual((await edits()).slice(-1), [
+    { kind: "parameter", key: "retired_categories", value: "household@2001-03-01", was: null },
+  ]);
+  assert.match(
+    await page.textContent("section.editor-section:has(> h3:text-is('Ended'))"),
+    /No longer a budget line from 2001-03-01/,
+  );
   // types: the asking ones first, then the ones that only describe; one added, renamed, and one removed
   await page.click(".segmented button[data-view=types]");
   assert.deepEqual(await rows(), ["Hobbyasks which budget line", "Media4 lines, -$40.00", "Petrol"]); // leak-guard: allow (made up)

@@ -123,7 +123,7 @@ function drawCategoryList(body: HTMLElement) {
     },
     sub: function (c) {
       var now = categoryNow(c);
-      var ended = listSetting("retired_categories").indexOf(c.category) >= 0;
+      var ended = c.category in endedDays();
       return [
         now.priority,
         now.type ? "usually " + pretty(now.type) : "",
@@ -297,43 +297,51 @@ function categoryMergeForm(c: Row, done: () => void) {
   return form;
 }
 
-// Ending a category: from the household's cutover day its lines are asked about again (owners.retire). The day
-// is one setting for the household, set here when it has none.
+// The categories no longer used, each with the day it ended: its own ("name@2026-01-01" in retired_categories)
+// or the household's cutover day (owners.ended).
+function endedDays(): Record<string, string> {
+  var cutover = editor ? settingNow("owned_from") : "";
+  var out: Record<string, string> = {};
+  listSetting("retired_categories").forEach(function (entry) {
+    var at = entry.indexOf("@");
+    out[at < 0 ? entry : entry.slice(0, at).trim()] = at < 0 ? cutover : entry.slice(at + 1).trim();
+  });
+  return out;
+}
+
+// Ending a category: from its own day its lines are asked about again (owners.retire); earlier lines stay.
 function categoryEnd(panel: HTMLElement, c: Row, done: () => void) {
-  var ended = listSetting("retired_categories");
-  var from = editor ? settingNow("owned_from") : "";
-  var is = ended.indexOf(c.category) >= 0;
+  var days = endedDays();
+  var is = c.category in days;
   var box = section(
     panel,
     is ? "Ended" : "End it",
     is
       ? "No longer a budget line from " +
-          (from || "the cutover day") +
+          (days[c.category] || "a day not yet given") +
           ": its lines from that day are asked about again in Review."
-      : "Stop using it as a budget line. Lines from the cutover day filed under it are asked about again in Review; earlier lines stay where they are.",
+      : "Stop using it as a budget line from a day. Lines from that day filed under it are asked about again in Review; earlier lines stay where they are.",
   );
   var form = el("form", null, "edit");
-  var day = !is && !from ? field(form, "The cutover day, for every ended category", dateInput("")) : null;
+  var day = is ? null : field(form, "Its last day was the day before", dateInput(settingNow("owned_from")));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
   actions.appendChild(
     button(
-      is ? "Bring it back" : from ? "End it from " + from : "End it",
+      is ? "Bring it back" : "End it",
       function () {
         if (day && !isDate(day.value)) {
           error.textContent = "Give the day it ends.";
           return;
         }
-        if (day) stageSetting("owned_from", day.value, "categories ended and types that ask start on " + day.value);
-        var list = is
-          ? ended.filter(function (x) {
-              return x !== c.category;
-            })
-          : ended.concat([c.category]);
+        var kept = listSetting("retired_categories").filter(function (entry) {
+          return entry.split("@")[0].trim() !== c.category;
+        });
+        var list = is ? kept : kept.concat([c.category + "@" + day!.value]);
         stageSetting(
           "retired_categories",
           list.join(", "),
-          "category " + c.category + ": " + (is ? "a budget line again" : "ended"),
+          "category " + c.category + ": " + (is ? "a budget line again" : "ended from " + day!.value),
         );
         done();
       },
@@ -476,6 +484,9 @@ function typeAskForm(t: TypeRow, done: () => void) {
   ask.type = "checkbox";
   ask.checked = t.asks;
   field(form, "Ask which budget line each time", ask);
+  // the asking starts on one day for the household: asked for here only while it has none
+  var from = dateInput("");
+  if (!t.asks && !settingNow("owned_from")) field(form, "Starting from (lines before stay where they are)", from);
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
   var keep = el("button", "Keep", "filled");
@@ -498,8 +509,12 @@ function typeAskForm(t: TypeRow, done: () => void) {
       return;
     }
     if (ask.checked && !settingNow("owned_from")) {
-      error.textContent = "Set the cutover day first: end a category under Categories, or set owned_from in Status, Settings.";
-      return;
+      // the day the asking starts is one day for the household: given here when it has none
+      if (!isDate(from.value)) {
+        error.textContent = "Give the day the asking starts: lines before it stay where they are.";
+        return;
+      }
+      stageSetting("owned_from", from.value, "types that ask start on " + from.value);
     }
     var without = function (list: string[]) {
       return list.filter(function (x) {

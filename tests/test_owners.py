@@ -142,6 +142,33 @@ def test_a_category_no_longer_used_is_asked_about_again_from_the_day():
     assert (split.at["t4", "status"], split.at["t4", "ask"]) == ("open", "line")
     assert split.at["t4", "decided_by"] == "its split names misc, no longer used"
     assert split.at["t4", "splits"] == "misc -10.00; food -20.00"
+
+
+def test_a_category_ends_on_its_own_day_when_it_gives_one():
+    rows = [
+        txn(1, "2026-02-01", "WILLOW ST", -30.0, "misc"),
+        txn(2, "2026-06-01", "WILLOW ST", -30.0, "misc"),
+        txn(3, "2026-02-02", "QUILL & INK", -30.0, "household"),
+        txn(4, "2026-06-02", "QUILL & INK", -30.0, "household"),
+    ]
+    # misc from its own day, household from the cutover day; neither needs a type that asks
+    ended = {"owned_from": "2026-01-01", "retired_categories": "misc@2026-05-01, household"}
+    assert owners.ended(ended) == {"misc": "2026-05-01", "household": "2026-01-01"}
+    assert owners.settings(ended)["retired"] == {"misc", "household"}
+    out = lines(rows, household=ended)
+    assert list(out.loc[["t1", "t2", "t3", "t4"], "status"]) == ["decided", "open", "open", "open"]
+    # a split is asked about again only once the line is past the day of a part it names
+    split = lines(
+        [txn(5, "2026-02-03", "WILLOW ST", -30.0), txn(6, "2026-06-03", "WILLOW ST", -30.0)],
+        corrections(("t5", "split", "misc 10; food 20"), ("t6", "split", "misc 10; food 20")),
+        household={"retired_categories": "misc@2026-05-01"},
+    )
+    assert list(split.loc[["t5", "t6"], "status"]) == ["decided", "open"]
+    # with neither its own day nor a cutover day it has not ended, and Status says so
+    none = lines(rows, household={"retired_categories": "misc"})
+    assert list(none.loc[["t1", "t2"], "status"]) == ["decided", "decided"]
+    said = owners.problems(None, None, {"retired_categories": "misc"}, CATEGORIES, None)
+    assert "retired_categories names misc with no day, and owned_from is not set" in " ".join(said)
     assert owners.rules_into_retired(
         pd.DataFrame(
             [

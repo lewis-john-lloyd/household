@@ -19,8 +19,9 @@ says otherwise. A split line's parts are each a type: its owned parts take the l
 what they are, and a part written type@owner ("hobby@kids 20") names its own. The parts stay in one order
 in two columns, splits by line item and type_splits by type.
 
-A category named in retired_categories is no longer used: from owned_from a line decided into one is asked
-about again, since what it was called said where it was bought and not what.
+A category named in retired_categories is no longer used: from its day a line decided into one is asked about
+again, since what it was called said where it was bought and not what. Its day is its own when the setting
+gives one ("name@2026-01-01") and the household's cutover day (owned_from) otherwise.
 
 An event is a named happening with a date (a trip, a tournament, a party) that lines are tagged with by hand:
 txn_corrections field event holds the event's id. A tag is a third fact about the line. It never changes the
@@ -45,12 +46,26 @@ EVENT_COLUMNS = ["event_id", "name", "date"]
 
 
 def names(text):
-    """The names in a comma separated setting, lower case."""
-    return {n.strip().lower() for n in str(text or "").split(",") if n.strip()}
+    """The names in a comma separated setting, lower case. A name's own day ("name@2026-01-01") is left off."""
+    return {n.partition("@")[0].strip().lower() for n in str(text or "").split(",") if n.partition("@")[0].strip()}
+
+
+def ended(household):
+    """{category: day} for each category no longer used: the day written with it in retired_categories
+    ("name@YYYY-MM-DD"), else the household's cutover day (owned_from), "" when it has neither."""
+    household = household or {}
+    cutover = str(household.get(OWNED_FROM, "") or "").strip()[:10]
+    out = {}
+    for entry in str(household.get(RETIRED, "") or "").split(","):
+        name, _, day = entry.partition("@")
+        if name.strip():
+            out[name.strip().lower()] = day.strip()[:10] or cutover
+    return out
 
 
 def settings(household):
-    """{owned, since, default, retired} from the household's settings ({key: value})."""
+    """{owned, since, default, retired, ended} from the household's settings ({key: value}). retired is the
+    names no longer used and ended each one's day."""
     household = household or {}
     since = str(household.get(OWNED_FROM, "") or "").strip()[:10]
     owned = names(household.get(OWNED_TYPES))
@@ -59,6 +74,7 @@ def settings(household):
         "since": since if owned else "",
         "default": str(household.get(DEFAULT_OWNER, "") or "").strip().lower(),
         "retired": names(household.get(RETIRED)),
+        "ended": ended(household),
     }
 
 
@@ -87,21 +103,21 @@ def _parts(text):
     return out
 
 
-def retire(categorized, retired, since):
-    """Lines decided into a category that is no longer used are asked about again, from the day the owned
-    types begin: by merchant where the line names one, else each on its own."""
-    if not retired or not since or categorized.empty:
+def retire(categorized, days):
+    """Lines decided into a category that is no longer used are asked about again, from the day it ended
+    (days: ended()): by merchant where the line names one, else each on its own. A category with no day has not
+    ended yet."""
+    days = {name: day for name, day in (days or {}).items() if day}
+    if not days or categorized.empty:
         return categorized
     out = categorized.copy()
-    recent = (out["date"].astype(str) >= since) & (out["era"] != "legacy")
-    out.loc[recent & (out["status"] != "decided") & out["guess"].isin(retired), "guess"] = ""
-    again = (
-        (out["status"] == "decided")
-        & out["category"].isin(retired)
-        & (out["splits"] == "")
-        & (out["date"].astype(str) >= since)
-        & (out["era"] != "legacy")
-    )
+    retired = set(days)
+    day = out["date"].astype(str).str[:10]
+    live = out["era"] != "legacy"
+    # a line is past a category's end when it is dated on or after that category's own day
+    past = lambda names: (day >= names.map(days).fillna("9999")) & live  # noqa: E731
+    out.loc[past(out["guess"]) & (out["status"] != "decided"), "guess"] = ""
+    again = (out["status"] == "decided") & (out["splits"] == "") & past(out["category"])
     if again.any():
         was = out.loc[again, "category"]
         out.loc[again, "decided_by"] = was + " is no longer used"
@@ -111,9 +127,9 @@ def retire(categorized, retired, since):
         out.loc[again, "confidence"] = float("nan")
     # a split with a part in one: the line is asked about by itself and keeps its parts until it is answered,
     # so its total stays where it was
-    split = (out["status"] == "decided") & (out["splits"] != "") & recent
+    split = (out["status"] == "decided") & (out["splits"] != "") & live
     for i in out.index[split]:
-        named = sorted({kind for kind, _, _ in _parts(out.at[i, "splits"])} & retired)
+        named = sorted(k for k in {kind for kind, _, _ in _parts(out.at[i, "splits"])} & retired if day[i] >= days[k])
         if named:
             out.at[i, "decided_by"] = f"its split names {', '.join(named)}, no longer used"
             out.at[i, "status"], out.at[i, "ask"] = "open", "line"
@@ -137,7 +153,7 @@ def apply(categorized, decided, household, categories=None):
     def ok(owner):
         return bool(owner) and (valid is None or owner in valid)
 
-    out = retire(categorized, cfg["retired"], cfg["since"]).copy()
+    out = retire(categorized, cfg["ended"]).copy()
     for column in ("owner", "event"):
         out[column] = out[column].astype(str).str.strip().replace("nan", "") if column in out else ""
     out["owner"] = out["owner"].str.lower()
@@ -202,6 +218,12 @@ def problems(effective, decided, household, categories, events):
             )
     if cfg["owned"] and not cfg["since"]:
         out.append(f"{OWNED_TYPES} is set and {OWNED_FROM} is not: no line is filed under who it was for until it is")
+    undated = sorted(name for name, day in cfg["ended"].items() if not day)
+    if undated:
+        out.append(
+            f"{RETIRED} names {', '.join(undated)} with no day, and {OWNED_FROM} is not set: "
+            "it has not ended until one of them says when"
+        )
     if cfg["default"] and cfg["default"] not in valid:
         out.append(
             f"{DEFAULT_OWNER} is {cfg['default']}, which a line can't be given to: lines with no owner are asked about"

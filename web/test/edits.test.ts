@@ -413,6 +413,13 @@ test("a person edit is checked as ingest checks it, and a new person's id is the
   const sam = { kind: "person", person_id: "sam", name: "Sam", role: "child", birth_date: "2001-02-03", line_items: "kids" };
   assert.deepEqual(edits.editProblems(sam), []);
   assert.deepEqual(edits.editProblems({ kind: "person", person_id: "alex", name: "Alex", role: "adult" }), []);
+  // what the page read rides along for the save to check: every field, or null for someone new
+  const seen = { name: "Sam", role: "child", birth_date: "2001-02-03", line_items: "kids" };
+  assert.deepEqual(edits.editProblems({ ...sam, was: seen }), []);
+  assert.deepEqual(edits.editProblems({ ...sam, was: null }), []);
+  assert.deepEqual(edits.editProblems({ ...sam, was: { name: "Sam" } }), [
+    "was must give every field the edit replaces; missing role, birth_date, line_items",
+  ]);
   assert.deepEqual(edits.editProblems({ kind: "person", person_id: "sam", name: "Sam", role: "child", remove: "TRUE" }), []);
   assert.deepEqual(edits.editProblems({ kind: "person", person_id: "Sam", name: "", role: "parent", birth_date: "June" }), [
     "person_id must be lower case letters, digits and _, a letter first",

@@ -18,6 +18,21 @@ function peopleNow(): PersonAfter[] {
   return peopleAfter(rows, editsInHand());
 }
 
+// The person as the page read them from the ledger, which a save holds against the ledger as it stands: null
+// for someone new.
+function personWas(id: string): Record<string, string> | null {
+  var r = ((editor && editor.people) || []).filter(function (x) {
+    return x.person_id === id;
+  })[0];
+  if (!r) return null;
+  return {
+    name: r.name || "",
+    role: r.role || "",
+    birth_date: (r.birth_date || "").slice(0, 10),
+    line_items: lineItemsOf(r.line_items || "").join(", "),
+  };
+}
+
 function personTarget(id: string) {
   return editTarget({ kind: "person", person_id: id });
 }
@@ -179,7 +194,7 @@ function memberForm(p: PersonAfter | null, done: () => void) {
             return x.id;
           }),
         );
-    var edit: Edit = { kind: "person", person_id: id, name: n, role: role.value };
+    var edit: Edit = { kind: "person", person_id: id, name: n, role: role.value, was: personWas(id) };
     if (born.value) edit.birth_date = born.value;
     if (mine.length) edit.line_items = mine.join(", ");
     stage(edit, "person " + n + ": " + ROLE_WORDS[role.value].toLowerCase() + (born.value ? ", born " + born.value : ""));
@@ -204,7 +219,7 @@ function memberForm(p: PersonAfter | null, done: () => void) {
         "Remove person",
         function () {
           stage(
-            { kind: "person", person_id: p.id, name: p.name, role: p.role, remove: "TRUE" },
+            { kind: "person", person_id: p.id, name: p.name, role: p.role, remove: "TRUE", was: personWas(p.id) },
             "person " + p.name + ": removed",
           );
           selected[editTab] = null;

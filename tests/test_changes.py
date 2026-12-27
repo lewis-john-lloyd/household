@@ -1400,3 +1400,38 @@ def test_an_owner_or_an_event_that_does_not_fit_is_refused():
         "is not an event's id",
     ):
         assert reason in why
+
+
+def test_a_person_or_an_event_changed_since_the_page_read_it_is_refused():
+    sam_now = {"person_id": "sam", "name": "Sam", "role": "child", "birth_date": "2001-02-03", "line_items": "kids"}
+    people_now = table("people", sam_now | {"note": "", "removed": "", "recorded_at": "2001-03-01T00:00:00+00:00"})
+    lake_now = {"event_id": "lake", "name": "The lake", "date": "2001-07-04", "note": "", "removed": ""}
+    events_now = table("events", lake_now).assign(recorded_at="2001-03-01T00:00:00+00:00")
+    read = ledger_reader(**LEDGER, people=people_now, events=events_now)
+    sam = {"kind": "person", "person_id": "sam", "name": "Sam", "role": "child", "birth_date": "2001-02-04"}
+    seen = {"name": "Sam", "role": "child", "birth_date": "2001-02-03", "line_items": "kids"}
+    changes.parse(doc(sam | {"was": seen})).check(read)  # as the page read it: applied
+    changes.parse(doc(sam)).check(read)  # saved by views from before they sent it: applied as it always was
+
+    def why(edit):
+        try:
+            changes.parse(doc(edit)).check(read)
+        except ParseError as e:
+            return str(e)
+        return ""
+
+    assert "changed in the ledger since you edited it (birth_date is '2001-02-03')" in why(
+        sam | {"was": seen | {"birth_date": "2001-01-01"}}
+    )
+    assert "is new in the change set, but the ledger already has it" in why(sam | {"was": None})
+    gone = {"kind": "person", "person_id": "alex", "name": "Alex", "role": "adult", "remove": "TRUE"}
+    assert "replaces a row the ledger does not have" in why(gone | {"was": {**seen, "role": "adult"}})
+    lake = {"kind": "event", "event_id": "lake", "name": "The lake house", "date": "2001-07-04"}
+    assert why(lake | {"was": {"name": "The lake", "date": "2001-07-04"}}) == ""
+    assert "changed in the ledger since you edited it (date is '2001-07-04')" in why(
+        lake | {"was": {"name": "The lake", "date": "2001-07-05"}}
+    )
+    assert why({"kind": "event", "event_id": "fair", "name": "The fair", "date": "2001-08-01", "was": None}) == ""
+    assert "was must give every field the edit replaces; missing date" in refused(
+        doc(lake | {"was": {"name": "The lake"}})
+    )

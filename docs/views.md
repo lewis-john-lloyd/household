@@ -169,7 +169,7 @@ A change set fails closed:
 
 - It is strict JSON in a declared format and version, with no unknown fields, size and count limits, and rows written as text (never formulas).
 - Every value is checked alone (dates, enums, patterns that compile and stay short, splits that read), then against the ledger (categories and old names that exist, transactions and stubs that exist, splits that add up to the line).
-- An edit that replaces a setting carries the fields of the row it replaced (`was`), a scheduled amount included, since the budget keeps the last amount on a date (`editor_scheduled` in Reports lists those in force). If the ledger has moved on since (another change set, or a seed), the edit is stale.
+- An edit that replaces a setting carries the fields of the row it replaced (`was`), a scheduled amount included, since the budget keeps the last amount on a date (`editor_scheduled` in Reports lists those in force). If the ledger has moved on since (another change set, or a seed), the edit is stale. A person and an event are checked the same way: the edit carries the record as the page read it (null for a new one), and one changed, removed or already added since is refused with what it is now. An edit saved by views from before they sent it carries none and is applied as it always was.
 - One change set edits each setting once, by the same target the editor stages by (`editTarget`; a scheduled amount is one per line and date, a pair of lines one pair either way round).
 - One bad or stale edit refuses the whole file, which stays in the inbox with every reason, shown on the status page and in the Saved tab, where Discard moves it to the trash.
 

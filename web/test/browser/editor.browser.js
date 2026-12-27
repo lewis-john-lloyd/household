@@ -5448,8 +5448,16 @@ test("household: the people listed, adults first; one added with a birth date an
   await page.click(".md-detail button:text-is('Add person')");
   assert.deepEqual(await staged(page), ["person Partner: child, born 2002-03-04"]);
   assert.deepEqual(await page.evaluate(() => Object.values(window.staged).map((s) => s.edit)), [
-    { kind: "person", person_id: "partner", name: "Partner", role: "child", birth_date: "2002-03-04", line_items: "family" },
-  ]);
+    {
+      kind: "person",
+      person_id: "partner",
+      name: "Partner",
+      role: "child",
+      was: null,
+      birth_date: "2002-03-04",
+      line_items: "family",
+    },
+  ]); // new, so nothing it replaces
   assert.equal((await page.$$eval(".md-row", (r) => r.map((x) => x.textContent))).length, 3); // shows at once
   await page.click(".md-row:has-text('Alex')");
   await page.click(".md-detail button:text-is('Keep')");
@@ -5561,7 +5569,7 @@ test("review asks who a line of an owned type was for: a tap for the merchant, i
   await page.waitForFunction(() => window.__calls.some((c) => c.name === "saveChanges"));
   const sent = await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]);
   assert.deepEqual(sent.slice(3), [
-    { kind: "event", event_id: "2001-03-04_science_fair", name: "Science fair", date: "2001-03-04" },
+    { kind: "event", event_id: "2001-03-04_science_fair", name: "Science fair", date: "2001-03-04", was: null },
     { kind: "line", txn_id: "t9", field: "owner", value: "kids" },
     { kind: "line", txn_id: "t9", field: "event", value: "2001-03-04_science_fair" },
   ]);
@@ -5675,10 +5683,17 @@ test("events: each with what it cost by type and by who paid; added, renamed and
   await page.click("#pending-save");
   await page.waitForFunction(() => window.__calls.some((c) => c.name === "saveChanges"));
   assert.deepEqual(await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]), [
-    { kind: "event", event_id: "lake", name: "Lake week", date: "2001-03-02" },
-    { kind: "event", event_id: "2001-09-01_camp", name: "Camp", date: "2001-09-01" },
-    { kind: "event", event_id: "fair", name: "Fair", date: "2001-08-01", remove: "TRUE" },
-  ]);
+    { kind: "event", event_id: "lake", name: "Lake week", date: "2001-03-02", was: { name: "The lake", date: "2001-03-02" } },
+    { kind: "event", event_id: "2001-09-01_camp", name: "Camp", date: "2001-09-01", was: null },
+    {
+      kind: "event",
+      event_id: "fair",
+      name: "Fair",
+      date: "2001-08-01",
+      remove: "TRUE",
+      was: { name: "Fair", date: "2001-08-01" },
+    },
+  ]); // each with the event as the page read it, for the save to hold against the ledger
   assert.deepEqual(page.errors, []);
   await page.close();
 });

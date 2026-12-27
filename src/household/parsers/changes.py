@@ -178,8 +178,8 @@ KINDS = {
     "category_type": ({"category", "type"}, set()),
     "merchant_type": ({"key", "type"}, set()),
     "type_merge": ({"type", "same_as"}, set()),
-    "event": ({"event_id", "name", "date"}, {"note", "remove"}),
-    "person": ({"person_id", "name", "role"}, {"birth_date", "line_items", "note", "remove"}),
+    "event": ({"event_id", "name", "date"}, {"note", "remove", "was"}),
+    "person": ({"person_id", "name", "role"}, {"birth_date", "line_items", "note", "remove", "was"}),
     "recipient_merge": ({"key", "same_as"}, set()),
     "looks_right": ({"check", "looks_right"}, set()),
     "security": ({"symbol", "asset_class"}, {"was"}),
@@ -215,6 +215,9 @@ PERSON_NAME = 60  # a person's name, at most
 JURISDICTIONS = ("federal", "wi")
 FUTURE_SLACK = timedelta(days=1)  # clocks disagree a little; a change set from further ahead is refused
 REPLACES = {"budget_line", "payee_rule", "category", "alias", "parameter", "security", "estimate"}  # carry `was`
+# a record two people can change: checked like the above when its edit carries `was` (null for a new record). One
+# saved by views from before they sent it carries none, and is applied as it always was.
+RECORDS = {"event", "person"}
 # every field such an edit can change: `was` gives them all, so a change made since to any of them is seen
 WAS_FIELDS = {
     "budget_line": ("effective", "category", "account", "priority", "rule", "amount", "per", "note"),
@@ -224,6 +227,8 @@ WAS_FIELDS = {
     "security": ("name", "asset_class", "expense_ratio", "quote", "wash_group"),
     "parameter": ("value",),
     "estimate": ("value",),
+    "event": ("name", "date"),
+    "person": ("name", "role", "birth_date", "line_items"),
 }
 
 BUDGET = schema.table(schema.LEDGER, "budget_rules")
@@ -1215,6 +1220,14 @@ def _current(e, read):
         return _in_force(read("category_aliases"), ["alias"], [e["alias"]])
     if kind == "security":
         return _in_force(read("securities"), ["symbol"], [e["symbol"]])
+    if kind in RECORDS:  # the record as it stands, None once it is removed
+        rows = people.in_force(read("people")) if kind == "person" else owners.events_in_force(read("events"))
+        id_ = "person_id" if kind == "person" else "event_id"
+        hit = rows[rows[id_].astype(str) == e[id_]] if len(rows) else rows
+        if hit.empty:
+            return None
+        row = hit.iloc[0]
+        return {f: str(row[f])[:10] if f == "date" else str(row[f]) for f in WAS_FIELDS[kind]}
     if kind == "estimate":  # the figure in force: its parts added up, as the projection reads it
         total = tax.estimate_total(read("return_facts"), e["year"], e["key"], e.get("person", ""))
         return None if total is None else {"value": str(total)}
@@ -1358,7 +1371,7 @@ def check(edits, read):
                 wrong.append(f"no budget line {e['line'].strip()}")
             elif kind == "budget_line_name" and e["name"].strip() in lines:
                 wrong.append(f"a budget line is already named {e['name'].strip()}: merge the two instead")
-        if kind in REPLACES:
+        if kind in REPLACES or (kind in RECORDS and "was" in e):
             why = _conflict(e, read)
             if why:
                 wrong.append(why)

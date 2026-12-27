@@ -34,6 +34,15 @@ var EVENT_FIELDS: ListField<EventAfter>[] = [
   },
 ];
 
+// The event as the page read it from the ledger, which a save holds against the ledger as it stands: null for a
+// new one.
+function eventWas(id: string): Record<string, string> | null {
+  var r = ((editor && editor.events) || []).filter(function (x) {
+    return x.event_id === id;
+  })[0];
+  return r ? { name: r.name || "", date: (r.date || "").slice(0, 10) } : null;
+}
+
 function eventTarget(id: string) {
   return editTarget({ kind: "event", event_id: id });
 }
@@ -174,7 +183,7 @@ function eventForm(e: EventAfter | null, done: () => void) {
             return x.id;
           }),
         );
-    stage({ kind: "event", event_id: id, name: n, date: date.value }, "event " + n + " on " + date.value);
+    stage({ kind: "event", event_id: id, name: n, date: date.value, was: eventWas(id) }, "event " + n + " on " + date.value);
     if (!e) selected[editTab] = id;
     done();
   };
@@ -195,7 +204,10 @@ function eventForm(e: EventAfter | null, done: () => void) {
       button(
         "Remove event",
         function () {
-          stage({ kind: "event", event_id: e.id, name: e.name, date: e.date, remove: "TRUE" }, "event " + e.name + ": removed");
+          stage(
+            { kind: "event", event_id: e.id, name: e.name, date: e.date, remove: "TRUE", was: eventWas(e.id) },
+            "event " + e.name + ": removed",
+          );
           selected[editTab] = null;
           done();
         },

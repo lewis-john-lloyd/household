@@ -88,11 +88,11 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
   type_merge: [["type", "same_as"], []],
   event: [
     ["event_id", "name", "date"],
-    ["note", "remove"],
+    ["note", "remove", "was"],
   ],
   person: [
     ["person_id", "name", "role"],
-    ["birth_date", "line_items", "note", "remove"],
+    ["birth_date", "line_items", "note", "remove", "was"],
   ],
   recipient_merge: [["key", "same_as"], []],
   looks_right: [["check", "looks_right"], []],
@@ -132,6 +132,9 @@ const WAS_FIELDS: Record<string, string[]> = {
   parameter: ["value"],
   security: ["name", "asset_class", "expense_ratio", "quote", "wash_group"],
   estimate: ["value"],
+  // a record two people can change: its `was` is the record as the page read it, null for a new one
+  event: ["name", "date"],
+  person: ["name", "role", "birth_date", "line_items"],
 };
 
 /** A tab's values (header first) as rows of text by column name; blank rows are skipped. */

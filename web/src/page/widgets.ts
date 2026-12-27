@@ -231,7 +231,7 @@ function newEventForm(after: HTMLElement, day: string, made: (id: string, name: 
         return e.id;
       }),
     );
-    stage({ kind: "event", event_id: id, name: n, date: date.value }, "event " + n + " on " + date.value);
+    stage({ kind: "event", event_id: id, name: n, date: date.value, was: null }, "event " + n + " on " + date.value); // made here: new
     form.remove();
     made(id, n, date.value);
   };

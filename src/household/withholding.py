@@ -85,10 +85,6 @@ def _at(rate, stub):
     return abs(round(rate * stub["base"], 2) - stub["withheld"]) < CENT
 
 
-def _one_day(stub):
-    return bool(stub["period_start"]) and stub["period_start"] == stub["period_end"]
-
-
 def elected_rates(stubs):
     """{(person, employer): {rate}} for the flat rates a person has elected on supplemental pay, beyond the
     statutory ones: the rate, to a hundredth of a percent, an off-cycle stub was withheld at (stub_summary's

@@ -292,9 +292,9 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 
 **Decision.** A category is the budget primitive: every line, or part of a split, sits in exactly one. A group is a set of categories. A type describes the thing bought and is independent of the category: a line has at most one, from itself, its merchant or its category (`linetypes.py`). The types are a short flat list the household keeps. A line nothing gives a type is untyped, and no one is asked.
 
-**Why.** Type was first drawn as a property of a category, which fails at once: a category for one child's activities holds lodging, clothing, fees and equipment. And a kind of thing like insurance is spread over categories in different groups, where no group can gather it without pulling it out of its budget. Asking for a type on every line would have made Review far longer for a view that is looked at now and then.
+**Why.** Type was first drawn as a property of a category, which fails at once: a category like `kids` holds petrol, food and media. And a kind of thing like petrol is spread over categories in different groups, where no group can gather it without pulling it out of its budget. Asking for a type on every line would have made Review far longer for a view that is looked at now and then.
 
-**What stayed.** A type that asks which budget line each line belongs to is still a category as well (decision 17), since that is how a merchant comes to be of that type. Types are flat: nothing rolls up into a larger type, and what used to be a travel category is an event (`owners.py`).
+**What stayed.** A type that asks which budget line each line belongs to is still a category as well (decision 17), since that is how a merchant comes to be of that type. Types are flat: nothing rolls up into a larger type, and what used to be a category for trips is an event (`owners.py`).
 
 ## 21. The tax overview holds only what can still move
 

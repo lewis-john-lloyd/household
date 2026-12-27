@@ -402,12 +402,6 @@ var PROJECT_STATUS: Record<string, string> = { planned: "Planned", "under way": 
 var PAPER_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/webp", "image/heic"];
 var PAPER_LIMIT = 10 * 1024 * 1024; // as the server's
 
-function improvementTarget(property: string, date: string, description: string) {
-  return editTarget({ kind: "improvement", property_id: property, date: date, description: description });
-}
-function documentTarget(property: string, link: string) {
-  return editTarget({ kind: "project_document", property_id: property, link: link } as Edit);
-}
 function projectKey(name: string) {
   return name.trim().replace(/\s+/g, " ").toLowerCase();
 }

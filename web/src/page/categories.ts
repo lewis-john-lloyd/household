@@ -419,7 +419,7 @@ function drawTypes(body: HTMLElement) {
     },
     empty:
       "Choose a type to change it, or add one. Keep the list short: a type is worth having when you would compare it across budget lines.",
-    none: "No types yet. Add the first: a kind of thing you would like to see across budget lines, like insurance.",
+    none: "No types yet. Add the first: a kind of thing you would like to see across budget lines, like petrol.",
     add: [
       {
         label: "New type",

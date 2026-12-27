@@ -387,15 +387,13 @@ def test_by_type_a_line_nothing_gives_a_type_is_untyped_once_any_line_has_one():
         txn(2, "2026-03-20", -60.0, "household"),
         txn(3, "2026-03-21", -40.0, "food"),
     ]
-    kept = frame(lines).assign(type=["pay", "restaurant", "food"], type_by=["", "merchant", ""])
-    spent = lambda df: {
-        t: a for (_, t), a in edges(df, "2026-03", "type").items() if t in ("restaurant", "untyped", "food")
-    }  # noqa: E731
-    assert spent(flows.build(pd.DataFrame(), kept, CATEGORIES)) == {"restaurant": 60.0, "untyped": 40.0}
+    kept = frame(lines).assign(type=["pay", "media", "food"], type_by=["", "merchant", ""])
+    spent = lambda df: {t: a for (_, t), a in edges(df, "2026-03", "type").items() if t in ("media", "untyped", "food")}  # noqa: E731
+    assert spent(flows.build(pd.DataFrame(), kept, CATEGORIES)) == {"media": 60.0, "untyped": 40.0}
     # a category that brought money in that month stays itself: it is income, not something bought
     paid_in = pd.concat([kept, frame([txn(4, "2026-03-22", 25.0, "interest")]).assign(type="interest", type_by="")])
     into = edges(flows.build(pd.DataFrame(), paid_in, CATEGORIES), "2026-03", "type")
-    assert spent(flows.build(pd.DataFrame(), paid_in, CATEGORIES)) == {"restaurant": 60.0, "untyped": 40.0}
+    assert spent(flows.build(pd.DataFrame(), paid_in, CATEGORIES)) == {"media": 60.0, "untyped": 40.0}
     assert any("interest" in s for s, _ in into)
     # before the household keeps types, each line stands under its own name
     before = kept.assign(type=["pay", "household", "food"], type_by="")

@@ -2945,11 +2945,11 @@ test("a setting a number uses is changed beside it: the tax plan's target, a ret
   // the rate vests are withheld at is an election from a day, kept with its history
   await page.waitForSelector("#vest-elections form"); // the editor's data is loaded by now: its form is open
   assert.match(await page.textContent("#vest-elections"), /No election is recorded yet/);
-  await page.click("#vest-elections button:has-text('Record an election')");
+  await page.click("#vest-elections button:has-text('Keep')");
   assert.match(await page.textContent("#vest-elections .error"), /Give the day it starts and the rate as a percent/);
   await page.fill("#vest-elections input[type=date]", "2001-02-03");
   await page.fill("#vest-elections input[type=number]", "30");
-  await page.click("#vest-elections button:has-text('Record an election')");
+  await page.click("#vest-elections button:has-text('Keep')");
   assert.deepEqual(await staged(page), ["vests withheld at 30% from 2001-02-03"]);
   const kept = await page.evaluate(() => Object.values(staged).map((x) => x.edit));
   assert.deepEqual(kept, [{ kind: "parameter", key: "vest_rate:2001-02-03", value: "0.3", was: null }]);
@@ -3728,7 +3728,7 @@ test("the withholding plan's two knobs preview at once, and a vest rate kept is 
   assert.match(await page.textContent("#vest-elections .election-list"), /22% from \d{4}-\d{2}-\d{2}, in force from then on/);
   assert.equal(await page.$("#tax-plan button:has-text('Keep 22')"), null);
   // taking the election back returns the plan to the rate it ran with
-  await page.click("#vest-elections button:has-text('Take back')");
+  await page.click("#vest-elections button:has-text('Remove')");
   assert.deepEqual(await staged(page), []);
   assert.equal(await noBalance(), "$250.00"); // leak-guard: allow (made up)
   assert.equal(await page.inputValue("#tax-plan input[aria-label^='Rate future vests']"), "35");
@@ -5254,7 +5254,7 @@ test("taxes open on the overview: the pay that moved the bottom line and what is
   await page.click("#taxes-body .subtabs button:text-is('Return')");
   assert.match(await page.textContent("#taxes-body"), /Federal, Form 1040/);
   await page.click("#taxes-body .subtabs button:text-is('Overview')");
-  // from the childcare row to the merchants, where one whose lines are care is marked; a grocer is not asked
+  // from the care row to the merchants, where one whose lines are care is marked; a grocer is not asked
   await page.click("#taxes-body button:has-text('Mark care merchants tax eligible')");
   await page.waitForSelector("#edit:not([hidden]) .md-list .md-row");
   await page.click(".md-row:has-text('ACME GROCER')");
@@ -5625,11 +5625,11 @@ test("a line's page says who it was for and what it was part of, and a split par
   const whose = "#edit-body section.editor-section:has(> h3:text-is('Which budget line'))";
   assert.equal(await page.inputValue(`${whose} label:has-text('For') select`), "kids");
   assert.equal(await page.inputValue(`${whose} label:has-text('Part of an event') select`), "lake");
-  await page.click(`${whose} button:text-is('Keep owner and event')`);
+  await page.click(`${whose} button:text-is('Keep budget line and event')`);
   assert.match(await page.textContent(`${whose} form > .error`), /Nothing changed/);
   await page.click(`${whose} .owner-chips button:text-is('Family')`);
   await page.selectOption(`${whose} label:has-text('Part of an event') select`, "");
-  await page.click(`${whose} button:text-is('Keep owner and event')`);
+  await page.click(`${whose} button:text-is('Keep budget line and event')`);
   assert.deepEqual((await staged(page)).slice(1), [
     "2001-03-03 PAGE TURNER BOOKS -$60.00: for Family", // leak-guard: allow (made up)
     "2001-03-03 PAGE TURNER BOOKS -$60.00: no event", // leak-guard: allow (made up)
@@ -5648,7 +5648,7 @@ test("a line's page says who it was for and what it was part of, and a split par
   await page.evaluate(() => openTransaction("t3"));
   await page.waitForSelector("#edit-body .owner-chips");
   await page.check(`${whose} label:has-text('For every line from PAGE TURNER BOOKS') input`);
-  await page.click(`${whose} button:text-is('Keep owner and event')`);
+  await page.click(`${whose} button:text-is('Keep budget line and event')`);
   assert.equal((await staged(page)).pop(), "every PAGE TURNER BOOKS line: for Family");
   assert.deepEqual(page.errors, []);
   await page.close();

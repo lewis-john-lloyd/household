@@ -288,7 +288,7 @@ function drawReview(body: HTMLElement) {
     empty:
       "Choose a question on the left to answer it. A merchant is answered once for all its lines; a single line can also be split. " +
       "Each answer opens the next question, so Enter after Enter goes through the list.",
-    none: "No questions: every line has a category and an owner.",
+    none: "No questions: every line is filed.",
     detail: function (r, panel, done) {
       reviewLast(panel, done, "phone");
       if (reviewWho(r)) reviewWhose(r, panel, done);

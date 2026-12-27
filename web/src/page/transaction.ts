@@ -328,7 +328,7 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
   var error = el("div", "", "error");
   actions.appendChild(
     button(
-      "Keep owner and event",
+      "Keep budget line and event",
       function () {
         var n = 0;
         if (merchant.checked && t.key) {
@@ -341,7 +341,7 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
         } else if (owner.value !== (ownerEdit ? String(ownerEdit.edit.value) : t.owner)) {
           stage(
             { kind: "line", txn_id: t.id, field: "owner", value: owner.value },
-            said + ": " + (owner.value ? "for " + pretty(owner.value) : "owner taken back"),
+            said + ": " + (owner.value ? "for " + pretty(owner.value) : "asked which budget line again"),
           );
           n++;
         }

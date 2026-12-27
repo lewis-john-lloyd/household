@@ -933,9 +933,9 @@ function vestElectionBox(ranRate: number | null, redraw: () => void): HTMLElemen
     if (e.inHand) li.appendChild(el("span", stagedText(t) ? "waiting to be saved" : "applies at the next run", "tag warn"));
     li.appendChild(
       button(
-        "Take back",
+        "Remove",
         function () {
-          stageSetting("vest_rate:" + e.day, "", "the election of " + ratePercent(e.rate) + "% from " + e.day + " taken back");
+          stageSetting("vest_rate:" + e.day, "", "the election of " + ratePercent(e.rate) + "% from " + e.day + " removed");
           redraw();
         },
         "text",
@@ -955,7 +955,7 @@ function vestElectionBox(ranRate: number | null, redraw: () => void): HTMLElemen
   rate.placeholder = "%";
   rate.setAttribute("aria-label", "The rate, as a percent");
   var error = el("div", "", "error");
-  var add = el("button", "Record an election", "text");
+  var add = el("button", "Keep", "text");
   add.type = "submit";
   form.appendChild(day);
   form.appendChild(rate);

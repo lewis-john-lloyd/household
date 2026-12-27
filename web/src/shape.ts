@@ -547,6 +547,14 @@ const RUN_NOTES_COLUMNS = ["run_id", "stage", "at", "n", "message"];
 const CHECKS: [string, string, string, string | RegExp, string][] = [
   ["review_open_lines", "line needs a category", "lines need a category", "categories since", "review"],
   ["review_unowned_lines", "line needs a budget line", "lines need a budget line", "owners:", "review"],
+  // a care line counts toward no credit until someone says whether it was so a parent could work (taxuse.py)
+  [
+    "care_unmarked_lines",
+    "care line is not marked tax eligible or not",
+    "care lines are not marked tax eligible or not",
+    "care:",
+    "merchants",
+  ],
   ["downloads_due", "download due", "downloads due", "coverage:", ""],
   [
     "receipts_missing",

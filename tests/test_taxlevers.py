@@ -103,3 +103,23 @@ def test_giving_counts_once_the_year_itemizes_and_a_loss_past_the_limit_saves_no
     booked, _, _, _, _ = overview(facts, sales, {"charity": 2_000.0, "care_paid": 800.0, "care_expenses": 600.0})
     assert "A typed estimate" not in booked.loc["charity", "note"]
     assert booked.loc["care", "section"] == "also" and "600 of 800 paid counts as care" in booked.loc["care", "note"]
+
+
+def test_status_counts_the_years_care_lines_no_one_has_marked():
+    from types import SimpleNamespace
+
+    from household import stage_compute
+
+    lines = pd.DataFrame(
+        [
+            {"txn_id": "t1", "date": "2026-03-01", "payee": "PAGE TURNER BOOKS", "amount": 60.0, "eligible": ""},
+            {"txn_id": "t2", "date": "2026-04-01", "payee": "PAGE TURNER BOOKS", "amount": 30.0, "eligible": ""},
+            {"txn_id": "t3", "date": "2026-04-02", "payee": "QUILL & INK", "amount": 50.0, "eligible": "yes"},
+            {"txn_id": "t4", "date": "2026-04-03", "payee": "QUILL & INK", "amount": -20.0, "eligible": ""},  # a refund
+            {"txn_id": "t5", "date": "2025-04-03", "payee": "QUILL & INK", "amount": 40.0, "eligible": ""},  # last year
+        ]
+    )
+    c = SimpleNamespace(log=[])
+    assert stage_compute._care_waiting(c, 2026, {"care_lines": lines}) == 2
+    assert stage_compute._care_waiting(c, 2026, {"care_lines": lines.iloc[2:3]}) == 0
+    assert stage_compute._care_waiting(c, 2026, {}) == 0

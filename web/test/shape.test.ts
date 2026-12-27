@@ -331,6 +331,22 @@ test("status counts a line with no owner yet as needing review, and says what th
   assert.match(status.attention[1].detail.join(" "), /7 lines of an owned type wait to be told who they were for \(7 hobby\)/);
 });
 
+test("status asks about care lines no one has marked tax eligible or not, and opens Merchants", () => {
+  const log: unknown[][] = [
+    RUN_LOG[0],
+    ["r2", "2001-03-02T07:00:00+00:00", "compute", JSON.stringify({ care_unmarked_lines: 3 })],
+  ];
+  const said =
+    "care: 3 of 2001's care lines are not marked tax eligible or not, 90 paid, at 1 merchant: PAGE TURNER BOOKS (3, 90).";
+  const notes: unknown[][] = [RUN_NOTES[0], ["r2", "compute", "2001-03-02T07:00:00+00:00", 0, said]];
+  const status = shape.parseStatus(log, notes, [], []);
+  assert.deepEqual(
+    status.attention.map((a) => [a.label, a.count, a.action]),
+    [["care lines are not marked tax eligible or not", 3, "merchants"]],
+  );
+  assert.match(status.attention[0].detail.join(" "), /PAGE TURNER BOOKS \(3, 90\)/);
+});
+
 test("status says when the receipt exporter last ran, and makes a card when it stopped or receipts did", () => {
   const log = (summary: Record<string, unknown>): unknown[][] => [
     RUN_LOG[0],

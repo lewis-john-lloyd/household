@@ -103,7 +103,7 @@ def test_sources_in_order():
         txn(4, "2025-08-04", "AMAZON MKTPL*AB12", -20.0),  # waiting
         txn(5, "2025-08-05", "FUNDS TRANSFER DB", -400.0),  # unpaired
         txn(6, "2025-08-06", "ODD NEW PLACE", -15.0),  # open
-        txn(7, "2025-08-07", "LANTERN CAFE", -16.0, category="restaurant"),  # a person set it
+        txn(7, "2025-08-07", "LANTERN CAFE", -16.0, category="hobby"),  # a person set it
     ]
     out = by_id(
         categorize.categorize(
@@ -121,7 +121,7 @@ def test_sources_in_order():
     assert out.loc["t4", "category"] != ""  # provisional guess keeps totals whole
     assert out.loc["t5", ["guess", "ask", "status"]].tolist() == ["partner", "line", "open"]
     assert out.loc["t6", ["ask", "status"]].tolist() == ["payee", "open"]
-    assert out.loc["t7", ["category", "decided_by"]].tolist() == ["restaurant", "you"]
+    assert out.loc["t7", ["category", "decided_by"]].tolist() == ["hobby", "you"]
 
 
 def test_unpaired_inflow_is_guessed_a_transfer():
@@ -166,7 +166,12 @@ def test_nothing_before_review_from_is_asked():
 
 
 def test_bank_category_fills_a_weak_guess():
-    out = by_id(categorize.categorize(frame(history() + [txn(1, "2025-09-01", "XQZ", -9.0, note="XQZ | Groceries")])))
+    out = by_id(
+        categorize.categorize(
+            frame(history() + [txn(1, "2025-09-01", "XQZ", -9.0, note="XQZ | Food & Dining")]),
+            bank_words={"food_dining": "food"},
+        )
+    )
     assert out.loc["t1", ["guess", "decided_by"]].tolist() == ["food", "bank"]
 
 

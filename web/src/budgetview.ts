@@ -964,7 +964,7 @@ interface SearchBarField {
 var SEARCH_BAR_FIELDS: SearchBarField[] = [
   { key: "payee", label: "Payee", hint: "what the line is called", kind: "text", group: true },
   { key: "category", label: "Category", hint: "the budget line item; a split's parts count", kind: "text", group: true },
-  { key: "type", label: "Type", hint: "what was bought, whatever budget line paid", kind: "text", group: true },
+  { key: "type", label: "Type", hint: "what was bought, whatever line item paid", kind: "text", group: true },
   { key: "event", label: "Event", hint: "what it was part of", kind: "text", group: true },
   { key: "ownerBy", label: "Owner from", hint: "you, merchant, default, or ask when no one has said", kind: "text", group: true },
   { key: "group", label: "Group", hint: "the category's group", kind: "text", group: true },

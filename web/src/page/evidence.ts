@@ -73,7 +73,7 @@ function lineList(lines: Txn[], redraw: () => void): HTMLElement {
   var table = el("table", null, "txns line-list");
   lines.forEach(function (t) {
     var o = oneOffNow(t);
-    // a line asks which budget line moves by its owner: what it is (its type) stays (owners.py)
+    // a line asks which line item moves by its owner: what it is (its type) stays (owners.py)
     var owned = !!t.type && t.type !== t.category && !t.split;
     var moveTo = "line|" + t.id + (owned ? "|owner" : "|category"),
       flag = "line|" + t.id + "|one_off";
@@ -91,7 +91,7 @@ function lineList(lines: Txn[], redraw: () => void): HTMLElement {
     about.appendChild(el("div", t.payee));
     if (t.split) about.appendChild(el("div", "Split: " + t.split, "support"));
     if (owned) about.appendChild(el("div", pretty(t.type), "support")); // what was bought
-    if (t.ownerBy === "ask") about.appendChild(el("div", "No one has said which budget line", "support"));
+    if (t.ownerBy === "ask") about.appendChild(el("div", "No one has said which line item", "support"));
     if (t.event) about.appendChild(el("div", "Part of " + t.eventName, "support"));
     if (to) about.appendChild(el("div", "Moves to " + pretty(to) + " after the next run", "support"));
     if (o.changed)

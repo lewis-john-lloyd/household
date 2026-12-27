@@ -454,6 +454,10 @@ function getEditor(): EditorData {
     "events",
     "people",
     "types",
+    "editor_accounts",
+    "editor_loans",
+    "editor_loan_events",
+    "editor_allocation",
   ];
   const data = editorData(readTabsIfAny_(names));
   console.log(`editor: run ${data.baseRun}, ${data.budgetLines.length} budget lines, ${data.review.length} review questions`);
@@ -749,6 +753,16 @@ function getNavOrder(): Record<string, string> {
   // and how many questions wait in Review, for the mark on the Books tab
   out.review = String(Math.max((tabs.editor_review || []).length - 1, 0));
   return out;
+}
+
+/** Who may use the views (VIEWS_USERS), for Setup to show: read only, since the list is the lock on the views. */
+function getAccess(): { you: string; users: string[] } {
+  allow_();
+  const users = String(PropertiesService.getScriptProperties().getProperty("VIEWS_USERS") || "")
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  return { you: viewer_().email, users };
 }
 
 /** Each merchant seen since review began, as merchants.py lists them, for the Merchants editor. */

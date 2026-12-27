@@ -428,7 +428,8 @@ def taxes(properties, values, bills, today):
         pid = prop["property_id"]
         mine = b[b["property_id"].astype(str).str.strip() == pid].copy()
         mine["tax_year"] = mine["tax_year"].astype(str).str[:4]
-        mine = mine.sort_values("tax_year").drop_duplicates("tax_year", keep="last")
+        # a year billed twice is the later row: a bill corrected from the views stands over the one it corrects
+        mine = mine.sort_values("tax_year", kind="stable").drop_duplicates("tax_year", keep="last")
         for r in mine.to_dict("records"):
             credits = sum(_num(r.get(k)) or 0.0 for k in ("lottery_credit", "first_dollar_credit"))
             rows.append(
@@ -472,15 +473,25 @@ def taxes(properties, values, bills, today):
     return pd.DataFrame(rows, columns=TAX_COLUMNS)
 
 
-def tax_paid(taxed, year, next_year=False):
-    """(the property tax that counts as paid in the year, the tax year of the bill, "billed" or "estimated"),
-    from taxes(). A bill is issued in December for its own year: it counts in that year when it is paid then,
-    as a loan's escrow pays it, and in the next when it is paid by the January due date (next_year). What counts
-    is what was due less the bill's special charges, which are not tax. None when no home has that bill."""
+PAID = "property_tax_paid:"  # the setting that says the day a tax year's bill was paid
+
+
+def paid_days(household):
+    """{tax year: the day its bill was paid}, from the property_tax_paid:<year> settings that hold a day."""
+    return {k[len(PAID) :]: str(v)[:10] for k, v in (household or {}).items() if k.startswith(PAID) and str(v).strip()}
+
+
+def tax_paid(taxed, year, paid=None):
+    """(the property tax that counts as paid in the year, the tax years of the bills, "billed" or "estimated"),
+    from taxes(). A bill counts in the year it was paid (paid, from paid_days); a bill with no day recorded
+    counts in its own year, as when a loan's escrow pays it in December. What counts is what was due less the
+    bill's special charges, which are not tax. None when no bill counts in the year."""
     if taxed is None or taxed.empty:
         return None
-    bill = str(int(year) - 1 if next_year else int(year))
-    mine = taxed[taxed["tax_year"].astype(str) == bill]
+    paid = paid or {}
+    in_year = taxed["tax_year"].astype(str).map(lambda y: paid.get(y, "")[:4] or y)
+    mine = taxed[in_year == str(int(year))]
+    bill = ", ".join(sorted(set(mine["tax_year"].astype(str))))
     if mine.empty:
         return None
     due = pd.to_numeric(mine["amount_due"], errors="coerce").fillna(0.0)

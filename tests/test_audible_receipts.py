@@ -61,7 +61,7 @@ def test_an_audible_purchase_is_media_by_its_order_and_a_renewal_waits_for_nothi
         ]
     )
     contents = {}
-    split = explain.match_all_orders(lines, items, [], contents)
+    split = explain.match_all_orders(lines, items, [], contents, departments={"audiobooks": "media"})
     assert split == {"t1": [("media", -21.00)], "t2": [("media", -6.30)]}  # the renewal has no order email
     assert [i[1] for i in contents["t2"]] == ["Paper Lanterns"]
     assert categorize._waiting("AUDIBLE*IJ90KL12") == ""  # no longer held for Amazon's history

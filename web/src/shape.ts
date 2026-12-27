@@ -546,7 +546,7 @@ const RUN_NOTES_COLUMNS = ["run_id", "stage", "at", "n", "message"];
 // "view:<view>" or "view:<view>/<part of it>"
 const CHECKS: [string, string, string, string | RegExp, string][] = [
   ["review_open_lines", "line needs a category", "lines need a category", "categories since", "review"],
-  ["review_unowned_lines", "line needs a budget line", "lines need a budget line", "owners:", "review"],
+  ["review_unowned_lines", "line needs a line item", "lines need a line item", "owners:", "review"],
   // a vest withheld at another rate than the election in force that day (projection.vest_rate_checks)
   [
     "vest_rate_mismatches",
@@ -751,7 +751,7 @@ function reviewNote(review: unknown[][]): string {
   return (
     `${plural(rows.length, "question", "questions")}: ${plural(merchants, "merchant", "merchants")} answered once for all their lines, ` +
     `${plural(rows.length - merchants - whose, "single line", "single lines")}` +
-    (whose ? `, ${whose} asking which budget line` : "") +
+    (whose ? `, ${whose} asking which line item` : "") +
     "."
   );
 }

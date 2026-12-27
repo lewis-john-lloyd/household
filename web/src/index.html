@@ -58,6 +58,21 @@
       header.top { position: sticky; top: 0; z-index: 4; background: var(--surface); padding: 12px 24px 0; }
       header.top .appbar { display: flex; align-items: center; gap: 12px; height: 48px; }
       header.top h1 { font-size: 22px; line-height: 28px; font-weight: 400; margin: 0; }
+      header.top .appbar .setup { all: unset; cursor: pointer; margin-left: auto; padding: 8px 12px; border-radius: 8px; font-weight: 500;
+        color: var(--on-surface-variant); }
+      header.top .appbar .setup:hover { background: var(--surface-container); color: var(--on-surface); }
+      header.top .appbar .setup[aria-pressed="true"] { color: var(--primary); background: var(--surface-container); }
+      header.top .appbar .setup:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+      /* the edits in hand under a form, and the small forms that sit in a row */
+      ul.in-hand { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 4px; }
+      ul.in-hand li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+      form.edit.inline-form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin: 0 0 8px; }
+      .split-rows { display: grid; gap: 8px; margin: 4px 0 8px; }
+      .split-row { display: flex; flex-wrap: wrap; gap: 8px; }
+      .panel h4 { font-size: 16px; font-weight: 500; margin: 20px 0 4px; }
+      ul.access-list { margin: 8px 0 12px; padding-left: 20px; }
+      .role-list { display: grid; gap: 4px; margin: 4px 0 8px; }
+      form.edit .role-list label { flex-direction: row; align-items: center; gap: 8px; }
       nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--outline-variant); overflow-x: auto; }
       nav.tabs button { all: unset; cursor: pointer; padding: 14px 16px 12px; font-weight: 500; color: var(--on-surface-variant);
         border-bottom: 3px solid transparent; border-radius: 4px 4px 0 0; white-space: nowrap; }
@@ -1262,21 +1277,23 @@
   </head>
   <body>
     <header class="top">
-      <div class="appbar"><h1>Household</h1><div id="waiting-count"></div></div>
+      <div class="appbar"><h1>Household</h1><div id="waiting-count"></div>
+        <button id="view-setup" class="setup" aria-pressed="false" title="The household, its accounts and its settings">Setup</button>
+      </div>
       <nav class="tabs" aria-label="Views">
         <button id="view-status" aria-pressed="true">Status</button>
-        <button id="view-jobs" aria-pressed="false">Jobs</button>
         <button id="view-budget" aria-pressed="false">Budget</button>
         <button id="view-flows" aria-pressed="false">Cashflow</button>
         <button id="view-books" aria-pressed="false">Books</button>
+        <button id="view-pay" aria-pressed="false">Pay</button>
         <button id="view-taxes" aria-pressed="false">Taxes</button>
         <button id="view-home" aria-pressed="false">Home</button>
-        <button id="view-investments" aria-pressed="false">Investments</button>
-        <button id="view-equity" aria-pressed="false">Equity</button>
-        <button id="view-retirement" aria-pressed="false">Retirement</button>
+        <button id="view-wealth" aria-pressed="false">Wealth</button>
       </nav>
     </header>
     <main>
+    <!-- the parts of a page made of whole views (Pay, Wealth), above whichever of them is open -->
+    <div id="group-tabs" class="subtabs" role="group" hidden></div>
     <section id="status">
       <div id="status-tabs" class="subtabs" role="group" aria-label="Status"></div>
       <div id="status-overview">

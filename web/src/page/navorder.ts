@@ -43,6 +43,7 @@ function orderPages() {
 function redrawNav() {
   orderPages();
   if (view === "edit") drawEditTabs();
+  drawGroupTabs();
   ["budget", "status"].forEach(function (p) {
     var bar = byId(p + "-tabs");
     var on = bar.querySelector("button[aria-pressed='true']") as HTMLElement | null;
@@ -64,10 +65,22 @@ function reviewMark(n: number) {
   tab.appendChild(mark);
 }
 
+// A saved order of pages under the names pages have now: Jobs and Equity are parts of Pay, Investments and
+// Retirement of Wealth, each standing where the first of its parts stood.
+var PAGE_NOW: Record<string, string> = { jobs: "pay", equity: "pay", investments: "wealth", retirement: "wealth" };
+function pagesNow(keys: string[]): string[] {
+  var out: string[] = [];
+  keys.forEach(function (k) {
+    var now = PAGE_NOW[k] || k;
+    if (out.indexOf(now) < 0) out.push(now);
+  });
+  return out;
+}
+
 function readNavOrder(values: Record<string, string>) {
   var out: Record<string, string[]> = {};
   Object.keys(values).forEach(function (key) {
-    if (key === "page_order") out[""] = orderKeys(values[key]);
+    if (key === "page_order") out[""] = pagesNow(orderKeys(values[key]));
     else if (key.indexOf("part_order:") === 0) out[key.slice(11)] = orderKeys(values[key]);
   });
   return out;

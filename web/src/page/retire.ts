@@ -101,7 +101,7 @@ function drawRetirement() {
         d.notes.length
           ? d.notes.join(" ")
           : "No retirement plan yet: run compute. It needs each adult's birth " +
-              "date, from their Social Security statement in the inbox or the birth_date setting.",
+              "date, from their Social Security statement in the inbox or from Setup, Household.",
         "support",
       ),
     );
@@ -869,7 +869,7 @@ function budgetEditor(line: string, b: BudgetLine | null, start: number, done: (
   var steps = b ? budgetSteps(b.setting) : [];
   var one = steps[0] || ["", b ? String(Math.round(b.now)) : ""],
     two = steps[1] || ["", ""];
-  var name = b ? null : field(form, "Line", textInput("", "", "travel"));
+  var name = b ? null : field(form, "Line", textInput("", "", "hobby"));
   var first = field(form, "A year", textInput(one[1], "", "0"));
   var firstFrom = field(form, "From (blank: from " + start + ")", textInput(one[0], "", String(start)));
   var then = field(form, "Then a year (optional)", textInput(two[1], "", ""));
@@ -990,7 +990,7 @@ function drawRetireBudget(body: HTMLElement, d: RetirementPage) {
     el(
       "p",
       "Each line starts at what the last 12 months spent. Change a line that won't carry on (a renovation, " +
-        "the kids' costs, a car), leave it out, or add one you expect (travel). Changes wait in the bar " +
+        "the kids' costs, a car), leave it out, or add one you expect (a hobby). Changes wait in the bar " +
         "below until Save; the next compute reruns the plan with them. Health cover and taxes are worked " +
         "out separately and aren't here.",
       "support",

@@ -164,6 +164,48 @@ SAMPLES = {
         {"person_id": "alex", "name": "Alex", "role": "adult", "remove": "TRUE"},
         {"person_id": "sam", "name": "Sam", "role": "child", "birth_date": "2001-02-03", "line_items": "kids"},
     ],
+    "account": [
+        {"account_id": "checking", "type": "checking"},
+        {"account_id": "checking", "type": "savings", "closed": "2001-02-03"},
+        {"account_id": "card", "type": "credit_card"},
+    ],
+    "loan": [
+        {"loan_id": "acme_loan", "originated": "2001-02-03", "principal": "9000", "rate": "5", "term_months": "60"},
+        {"loan_id": "acme_loan", "originated": "2001-02-03", "principal": "8000", "rate": "5", "term_months": "60"},
+        {"loan_id": "other_loan", "originated": "2001-02-03", "principal": "9000", "rate": "5", "term_months": "60"},
+    ],
+    "loan_event": [
+        {"loan_id": "acme_loan", "date": "2001-03-01", "event": "prepayment", "amount": "50"},
+        {"loan_id": "acme_loan", "date": "2001-03-01", "event": "prepayment", "amount": ""},
+        {"loan_id": "acme_loan", "date": "2001-03-01", "event": "recast", "amount": "50"},
+        {"loan_id": "acme_loan", "date": "2001-04-01", "event": "prepayment", "amount": "50"},
+    ],
+    "tax_bill": [
+        {"property_id": "willow", "tax_year": "2001", "amount_due": "90"},
+        {"property_id": "willow", "tax_year": "2001", "amount_due": "80", "specials": "5"},
+        {"property_id": "willow", "tax_year": "2002", "amount_due": "90"},
+    ],
+    "home_value": [
+        {"property_id": "willow", "as_of": "2001-02-03", "value": "9000"},
+        {"property_id": "willow", "as_of": "2001-02-03", "value": "8000", "source": "hand"},
+        {"property_id": "willow", "as_of": "2001-02-03", "value": "9000", "source": "appraisal"},
+        {"property_id": "willow", "as_of": "2001-03-03", "value": "9000"},
+    ],
+    "allocation": [{"weights": "stocks=80; bonds=20"}, {"weights": "stocks=70; bonds=30"}],
+    "grant": [
+        {"grant_id": "G1", "remove": "yes"},
+        {
+            "grant_id": "G1",
+            "award_date": "2001-01-01",
+            "symbol": "ACME",
+            "award_type": "RSU",
+            "shares": "48",
+            "first_vest": "2001-02-25",
+            "vests": "48",
+            "every_months": "1",
+        },
+        {"grant_id": "G2", "remove": "yes"},
+    ],
     "security": [
         {"symbol": "ACME", "asset_class": "SDT"},
         {"symbol": "ACME", "asset_class": "SDT 60, BT 40"},

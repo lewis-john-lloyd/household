@@ -1,9 +1,9 @@
 // The editor's forms: budget lines, payee rules, categories, jobs, settings.
 
-// Each editor part lives on the page it is about: review, payee rules and duplicates (and a transaction's
-// own page) on Cashflow, beside the flow of money they decide, categories on Budget, withholding on Taxes, settings and saved changes on
-// Status. Each page's submenu lists its own parts and its editor parts together; an "edit:" part opens the
-// editor under that page's name.
+// Each editor part lives on the page it is about: review, merchants, rules, categories and duplicates (and a
+// transaction's own page) on Books, withholding on Pay, alerts and saved changes on Status, and how the
+// household is set up (its people, accounts and settings, and who may use the views) under Setup. Each page's
+// submenu lists its own parts and its editor parts together; an "edit:" part opens the editor under that page.
 var EDIT_HOME: Record<string, string> = {
   review: "books",
   rules: "books",
@@ -12,11 +12,13 @@ var EDIT_HOME: Record<string, string> = {
   merchants: "books",
   transaction: "books",
   categories: "books",
-  withholding: "taxes",
-  settings: "status",
+  withholding: "pay",
   waiting: "status",
   alerts: "status",
-  people: "status",
+  people: "setup",
+  accounts: "setup",
+  settings: "setup",
+  access: "setup",
 };
 var PAGE_NAMES: Record<string, string> = {
   flows: "Cashflow",
@@ -24,6 +26,9 @@ var PAGE_NAMES: Record<string, string> = {
   status: "Status",
   budget: "Budget",
   taxes: "Taxes",
+  pay: "Pay",
+  wealth: "Wealth",
+  setup: "Setup",
 };
 
 var PAGE_PARTS: Record<string, string[][]> = {
@@ -47,8 +52,6 @@ var PAGE_PARTS: Record<string, string[][]> = {
     ["overview", "Overview"],
     ["edit:alerts", "Alerts"],
     ["log", "Engine log"],
-    ["edit:people", "Household"],
-    ["edit:settings", "Settings"],
     ["edit:waiting", "Saved changes"],
   ],
   budget: [
@@ -60,11 +63,52 @@ var PAGE_PARTS: Record<string, string[][]> = {
     ["year", "Return"],
     ["history", "History"],
     ["8949", "Form 8949"],
-    ["nextyear", "Next year"],
     ["medical", "Medical"],
+  ],
+  // what you are paid, what vests, what is held back from both, and next year's paychecks: Jobs and Equity are
+  // views of their own, Withholding an editor part, and Next year is drawn by the Taxes view
+  pay: [
+    ["jobs", "Jobs"],
+    ["equity", "Equity"],
     ["edit:withholding", "Withholding"],
+    ["nextyear", "Next year"],
+  ],
+  // what the household owns and where it is headed: two views, each with parts of its own beneath
+  wealth: [
+    ["investments", "Investments"],
+    ["retirement", "Retirement"],
+  ],
+  // how the household is set up, opened from the header: none of it is looked at day to day
+  setup: [
+    ["edit:people", "Household"],
+    ["edit:accounts", "Accounts"],
+    ["edit:settings", "Settings"],
+    ["edit:access", "Who can use it"],
   ],
 };
+
+// The pages that are a row of whole views, and the page a view is found under.
+var VIEW_GROUPS = ["pay", "wealth"];
+
+// The page along the top that what is open belongs to.
+function topOf(): string {
+  if (view === "edit") return EDIT_HOME[editTab] || "books";
+  if (view === "flows" && flowsTab === "search") return "books";
+  if (view === "jobs" || view === "equity" || (view === "taxes" && taxView === "nextyear")) return "pay";
+  if (view === "investments" || view === "retirement") return "wealth";
+  return view;
+}
+
+// The row of views under Pay or Wealth, above the one that is open (the editor draws its own row).
+function drawGroupTabs() {
+  var bar = byId("group-tabs");
+  var top = topOf();
+  bar.hidden = VIEW_GROUPS.indexOf(top) < 0 || view === "edit";
+  if (bar.hidden) return;
+  tabBar(bar, PAGE_NAMES[top], PAGE_PARTS[top], view === "taxes" ? "nextyear" : view, function (part) {
+    openPart(top, part);
+  });
+}
 
 // Open an editor part where it belongs (an older name for one is still understood).
 function openEdit(tab: string) {
@@ -94,9 +138,13 @@ function openPart(page: string, part: string) {
     setView("budget");
     return;
   }
-  if (page === "taxes") {
+  if (page === "taxes" || part === "nextyear") {
     taxView = part;
     setView("taxes");
+    return;
+  }
+  if (page === "pay" || page === "wealth") {
+    setView(part);
     return;
   }
   if (page === "flows" || page === "books") {
@@ -161,6 +209,8 @@ function redrawEditor() {
       events: drawEvents,
       merchants: drawMerchants,
       people: drawPeople,
+      accounts: drawAccountsList,
+      access: drawAccess,
     }) as Record<string, (body: HTMLElement) => void>
   )[editTab](body);
 }

@@ -123,4 +123,6 @@ def in_force(schedule):
     if schedule is None or schedule.empty:
         return pd.DataFrame(columns=COLUMNS + ["doc_id"])
     latest = schedule.groupby("grant_id")["doc_id"].last()
-    return schedule[schedule["doc_id"] == schedule["grant_id"].map(latest)]
+    rows = schedule[schedule["doc_id"] == schedule["grant_id"].map(latest)]
+    # a grant taken out from the views is one row with no vest day (parsers/rowkinds.py): nothing of it is in force
+    return rows[rows["vest_date"].astype(str).str.strip() != ""]

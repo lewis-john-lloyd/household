@@ -77,7 +77,8 @@ def test_settings_in_force_are_the_last_row_per_key():
     assert out.at["transfer_account", "value"] == "savings" and "rate" not in out.index
     # every known setting shows, set or not, with what it is for
     assert out.at["payroll_url", "source"] == "not set" and "W-4" in out.at["payroll_url", "about"]
-    assert out.at["transfer_account", "about"] == ""
+    assert "before an account's history" in out.at["transfer_account", "about"]
+    assert (out.at["payroll_url", "group"], out.at["transfer_account", "group"]) == ("Pay and withholding", "Books")
 
 
 def test_no_settings_yet_publishes_empty_tables_with_their_columns():

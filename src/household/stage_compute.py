@@ -55,6 +55,7 @@ from . import (
     withholding,
 )
 from . import decisions as decisions_
+from . import people as people_
 from .books import read_and_categorize
 from .clock import Clock
 from .kinds import Log, Session, Spreadsheet, StageResult
@@ -138,7 +139,8 @@ def _investments_and_homes(c: Compute, books, sched):
         say(log, line)
     blank = valuation.unclassified(vals)
     c.things["funds_unclassified"] = [
-        {"title": f["symbol"], "detail": f"{f['value']:,.0f} in {', '.join(f['accounts'])}", "link": ""} for f in blank
+        {"title": f["symbol"], "detail": f"{logs.dollars(f['value'])} in {', '.join(f['accounts'])}", "link": ""}
+        for f in blank
     ]
     if len(now):
         by = now.assign(v=pd.to_numeric(now["value"], errors="coerce")).groupby("bucket")["v"].sum()
@@ -154,7 +156,7 @@ def _investments_and_homes(c: Compute, books, sched):
     scope = allocation.in_scope(vals)
     current = allocation.by_class(scope) if scope is not None and len(scope) else {}
     since = (pd.Timestamp(today) - pd.DateOffset(years=2)).date().isoformat()
-    people = valuation.adults(params, read_ledger(ledger, "paystubs"))
+    people = valuation.adults(read_ledger(ledger, "people"), read_ledger(ledger, "paystubs"))
     trades, proposed, more = (
         allocation.rebalance(
             scope,
@@ -337,7 +339,8 @@ def _retirement(c: Compute, books, actuals, sched):
     kept = None  # the run whose simulation stands, when this one skips it
     try:
         params = books["parameters"]
-        people = valuation.adults(params, read_ledger(ledger, "paystubs"))
+        folks = read_ledger(ledger, "people")
+        people = valuation.adults(folks, read_ledger(ledger, "paystubs"))
         h, notes, assume = retirement.build(
             params,
             people,
@@ -354,6 +357,7 @@ def _retirement(c: Compute, books, actuals, sched):
             read_ledger(ledger, "equity_vests"),
             retirement.allocation_stock_share(books.get("allocated")),
             today,
+            births=people_.birth_dates(folks),
         )
         out["retirement_assumptions"] = assume.reindex(columns=empty["retirement_assumptions"].columns)
         if h is None:
@@ -649,6 +653,14 @@ def _editor(c: Compute, books, rules, planned, actuals):
     """What the views' editors show: each setting in force, budget lines in words, the review queue."""
     ledger, reports, run_id, today, log = c.ledger, c.reports, c.run_id, c.today, c.log
     published = editor.publish(books, read_ledger(ledger, "review"), rules, planned, actuals, today[:7])
+    # the records a form on a page changes, as the ledger has them: an edit carries the row it replaces
+    events = mortgage.events_in_force(read_ledger(ledger, "loan_events"))
+    published.update(
+        editor_accounts=editor.records(books["accounts"], "editor_accounts"),
+        editor_loans=editor.records(read_ledger(ledger, "loans"), "editor_loans"),
+        editor_loan_events=editor.records(events[events["kind"] != "payment"], "editor_loan_events"),
+        editor_allocation=editor.allocation_targets(allocation.tree(read_ledger(ledger, "allocation_targets"), today)),
+    )
     for name, df in published.items():
         sheets.replace_table(reports, schema.table(schema.REPORTS, name), df.assign(run_id=run_id))
     say(
@@ -720,7 +732,7 @@ def _checks(c: Compute, books, effective, categorized):
         {
             "title": ", ".join(str(row[k]) for k in ("person", "employer") if str(row[k]).strip()) or "Pay deposit",
             "date": str(row["date"]),  # worded by the page
-            "detail": f"paid {float(row['amount']):,.2f} into {row['account_id']}",
+            "detail": f"paid {logs.dollars(row['amount'], cents=True)} into {row['account_id']}",
             "link": f"txn:{row['txn_id']}" if str(row["txn_id"]).strip() else "",
         }
         for row in forgot.sort_values("date").to_dict("records")
@@ -729,7 +741,7 @@ def _checks(c: Compute, books, effective, categorized):
         {
             "title": ", ".join(str(row[k]) for k in ("person", "employer") if str(row[k]).strip()) or "Pay stub",
             "date": str(row["date"]),
-            "detail": f"net pay of {float(row['amount']):,.2f} never arrived in an account",
+            "detail": f"net pay of {logs.dollars(row['amount'], cents=True)} never arrived in an account",
             "link": "",
         }
         for row in lost.sort_values("date").to_dict("records")
@@ -763,8 +775,9 @@ def _mortgage(c: Compute, categorized):
             if end := mortgage.insurance_end(loan, facts, homes):
                 ends[str(loan["loan_id"]).strip()] = end
                 say(log, f"mortgage: {loan['loan_id']} pays mortgage insurance through {end[1]} ({end[2]})")
+        params = read_ledger(ledger, "parameters")
         parts = mortgage.payment_parts(
-            sched, mortgage.split_settings(read_ledger(ledger, "parameters")), {k: v[:2] for k, v in ends.items()}
+            sched, mortgage.split_settings(params), {k: v[:2] for k, v in ends.items()}, mortgage.split_steps(params)
         )
         sheets.replace_table(reports, schema.table(schema.REPORTS, "mortgage_parts"), parts.assign(run_id=run_id))
         detail = mortgage.details(loans, facts, sched, today[:7], ends)
@@ -1162,8 +1175,8 @@ def _withholding_plan(c: Compute, year, books, stubs, sales, facts, jobs, vests,
     params = books["parameters"]
     setting = lambda key, default: float(categorize.household_parameter(params, key, default) or default)  # noqa: E731
     target = setting("target_refund", 2000)
-    # the elections say what each vest is withheld at, by its day; with none, the one rate planned from now on
-    rate = None if (vests or {}).get("rates") else setting("planned_supplemental_rate", 0.35)
+    # the elections say what each vest is withheld at, by its day; with none, the rate recent vests were held at
+    rate = None
     # as of today: a paycheck or vest already paid can't be changed, whether or not its stub is in yet
     plan = projection.withholding_plan(year, stubs, sales, facts, target, rate, jobs, vests, today=today, booked=had)
     tax_plan = plan if year == int(today[:4]) else None
@@ -1236,12 +1249,10 @@ def _elections(c: Compute, result, year, books, stubs, jobs):
     """Each person's plan contributions against the year's limits. Returns them."""
     reports, run_id, log = c.reports, c.run_id, c.log
     converts = categorize.household_parameter(books["parameters"], "after_tax_401k_converts_to_roth").upper() == "TRUE"
-    # birth dates for the IRA catch-up at 50: the birth_date:<person> setting, else the Social Security statement
+    # birth dates for the IRA catch-up at 50: the household's people, else the Social Security statement
     statements = read_ledger(c.ledger, "ss_statements")
     births = {str(r["person"]).lower(): str(r["birth_date"]) for r in statements.to_dict("records")}
-    owners = {str(o).strip().lower() for o in books["accounts"].get("owner", [])}
-    set_here = {o: settings.value(books["parameters"], f"birth_date:{o}") for o in owners}
-    births |= {o: v for o, v in set_here.items() if v}
+    births |= people_.birth_dates(read_ledger(c.ledger, "people"))
     iras = {
         "activity": books.get("investment_activity"),
         "accounts": books["accounts"],
@@ -1379,6 +1390,7 @@ def _pay_plan(c: Compute, books, stubs, jobs, actuals):
             set(lots.grant_symbols(schedule).values()),
             sum(spent.values()),
             jobs,
+            births=people_.birth_dates(read_ledger(ledger, "people")),
         )
     except Exception as e:  # noqa: BLE001 (the plan must not stop the run)
         say(log, f"pay plan: failed and left as it was ({type(e).__name__}: {e})", "WARN")

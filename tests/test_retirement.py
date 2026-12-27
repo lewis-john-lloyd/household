@@ -218,8 +218,8 @@ def test_spending_settings_read_as_steps():
 
 
 def test_the_spending_path_replaces_categories_and_groups_and_drops_a_paid_off_loan():
-    base = {"food": 10_000.0, "camps": 2_000.0, "tuition": 8_000.0, "household": 5_000.0}
-    groups = {"food": "food", "camps": "kids", "tuition": "kids", "household": "household"}
+    base = {"food": 10_000.0, "misc": 2_000.0, "media": 8_000.0, "household": 5_000.0}
+    groups = {"food": "food", "misc": "kids", "media": "kids", "household": "household"}
     path, rows = R.spending_path(
         base,
         groups,
@@ -232,8 +232,8 @@ def test_the_spending_path_replaces_categories_and_groups_and_drops_a_paid_off_l
 
 
 def test_the_budget_lists_each_line_and_adds_up_to_the_spending_path():
-    base = {"food": 10_000.0, "camps": 2_000.0, "tuition": 8_000.0, "household": 5_000.0, "hobby": 3_000.0}
-    groups = {"food": "food", "camps": "kids", "tuition": "kids", "household": "home", "hobby": "fun"}
+    base = {"food": 10_000.0, "misc": 2_000.0, "media": 8_000.0, "household": 5_000.0, "hobby": 3_000.0}
+    groups = {"food": "food", "misc": "kids", "media": "kids", "household": "home", "hobby": "fun"}
     changes = {"kids": [(2035, 0.0)], "hobby": [(None, 1_000.0)], "gifts": [(2032, 500.0)]}
     loans = {"acme_loan": (2037, 3_000.0)}
     path, _ = R.spending_path(base, groups, range(2030, 2041), changes, loans)
@@ -245,7 +245,7 @@ def test_the_budget_lists_each_line_and_adds_up_to_the_spending_path():
             "groups": groups,
             "changes": changes,
             "loans": loans,
-            "lumpy": {"tuition": 0.9},
+            "lumpy": {"media": 0.9},
             "settings": {"kids": "0 from 2035", "hobby": "1000", "gifts": "500 from 2032"},
         },
     )
@@ -265,7 +265,7 @@ def test_the_budget_lists_each_line_and_adds_up_to_the_spending_path():
     ]
     assert lines.loc["kids", "setting"] == "0 from 2035" and lines.loc["kids", "at_retirement"] == 0
     assert lines.loc["kids", "is_set"] == "yes" and lines.loc["food", "is_set"] == ""
-    assert lines.loc["tuition", "at_retirement"] == "" and lines.loc["tuition", "lumpy"] == 0.9
+    assert lines.loc["media", "at_retirement"] == "" and lines.loc["media", "lumpy"] == 0.9
     assert lines.loc["hobby", "now"] == 3_000 and lines.loc["hobby", "at_retirement"] == 1_000
     counted = lambda col: sum(v for k, v in zip(t["kind"], t[col]) if k != "category" and v != "")  # noqa: E731
     assert counted("first_year") == path[2030] and counted("at_retirement") == path[2038]
@@ -330,7 +330,7 @@ def params(**rows):
 
 def test_the_household_is_read_from_the_ledger():
     accounts, values, activity, lots, actuals, categories, statements, estimates, earnings = ledger_frames()
-    p = params(**{"birth_date:sam": "1982-02-01", "retirement_spending:food": "5 from 2040"})
+    p = params(**{"retirement_spending:food": "5 from 2040"})
     h, notes, assume = R.build(
         p,
         ("alex", "sam"),
@@ -347,6 +347,7 @@ def test_the_household_is_read_from_the_ledger():
         None,
         0.6,
         "2026-11-01",
+        births={"sam": "1982-02-01"},  # from the household's people; alex's is on a Social Security statement
     )
     assert [x.name for x in h.people] == ["alex", "sam"] and h.people[1].born == date(1982, 2, 1)
     assert h.pre_plan["alex"] == 50 and h.roth["sam"] == 40 and h.taxable == 90 and h.basis == 20 + 30
@@ -378,7 +379,7 @@ def test_without_a_birth_date_there_is_no_plan():
         None,
         "2026-11-01",
     )
-    assert h is None and "birth_date:sam" in notes[0]
+    assert h is None and "no birth date for sam: give it under Setup, Household" in notes[0]
 
 
 def test_a_run_finds_the_year_picks_a_strategy_and_lays_out_every_table():

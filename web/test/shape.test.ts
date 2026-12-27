@@ -321,12 +321,12 @@ test("status counts a line with no owner yet as needing review, and says what th
     status.attention.map((a) => [a.label, a.count, a.action]),
     [
       ["line needs a category", 1, "review"],
-      ["lines need a budget line", 7, "review"],
+      ["lines need a line item", 7, "review"],
     ],
   );
   assert.equal(
     status.attention[0].note,
-    "3 questions: 0 merchants answered once for all their lines, 1 single line, 2 asking which budget line.",
+    "3 questions: 0 merchants answered once for all their lines, 1 single line, 2 asking which line item.",
   );
   assert.match(status.attention[1].detail.join(" "), /7 lines of an owned type wait to be told who they were for \(7 hobby\)/);
 });
@@ -1787,7 +1787,7 @@ test("search sorts by any field, newest first among equals", () => {
   assert.deepEqual(by("oneOff", true)[0], "t2");
 });
 
-// hobby is a type asks which budget line (owners.py): kids and family are who.
+// hobby is a type asks which line item (owners.py): kids and family are who.
 const OWNED_LINES = [
   [
     "txn_id",
@@ -1852,7 +1852,7 @@ const HAPPENED = [
   ["fair", "Fair", "2026-08-01", 0, 0, "{}", "{}"],
 ];
 
-test("a line asks which budget line carries what it is, how its owner was found and its event", () => {
+test("a line asks which line item carries what it is, how its owner was found and its event", () => {
   const txns = shape.parseTransactions(OWNED_LINES, HAPPENED);
   const of = (id: string) => txns.filter((t) => t.id === id).map((t) => [t.category, t.type, t.amount, t.ownerBy, t.eventName]);
   assert.deepEqual(of("t1"), [["kids", "hobby", -30, "you", "The lake"]]);
@@ -1942,7 +1942,7 @@ test("search finds, groups and sorts by type and by event", () => {
   );
 });
 
-test("spending over time by type: what was asks which budget line counts under what was bought", () => {
+test("spending over time by type: what was asks which line item counts under what was bought", () => {
   const book = shape.budgetBook(
     [],
     [

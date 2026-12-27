@@ -448,13 +448,15 @@ function drawTaxes() {
   // the overview is where the page opens once the engine has written one; until then, the return
   var figures = (taxes && taxes.overview) || [];
   if (!taxView) taxView = figures.length ? "overview" : "year";
-  subtabs(body, "Taxes", PAGE_PARTS.taxes, taxView, function (v) {
-    if (v.indexOf("edit:") === 0) openEdit(v.slice(5));
-    else {
-      taxView = v;
-      drawTaxes();
-    }
-  });
+  // Next year's paychecks are a part of Pay, drawn here: Pay's own row of parts stands above them
+  if (taxView !== "nextyear")
+    subtabs(body, "Taxes", PAGE_PARTS.taxes, taxView, function (v) {
+      if (v.indexOf("edit:") === 0) openEdit(v.slice(5));
+      else {
+        taxView = v;
+        drawTaxes();
+      }
+    });
   if (taxView === "history") {
     drawTaxHistoryView(body);
     return;
@@ -896,9 +898,9 @@ function vestElections(): VestElection[] {
 }
 
 // The elections, with the way to make one from a day and to take one back; the next run plans with them.
-function vestElectionBox(ranRate: number | null, redraw: () => void): HTMLElement {
+function vestElectionBox(ranRate: number | null, redraw: () => void, id?: string): HTMLElement {
   var box = el("div", null, "plan-setting vest-elections");
-  box.id = "vest-elections";
+  box.id = id || "vest-elections"; // one on Taxes' plan and one beside the vests on Pay, Equity
   box.appendChild(el("span", "What vests are withheld at", "support"));
   if (!editor) {
     if (ranRate != null) box.appendChild(el("strong", ratePercent(ranRate) + "%", "setting-value"));
@@ -906,7 +908,7 @@ function vestElectionBox(ranRate: number | null, redraw: () => void): HTMLElemen
       button(
         "Elections and their history",
         function () {
-          withEditor(redraw, "vest-elections");
+          withEditor(redraw, box.id);
         },
         "text",
       ),
@@ -977,7 +979,7 @@ function vestElectionBox(ranRate: number | null, redraw: () => void): HTMLElemen
 }
 
 // The vest rate the plan should show: the election in force from the latest day when one was made or taken
-// back since the run, else a planned rate staged or saved and not yet applied, else the one it ran with.
+// back since the run, else the one it ran with.
 function plannedVestRate(plan: Row[]): number | null {
   var mine = vestElections();
   if (
@@ -987,9 +989,6 @@ function plannedVestRate(plan: Row[]): number | null {
     })
   )
     return mine[mine.length - 1].rate;
-  var e = edited(editTarget({ kind: "parameter", key: "planned_supplemental_rate" }));
-  var v = e ? Number((e.edit as Record<string, string>).value) : NaN;
-  if (!isNaN(v) && (e!.edit as Record<string, string>).value !== "") return v > 1 ? v / 100 : v;
   var ran = plan.filter(function (p) {
     return p.vest_rate !== "" && p.vest_rate !== undefined;
   })[0];

@@ -238,7 +238,7 @@ subtraction and covered only the figures someone had thought to preview.
 engine without its fixture written again fails both sides' tests, which is the point, but a rule with no
 fixture would drift unseen, so none is added without one. The page can only carry a change through what it
 holds: a setting that changes which lines exist at all (the medical categories) is still changed under
-Status, Settings, and shows at the next run. A second edit of a saved setting says it replaces the saved
+Setup's Settings, and shows at the next run. A second edit of a saved setting says it replaces the saved
 value, not the ledger's, since ingest applies change sets in order (`parameterWas`); a saved change set
 discarded after that makes the second one stale, and ingest refuses it with the reason.
 
@@ -313,3 +313,39 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 **Why.** It was one number, `planned_supplemental_rate`, meaning "from now on". That could not say a rate was changed in October, so a year with two rates projected the vests to come at whichever the recent stubs happened to show, and there was nothing to hold a stub against: a payroll that ignored an election looked the same as one that applied it.
 
 **What stayed.** A household that records no election is planned as before, at the one planned rate. A what-if that asks for one rate (a scenario, the knob's preview) still gets that rate whatever was elected.
+
+## 23. Pages are grouped by what a person comes to do
+
+**Decision.** Eight pages and a Setup corner: Pay gathers Jobs, Equity, Withholding and next year's paychecks; Wealth gathers Investments and Retirement; how the household is set up (its people, accounts and settings, and who may use the views) is behind a button in the header.
+
+**Why.** Ten pages had grown one at a time, each named for the data it drew. Pay was in three of them, the vest rate was set on one page and applied on another, and Status held two parts that were not status. A phone showed half the row.
+
+**What stayed.** Each gathered view keeps its own code, state and link, so nothing that opened a page stopped working, and the order of pages is still the household's to drag.
+
+## 24. A record is changed by a form on the page that shows it
+
+**Decision.** An account, a loan and what happens to it, a tax bill, a home's value, the allocation targets and a grant are each an edit kind of their own, declared as one record in `parsers/rowkinds.py` (fields, checks, words, rows) and looked up by `parsers/changes.py`.
+
+**Why.** Each is a yearly event that otherwise meant typing into the ledger: a new grant, the escrow analysis, a tax bill, an account closed. And the kinds before them were branches in four long chains, which a seventh would have made worse.
+
+**How a change reads back.** The ledger only grows. An account or a loan is the last row of its id, everywhere (`schema.standing`), and ingest holds a new row against the rows that stand, so going back to an old value is a change too. A loan's extra principal on a day is what was last said of it. The allocation targets are replaced whole from a day, as they always were read.
+
+## 25. The household's words are in its ledger
+
+**Decision.** What a bank's download calls a kind of spending, and a store's department for an item, are household settings (`bank_word:`, `store_word:`), shown and changed on the category they mean. The engine's source holds no such list.
+
+**Why.** The lists named one household's categories in a public repo, against the repo's own rule, and they went stale whenever a category was renamed or ended. As settings they follow a rename, show where they are used, and are nobody else's business.
+
+**Cost.** A new ledger starts with no words. Review's guesses then rest on the model alone until the household adds some.
+
+## 26. Who the adults are, and when anyone was born, is said once
+
+**Decision.** The household's people (Setup, Household) are the one place. The settings `household_adults` and `birth_date:<person>` are retired, as are `planned_supplemental_rate` (an election with a day, decision 22) and `property_tax_paid_next_year` (a day per bill). A retired setting still set is a warning that says where its fact lives now (`settings.RETIRED`).
+
+**Why.** Each was a second home for a fact another page already kept, and the two could disagree with nothing to say which stood.
+
+## 27. The county check names its county
+
+**Decision.** `assessor/` reads one county's site and says which: in its code, its manifest's fetch allowlist and its tests.
+
+**Why.** Apps Script fetches only the addresses its manifest lists, and the manifest is part of the script, so the site's address cannot be a setting. The reader is written to that site's pages besides. A parcel number, an address and an owner's name are household data and are in none of it: each home's parcel is read from the ledger at run time.

@@ -127,6 +127,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
+from . import rowkinds
 from .common import ParseError, Result
 from .. import allocation, budget_checks, categorize, compute, giving, hometests, medical, schema, settings, tax
 from .. import decisions, linetypes, merchants, owners, people, taxuse
@@ -190,6 +191,8 @@ KINDS = {
     "medical_line": ({"txn_id", "status"}, {"service_date", "person", "insurance", "reimbursed_on", "note"}),
     "medical_document": ({"txn_id", "document", "link"}, {"date", "note"}),
 }
+# the kinds that are one record of a ledger table, each a record of its own (rowkinds.py)
+KINDS.update({name: (set(k.required), set(k.optional)) for name, k in rowkinds.KINDS.items()})
 IMPROVEMENT_KINDS = ("capital", "repair", "energy_credit", "removed")
 DOCUMENT_KINDS = ("quote", "contract", "invoice", "receipt", "permit", "other", "removed")
 PROJECT_NAME = 80  # a project's name, at most
@@ -231,6 +234,8 @@ WAS_FIELDS = {
     "person": ("name", "role", "birth_date", "line_items"),
 }
 
+REPLACES |= {name for name, k in rowkinds.KINDS.items() if k.was}
+WAS_FIELDS.update({name: k.was for name, k in rowkinds.KINDS.items() if k.was})
 BUDGET = schema.table(schema.LEDGER, "budget_rules")
 RULES = schema.table(schema.LEDGER, "payee_rules")
 AMOUNT_RULES = (
@@ -356,6 +361,8 @@ def _merge_key(text):
 
 def _values(kind, e):
     """Per-kind checks of values that need no ledger."""
+    if kind in rowkinds.KINDS:
+        return rowkinds.KINDS[kind].values(e)
     out = []
     if kind in MERCHANT_KINDS and not e["key"]:
         out.append("key is empty")
@@ -590,6 +597,8 @@ def _target(e):
     """The setting an edit replaces, so one change set cannot edit it twice: the same rule as editTarget in
     the views (web/src/edits.ts), which keeps one staged edit per target."""
     kind = e["kind"]
+    if kind in rowkinds.KINDS:
+        return rowkinds.KINDS[kind].target(e)
     if kind == "budget_line":  # a scheduled amount belongs to its line and date; any other rule, to the line
         return (
             ("budget_line", e["line"], "scheduled", e["effective"])
@@ -712,6 +721,8 @@ def _refuse(problems):
 
 def _describe(e):
     kind = e["kind"]
+    if kind in rowkinds.KINDS:
+        return rowkinds.KINDS[kind].describe(e)
     if kind == "payee":
         return f"payee {e['key']}: {e['category']}"
     if kind == "subscription":
@@ -825,6 +836,11 @@ def _rows(edits, at):
 
     for e in edits:
         kind = e["kind"]
+        if kind in rowkinds.KINDS:
+            for table, row in rowkinds.KINDS[kind].rows(e, at):
+                add(table, row)
+            notes.append(_describe(e))
+            continue
         if kind == "payee":
             add(
                 "proposal_decisions",
@@ -1202,6 +1218,8 @@ def _in_force(df, key_columns, values, order=None):
 def _current(e, read):
     """The row an edit that carries `was` replaces, or None when there is none."""
     kind = e["kind"]
+    if kind in rowkinds.KINDS:
+        return rowkinds.KINDS[kind].current(e, read)
     if kind == "budget_line":
         rules = decisions.renamed_lines(read("budget_rules"), read("proposal_decisions"))  # as compute reads them
         if rules.empty:
@@ -1283,6 +1301,8 @@ def check(edits, read):
     for n, e in enumerate(edits, start=1):
         kind, wrong = e["kind"], []
         category = e.get("category", "")
+        if kind in rowkinds.KINDS:
+            wrong += rowkinds.KINDS[kind].check(e, read, edits)
         if kind == "line":
             if e["txn_id"] not in amounts:
                 wrong.append("no such transaction")

@@ -139,9 +139,14 @@ def test_a_homes_own_records_say_the_years_interest_and_tax_ahead_of_the_books_a
     # the bill for the year, less its special charges, in the year it is billed
     assert homes["real_estate_tax"][:2] == (4_000.0, "tax bill")
     assert "the 2013 tax bill, as billed, less its special charges; it counts in 2013" in homes["real_estate_tax"][2]
-    later = pd.concat([PARAMS, PARAMS.iloc[:1].assign(key="property_tax_paid_next_year", value="TRUE")])
+    # a bill counts in the year it was paid, once its day is recorded: the 2012 bill paid in January 2013
+    later = pd.concat([PARAMS, PARAMS.iloc[:1].assign(key="property_tax_paid:2012", value="2013-01-20")])
     paid_in_january = taxbook.home(2013, LOANS, None, HOMES, VALUES, BILLS, later, "2013-03-01")["real_estate_tax"]
-    assert paid_in_january[0] == 3_000.0 and "the 2012 tax bill" in paid_in_january[2]
+    assert paid_in_january[0] == 7_000.0 and "the 2012, 2013 tax bill" in paid_in_january[2]
+    assert "the year it was paid" in paid_in_january[2]
+    both = pd.concat([later, PARAMS.iloc[:1].assign(key="property_tax_paid:2013", value="2014-01-20")])
+    only_2012 = taxbook.home(2013, LOANS, None, HOMES, VALUES, BILLS, both, "2013-03-01")["real_estate_tax"]
+    assert only_2012[0] == 3_000.0 and "the 2012 tax bill" in only_2012[2]
     assert taxbook.home(2013, LOANS, None, HOMES.iloc[:0], VALUES, BILLS, PARAMS, "2013-03-01") == {}
 
     # they stand ahead of the books' lines, and the return's working names them and drops the estimate

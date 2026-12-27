@@ -47,6 +47,18 @@ def in_force(people):
     return out.loc[order.index].reset_index(drop=True)
 
 
+def adults(people):
+    """The ids of the adults who stand, lower case, in in_force's order."""
+    rows = in_force(people)
+    return tuple(rows.loc[rows["role"] == ADULT, "person_id"].str.lower())
+
+
+def birth_dates(people):
+    """{person id, lower case: birth date} for each person who stands and has one."""
+    rows = in_force(people)
+    return {i.lower(): d for i, d in zip(rows["person_id"], rows["birth_date"]) if born(d)}
+
+
 def born(text):
     """A birth date cell as a date, or None when it is blank or not one."""
     try:

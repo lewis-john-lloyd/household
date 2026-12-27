@@ -5,7 +5,7 @@ from household import flows
 CATEGORIES = pd.DataFrame(
     [
         {"category": "food", "group": "food", "priority": "high"},
-        {"category": "restaurant", "group": "food", "priority": "medium"},
+        {"category": "hobby", "group": "food", "priority": "medium"},
         {"category": "household", "group": "household", "priority": "medium"},
         {"category": "savings_529", "group": "savings", "priority": "medium"},
         {"category": "interest", "group": "income", "priority": ""},

@@ -25,7 +25,7 @@ ledger, matched by amount and date.
            order or, failing both, one item of a shipment that held several (a
            store that charges each part as it ships); a credit is one refund, of the item that cost exactly that
            much if there is one. The line takes its category from the items:
-           Whole Foods orders are food, departments map through DEPARTMENTS,
+           Whole Foods orders are food, departments map through the household's store_word settings,
            anything else is household, and a charge whose items fall in several
            categories is split by item amount. The items themselves go along
            (contents), so a view can show what a charge bought.
@@ -44,27 +44,6 @@ import re
 import pandas as pd
 
 WINDOW = (-2, 6)  # days from the explanation's date to the line's posting date
-DEPARTMENTS = {
-    "grocery": "food",
-    "grocery & gourmet food": "food",
-    "apparel": "clothing",
-    "shoes": "clothing",
-    "watch": "clothing",
-    "pet products": "pets",
-    "pet supplies": "pets",
-    "lawn & patio": "garden",
-    "lawn and garden": "garden",
-    "tools & home improvement": "maintenance",
-    "tools & hardware": "maintenance",
-    "alcohol": "booze",
-    "beer, wine & spirits": "booze",
-    "toys & games": "family",
-    "books": "media",
-    "audiobooks": "media",
-    "charity": "charity",
-    "membership": "subscriptions",
-    "rewards": "rewards",
-}
 DEFAULT = "household"
 WHOLE_FOODS = "wholefoods.com"
 ITEM_CHARS = 80  # an item's name as shown with its charge, cut to this
@@ -153,13 +132,14 @@ def match_venmo(lines, details):
     return out
 
 
-def _category(item):
+def _category(item, departments=None):
     chosen = str(item.get("category", "") or "").strip()  # a person's category for this item (item_categories)
     if chosen and chosen != "nan":
         return chosen
     if str(item["website"]).strip().lower() == WHOLE_FOODS:
         return "food"
-    return DEPARTMENTS.get(str(item["department"]).strip().lower(), DEFAULT)
+    word = re.sub(r"[^a-z0-9]+", "_", str(item["department"]).lower()).strip("_")
+    return (departments or {}).get(word, DEFAULT)
 
 
 def _item_of(item_id):
@@ -229,7 +209,7 @@ def order_groups(items, cards, service="amazon"):
     return groups
 
 
-def match_orders(lines, items, cards, contents=None, service="amazon", services=None):
+def match_orders(lines, items, cards, contents=None, service="amazon", services=None, departments=None):
     """{txn_id: [(category, amount), ...]} for a service's lines matched to its order history.
 
     The split amounts carry the line's sign and sum to the line's amount. contents,
@@ -277,14 +257,18 @@ def match_orders(lines, items, cards, contents=None, service="amazon", services=
         if contents is not None:
             contents[r["txn_id"]] = [
                 (
-                    _category(i),
+                    _category(i, departments),
                     " ".join(str(i["item"]).split())[:ITEM_CHARS],
                     round(float(i["amount"]), 2),
                     str(i.get("item_id", "")),
                 )
                 for i in order.to_dict("records")
             ]
-        weights = order.assign(category=order.apply(_category, axis=1)).groupby("category")["amount"].sum()
+        weights = (
+            order.assign(category=order.apply(_category, axis=1, departments=departments))
+            .groupby("category")["amount"]
+            .sum()
+        )
         # rewards rows weigh against the items they paid for, so the rewards earned are a part of the split
         weights = weights[weights.abs() >= 0.005]
         if weights.empty or weights.sum() <= 0:
@@ -296,8 +280,8 @@ def match_orders(lines, items, cards, contents=None, service="amazon", services=
     return out
 
 
-def match_amazon(lines, items, cards, contents=None):
-    return match_orders(lines, items, cards, contents, "amazon")
+def match_amazon(lines, items, cards, contents=None, departments=None):
+    return match_orders(lines, items, cards, contents, "amazon", departments=departments)
 
 
 def order_service(payee, services=None):
@@ -319,11 +303,11 @@ def order_services(parameters=None):
     return out
 
 
-def match_all_orders(lines, items, cards, contents=None, services=None):
+def match_all_orders(lines, items, cards, contents=None, services=None, departments=None):
     """match_orders over every store, each line matched by its own store's history."""
     out = {}
     for service in services or ORDER_SERVICES:
-        out.update(match_orders(lines, items, cards, contents, service, services))
+        out.update(match_orders(lines, items, cards, contents, service, services, departments))
     return out
 
 
@@ -414,7 +398,7 @@ def amazon_hints(lines, items, matched, service="amazon", services=None):
     return out
 
 
-def explain(lines, details=None, items=None, cards=(), services=None):
+def explain(lines, details=None, items=None, cards=(), services=None, departments=None):
     """Everything categorization needs from the explanation downloads. services: the stores with an
     order history and their payee patterns (order_services; ORDER_SERVICES by default)."""
     services = services or ORDER_SERVICES
@@ -425,7 +409,7 @@ def explain(lines, details=None, items=None, cards=(), services=None):
         **match_named(lines, items, "apple"),
     }
     contents = {}
-    split = match_all_orders(lines, items, cards, contents, services)
+    split = match_all_orders(lines, items, cards, contents, services, departments)
     hints = {}
     for service in services:
         hints.update(amazon_hints(lines, items, split, service, services))

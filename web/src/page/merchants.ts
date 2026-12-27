@@ -182,14 +182,14 @@ function drawMerchants(body: HTMLElement) {
       if (ownedTypes().length)
         section(
           panel,
-          "Which budget line its lines belong to",
+          "Which line item its lines belong to",
           "For its lines of a type that asks, until a line says otherwise.",
         ).appendChild(merchantOwnerForm(m, done));
       if (typeNames().length)
         section(
           panel,
           "What its lines are",
-          "A type describes the thing bought, whatever budget line paid. A line can say otherwise.",
+          "A type describes the thing bought, whatever line item paid. A line can say otherwise.",
         ).appendChild(merchantTypeForm(m, done));
       if (m.taxUse)
         section(
@@ -370,7 +370,7 @@ function merchantOwnerForm(m: MerchantAfter, done: () => void) {
     }
     stage(
       { kind: "owner", key: m.key, owner: who.value },
-      "every " + m.key + " line: " + (who.value ? "for " + pretty(who.value) : "its budget line is asked again"),
+      "every " + m.key + " line: " + (who.value ? "for " + pretty(who.value) : "its line item is asked again"),
     );
     done();
   };

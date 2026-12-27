@@ -59,7 +59,11 @@ def test_a_receipt_that_does_not_add_up_is_refused():
         email_receipts.parse(re.sub(r"(Net Sales \S)53\.50", r"\g<1>43.50", RECEIPTS))  # past the coupons
 
 
-def test_a_co_op_charge_is_split_into_food_booze_family_and_household():
+# the household's own words for the stores' departments (store_word settings), as explain is given them
+WORDS = {"alcohol": "gifts", "toys_games": "family", "grocery": "food", "books": "media", "membership": "hobby"}
+
+
+def test_a_co_op_charge_is_split_into_food_gifts_family_and_household():
     orders = email_receipts.parse(RECEIPTS).tables["order_items"]
     lines = pd.DataFrame([line(1, "2026-03-05", "WILLOW ST CO-OP", -54.50)])
     parameters = pd.DataFrame(
@@ -67,10 +71,10 @@ def test_a_co_op_charge_is_split_into_food_booze_family_and_household():
     )
     services = explain.order_services(parameters)
     assert services["co_op"] == "WILLOW ST" and "amazon" in services
-    explained = explain.explain(lines, items=orders, services=services)
+    explained = explain.explain(lines, items=orders, services=services, departments=WORDS)
     out = categorize.categorize(lines, explanations=explained).set_index("txn_id")
     parts = dict(p.rsplit(" ", 1) for p in out.loc["t1", "splits"].split("; "))
-    assert set(parts) == {"booze", "family", "food", "household"}
+    assert set(parts) == {"gifts", "family", "food", "household"}
     assert round(sum(float(v) for v in parts.values()), 2) == -54.50
     assert out.loc["t1", "decided_by"] == "co_op"
     assert "t1" not in explain.explain(lines, items=orders)["split"]  # without the parameter, no store to match
@@ -115,7 +119,7 @@ def test_a_bookseller_charge_splits_into_media_and_family():
     parameters = pd.DataFrame(
         [{"jurisdiction": "household", "year": "", "key": "order_payee:bookseller", "value": "PAGE TURNER"}]
     )
-    explained = explain.explain(lines, items=orders, services=explain.order_services(parameters))
+    explained = explain.explain(lines, items=orders, services=explain.order_services(parameters), departments=WORDS)
     out = categorize.categorize(lines, explanations=explained).set_index("txn_id")
     parts = dict(p.rsplit(" ", 1) for p in out.loc["t1", "splits"].split("; "))
     assert parts == {"family": "-53.55", "media": "-17.85"}
@@ -134,7 +138,6 @@ def test_an_online_summary_reads_a_name_and_quantity_on_separate_lines_and_a_mem
     df = email_receipts.parse(RECEIPTS).tables["order_items"]
     got = df[df["order_id"] == "m007"]
     assert got[["item", "amount", "department"]].values.tolist() == [["Premium Membership", 42.0, "membership"]]
-    assert explain.DEPARTMENTS["membership"] == "subscriptions"
 
 
 def test_a_message_the_exporter_could_not_read_is_noted_and_reads_no_rows():

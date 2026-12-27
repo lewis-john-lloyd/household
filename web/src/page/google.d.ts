@@ -21,6 +21,7 @@ interface ServerCalls {
   getReviewLines: typeof getReviewLines;
   getMerchants: typeof getMerchants;
   getNavOrder: typeof getNavOrder;
+  getAccess: typeof getAccess;
   getTaxes: typeof getTaxes;
   getForm8949: typeof getForm8949;
   getInvestments: typeof getInvestments;

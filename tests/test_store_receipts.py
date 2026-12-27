@@ -99,12 +99,16 @@ def test_the_card_lines_match_a_receipt_each_and_an_order_charged_in_parts_match
         ]
     )
     found = explain.explain(
-        lines, details=result.tables["payment_details"], items=result.tables["order_items"], services=services
+        lines,
+        details=result.tables["payment_details"],
+        items=result.tables["order_items"],
+        services=services,
+        departments={"charity": "gifts", "grocery": "food", "rewards": "misc"},
     )
-    assert found["split"]["t1"] == [("charity", -1.0), ("food", -6.0), ("household", -21.0)]
+    assert found["split"]["t1"] == [("food", -6.0), ("gifts", -1.0), ("household", -21.0)]
     # what the rewards paid is a part of the line, as rewards earned: the gear reads at what it cost
-    assert found["split"]["t2"] == [("household", -84.0), ("rewards", 42.0)]
-    assert found["split"]["t3"] == [("household", -52.5), ("rewards", 14.0)]
+    assert found["split"]["t2"] == [("household", -84.0), ("misc", 42.0)]
+    assert found["split"]["t3"] == [("household", -52.5), ("misc", 14.0)]
     assert found["split"]["t4"] == [("household", -31.5)]
     assert "Camp Stove (Blue)" in found["items"]["t3"] and "Tent Stakes" in found["items"]["t4"]
     assert found["payee"] == {

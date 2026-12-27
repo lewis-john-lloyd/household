@@ -1,4 +1,4 @@
-// Status's Household: the people in the household (people.py), each an adult or a child, with a birth date and
+// Setup's Household: the people in the household (people.py), each an adult or a child, with a birth date and
 // the line items that are theirs alone. The list is what a rule that turns on a person reads: a child's age on
 // a day, or who a line filed under someone's own line item was for. Nothing is worked out from it on this page.
 
@@ -160,7 +160,7 @@ function memberForm(p: PersonAfter | null, done: () => void) {
   theirs.appendChild(lineItemsPicker(mine, taken));
   form.appendChild(theirs);
   form.appendChild(
-    el("p", "The budget lines that are this person's alone, so a line filed under one is known to be theirs.", "support"),
+    el("p", "The line items that are this person's alone, so a line filed under one is known to be theirs.", "support"),
   );
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");

@@ -1,5 +1,5 @@
 // Books's Categories: the three things a line is filed by, each in its own view. A category is a budget line. A
-// group is a set of categories. A type describes the thing bought, whatever budget line paid (linetypes.py).
+// group is a set of categories. A type describes the thing bought, whatever line item paid (linetypes.py).
 // Here a category is renamed, regrouped, counted under another or ended, and told what its lines usually are;
 // a type is added, made to ask which budget line, counted as another or removed; and a group is renamed or
 // folded into another.
@@ -96,7 +96,7 @@ function drawCategories(body: HTMLElement) {
 
 // ---- categories ----
 
-var CATEGORY_USE: Record<string, string> = { owned: "asks which budget line", owner: "offered first", retired: "ended" };
+var CATEGORY_USE: Record<string, string> = { owned: "asks which line item", owner: "offered first", retired: "ended" };
 
 function drawCategoryList(body: HTMLElement) {
   // by group in the household's order, the ungrouped last, then by name
@@ -162,7 +162,7 @@ function drawCategoryList(body: HTMLElement) {
         ["Its lines are usually", now.type ? pretty(now.type) : "Many kinds of thing"],
         ["Old names", old.join(", ")],
       ]);
-      section(panel, "The budget line", "Renaming keeps every line, rule and budget: the old name stays understood.").appendChild(
+      section(panel, "The category", "Renaming keeps every line, rule and budget: the old name stays understood.").appendChild(
         categoryEditForm(c, done),
       );
       section(
@@ -171,6 +171,8 @@ function drawCategoryList(body: HTMLElement) {
         "Its lines, rules and budget lines follow. Nothing is deleted: its name becomes an old name of the other.",
       ).appendChild(categoryMergeForm(c, done));
       categoryEnd(panel, c, done);
+      categoryRoles(panel, c, done);
+      categoryWords(panel, c, done);
       section(panel, "Old names", "A name the old books used, and the category it counts as now.").appendChild(
         aliasForm(null, done),
       );
@@ -317,10 +319,10 @@ function categoryEnd(panel: HTMLElement, c: Row, done: () => void) {
     panel,
     is ? "Ended" : "End it",
     is
-      ? "No longer a budget line from " +
+      ? "No longer a line item from " +
           (days[c.category] || "a day not yet given") +
           ": its lines from that day are asked about again in Review."
-      : "Stop using it as a budget line from a day. Lines from that day filed under it are asked about again in Review; earlier lines stay where they are.",
+      : "Stop using it as a line item from a day. Lines from that day filed under it are asked about again in Review; earlier lines stay where they are.",
   );
   var form = el("form", null, "edit");
   var day = is ? null : field(form, "Its last day was the day before", dateInput(settingNow("owned_from")));
@@ -341,7 +343,7 @@ function categoryEnd(panel: HTMLElement, c: Row, done: () => void) {
         stageSetting(
           "retired_categories",
           list.join(", "),
-          "category " + c.category + ": " + (is ? "a budget line again" : "ended from " + day!.value),
+          "category " + c.category + ": " + (is ? "a line item again" : "ended from " + day!.value),
         );
         done();
       },
@@ -393,7 +395,7 @@ function drawTypes(body: HTMLElement) {
   body.appendChild(
     el(
       "p",
-      "A type describes the thing bought, whatever budget line paid. A line gets one from itself, its merchant or its category. A line nothing gives a type is untyped, and no one is asked.",
+      "A type describes the thing bought, whatever line item paid. A line gets one from itself, its merchant or its category. A line nothing gives a type is untyped, and no one is asked.",
       "support",
     ),
   );
@@ -411,15 +413,15 @@ function drawTypes(body: HTMLElement) {
     },
     sub: function (t) {
       return [
-        t.asks ? "asks which budget line" : "",
+        t.asks ? "asks which line item" : "",
         t.lines ? (t.lines === 1 ? "1 line" : t.lines + " lines") + ", " + cents.format(t.total) : "",
       ]
         .filter(Boolean)
         .join(" · ");
     },
     empty:
-      "Choose a type to change it, or add one. Keep the list short: a type is worth having when you would compare it across budget lines.",
-    none: "No types yet. Add the first: a kind of thing you would like to see across budget lines, like petrol.",
+      "Choose a type to change it, or add one. Keep the list short: a type is worth having when you would compare it across line items.",
+    none: "No types yet. Add the first: a kind of thing you would like to see across line items, like petrol.",
     add: [
       {
         label: "New type",
@@ -436,8 +438,8 @@ function drawTypes(body: HTMLElement) {
       ]);
       section(
         panel,
-        "Which budget line",
-        "A type that asks is not a budget line itself: each line of it is asked which budget line it belongs to, once for a merchant that is always the same one, or line by line.",
+        "Which line item",
+        "A type that asks is not a line item itself: each line of it is asked which line item it belongs to, once for a merchant that is always the same one, or line by line.",
       ).appendChild(typeAskForm(t, done));
       section(
         panel,
@@ -483,7 +485,7 @@ function typeAskForm(t: TypeRow, done: () => void) {
   var ask = document.createElement("input");
   ask.type = "checkbox";
   ask.checked = t.asks;
-  field(form, "Ask which budget line each time", ask);
+  field(form, "Ask which line item each time", ask);
   // the asking starts on one day for the household: asked for here only while it has none
   var from = dateInput("");
   if (!t.asks && !settingNow("owned_from")) field(form, "Starting from (lines before stay where they are)", from);
@@ -525,7 +527,7 @@ function typeAskForm(t: TypeRow, done: () => void) {
       setTypes(
         without(listSetting("types")),
         listSetting("owned_types").concat([t.name]),
-        "type " + t.name + ": asks which budget line",
+        "type " + t.name + ": asks which line item",
       );
     else
       setTypes(listSetting("types").concat([t.name]), without(listSetting("owned_types")), "type " + t.name + ": only describes");
@@ -731,4 +733,210 @@ function drawGroups(body: HTMLElement) {
       ).appendChild(form);
     },
   });
+}
+
+// What a category counts as: each a household setting that lists categories, shown and changed on the category
+// itself. A setting left unset stands at its default list, so ticking one here starts from that list.
+var CATEGORY_ROLES: string[][] = [
+  ["medical_categories", "Medical care"],
+  ["out_of_pocket_categories", "Counts toward the health plan's out-of-pocket maximum"],
+  ["hsa_spending_categories", "The HSA pays for it in retirement"],
+  ["dcfsa_categories", "Paid back from the dependent care FSA"],
+  ["lpfsa_categories", "Paid back from the limited-purpose FSA"],
+  ["tax_care_categories", "Care for a child: its lines marked tax eligible count toward the care credit"],
+  ["tax_interest_categories", "Bank interest received, for the return"],
+  ["tax_mortgage_interest_categories", "Mortgage interest paid, for a home with no loan schedule"],
+  ["tax_property_tax_categories", "Property tax paid, for a home with no tax bill"],
+  ["owners", "Offered first when a line asks which line item"],
+];
+var ROLE_DEFAULTS: Record<string, string[]> = {
+  medical_categories: ["medical", "dental", "vision"],
+  out_of_pocket_categories: ["medical"],
+  hsa_spending_categories: ["medical"],
+};
+
+// The categories a list setting names as it stands with the edits in hand (its default when it is unset).
+function roleList(key: string): string[] {
+  var value = settingNow(key);
+  if (!value.trim()) return key === "tax_care_categories" ? roleList("dcfsa_categories") : (ROLE_DEFAULTS[key] || []).slice();
+  return value
+    .split(",")
+    .map(function (n) {
+      return n.trim();
+    })
+    .filter(Boolean);
+}
+
+function categoryRoles(panel: HTMLElement, c: Row, done: () => void) {
+  var box = section(
+    panel,
+    "What it counts as",
+    "Where the engine treats a category in a way of its own. Each is a setting that lists categories; this is the same list, seen from the category.",
+  );
+  var form = el("form", null, "edit");
+  var list = el("div", null, "role-list");
+  var boxes: { key: string; words: string; input: HTMLInputElement; was: boolean }[] = [];
+  CATEGORY_ROLES.forEach(function (role) {
+    var label = el("label");
+    var input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = roleList(role[0]).indexOf(c.category) >= 0;
+    label.appendChild(input);
+    label.appendChild(el("span", role[1]));
+    var note = changeNote(editTarget({ kind: "parameter", key: role[0] }));
+    if (note) label.appendChild(el("span", "a change waits", "tag warn"));
+    list.appendChild(label);
+    boxes.push({ key: role[0], words: role[1], input: input, was: input.checked });
+  });
+  form.appendChild(list);
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var keep = el("button", "Keep", "filled");
+  keep.type = "submit";
+  actions.appendChild(keep);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    var changed = boxes.filter(function (b) {
+      return b.input.checked !== b.was;
+    });
+    if (!changed.length) {
+      error.textContent = "Nothing changed.";
+      return;
+    }
+    changed.forEach(function (b) {
+      var names = roleList(b.key).filter(function (n) {
+        return n !== c.category;
+      });
+      if (b.input.checked) names.push(c.category);
+      stageSetting(
+        b.key,
+        names.join(", "),
+        "category " + c.category + ": " + (b.input.checked ? "" : "no longer ") + lowerFirst(b.words),
+      );
+    });
+    done();
+  };
+  form.appendChild(actions);
+  form.appendChild(error);
+  box.appendChild(form);
+}
+
+function lowerFirst(s: string) {
+  return s.charAt(0).toLowerCase() + s.slice(1);
+}
+
+// A bank's or a store's word as a setting names it (categorize.settings_key): lower case, the rest _.
+function wordKey(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+var WORD_KINDS: string[][] = [
+  ["bank_word:", "A bank's word", "a guess offered in Review"],
+  ["store_word:", "A store's department", "an order's items are filed under it"],
+];
+
+// The words of one kind as they stand with the edits in hand: {the word's key: the category it means}.
+function wordsNow(prefix: string): Record<string, string> {
+  var out: Record<string, string> = {};
+  ((editor && editor.parameters) || []).forEach(function (p) {
+    if (p.key.indexOf(prefix) === 0 && p.source !== "not set" && p.value) out[p.key] = p.value;
+  });
+  editsInHand().forEach(function (h) {
+    var e = h.edit;
+    if (e.kind !== "parameter" || String(e.key).indexOf(prefix) !== 0) return;
+    if (e.value) out[e.key] = e.value;
+    else delete out[e.key];
+  });
+  return out;
+}
+
+// What banks and stores call the category: a bank's own word for a line is a guess for Review, and a store's
+// department files an order's items. The household's own lists, kept as settings and shown on the category.
+function categoryWords(panel: HTMLElement, c: Row, done: () => void) {
+  var box = section(
+    panel,
+    "What banks and stores call it",
+    "A bank's download may carry its own word for a line: that word is a guess for Review, never a decision. A store's order " +
+      "history names a department for each item: the item is filed under the category that department means.",
+  );
+  WORD_KINDS.forEach(function (kind) {
+    var words = wordsNow(kind[0]);
+    var mine = Object.keys(words)
+      .filter(function (k) {
+        return words[k] === c.category;
+      })
+      .sort();
+    if (!mine.length) return;
+    var chips = el("div", null, "search-chips");
+    chips.appendChild(el("span", kind[1] + ":", "support"));
+    mine.forEach(function (k) {
+      var word = k.slice(kind[0].length).replace(/_/g, " ");
+      var chip = el("span", null, "fchip");
+      chip.appendChild(el("span", word, "fchip-body"));
+      var x = button(
+        "",
+        function () {
+          stageSetting(k, "", lowerFirst(kind[1]) + " " + word + ": no longer " + c.category);
+          done();
+        },
+        "x",
+      );
+      x.appendChild(icon("close"));
+      x.setAttribute("aria-label", "Remove " + word);
+      chip.appendChild(x);
+      chips.appendChild(chip);
+    });
+    box.appendChild(chips);
+  });
+  var form = el("form", null, "edit inline-form");
+  var labels: Record<string, string> = {};
+  WORD_KINDS.forEach(function (k) {
+    labels[k[0]] = k[1];
+  });
+  var kindPick = field(
+    form,
+    "Whose word",
+    choice(
+      WORD_KINDS.map(function (k) {
+        return k[0];
+      }),
+      "bank_word:",
+      labels,
+    ),
+  );
+  var word = field(form, "The word", textInput("", "", "as the download has it"));
+  var error = el("div", "", "error");
+  var add = el("button", "Keep", "text");
+  add.type = "submit";
+  form.appendChild(add);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    var key = wordKey(word.value);
+    if (!key || key.length > 60) {
+      error.textContent = "Give the word as the bank or the store writes it.";
+      return;
+    }
+    var all = wordsNow(kindPick.value);
+    var full = kindPick.value + key;
+    if (all[full] === c.category) {
+      error.textContent = "It already means " + pretty(c.category) + ".";
+      return;
+    }
+    stageSetting(
+      full,
+      c.category,
+      lowerFirst(labels[kindPick.value]) +
+        " " +
+        key.replace(/_/g, " ") +
+        ": " +
+        c.category +
+        (all[full] ? " (it meant " + all[full] + ")" : ""),
+    );
+    done();
+  };
+  form.appendChild(error);
+  box.appendChild(form);
 }

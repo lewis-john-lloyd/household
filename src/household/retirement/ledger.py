@@ -295,6 +295,7 @@ def _people(
     earnings: DataFrame | None,
     notes: list[str],
     assume: _Assumptions,
+    births: dict[str, str] | None = None,
 ) -> list[Person] | None:
     """Each adult with their birth date, claiming age and Social Security record, or None when one has no birth
     date (a note says how to give it)."""
@@ -302,12 +303,13 @@ def _people(
     people = []
     for name in people_names:
         mine = st[st["person"].astype(str) == name].sort_values("as_of")
-        born = cfg.value(f"birth_date:{name}") or (mine["birth_date"].iloc[-1] if len(mine) else "")
+        listed = (births or {}).get(str(name).lower(), "")
+        born = listed or (mine["birth_date"].iloc[-1] if len(mine) else "")
         try:
             born_d = date.fromisoformat(str(born).strip())
         except ValueError:
             notes.append(
-                f"retirement: no birth date for {name}: set birth_date:{name} (YYYY-MM-DD) or add their "
+                f"retirement: no birth date for {name}: give it under Setup, Household, or add their "
                 "Social Security statement"
             )
             return None
@@ -344,8 +346,7 @@ def _people(
             f"born:{name}",
             f"{name} born",
             born_d.isoformat(),
-            "the setting" if cfg.value(f"birth_date:{name}") else "the Social Security statement",
-            f"birth_date:{name}",
+            "the household's people" if listed else "the Social Security statement",
         )
         assume.note(
             "people",
@@ -588,6 +589,7 @@ def build(
     vests: pd.DataFrame | None,
     allocation_share: float | None,
     today: str,
+    births: dict[str, str] | None = None,
 ) -> tuple[Household | None, list[str], pd.DataFrame]:
     """(Household, notes, assumption rows) from the ledger and Reports frames; Household None when an adult's
     birth date is missing.
@@ -598,8 +600,8 @@ def build(
     cfg, assume = _Settings(params), _Assumptions()
     notes: list[str] = []
     if not people_names:
-        return None, ["retirement: no adults (household_adults, or the people on pay stubs)"], assume.frame()
-    people = _people(cfg, people_names, statements, estimates, earnings, notes, assume)
+        return None, ["retirement: no adults (the household's people, or the people on pay stubs)"], assume.frame()
+    people = _people(cfg, people_names, statements, estimates, earnings, notes, assume, births)
     if people is None:
         return None, notes, assume.frame()
     adults = [p.name for p in people]

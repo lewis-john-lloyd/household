@@ -242,7 +242,9 @@ class LedgerView:
 
 
 def read_ledger(ledger: "Spreadsheet | LedgerView", name: str) -> Frame:
-    """A ledger table: as written, or, read through a LedgerView, the way its reading asks."""
+    """A ledger table: as written (a replaced row left out, for the tables in STANDS), or, read through a
+    LedgerView, the way its reading asks."""
     if isinstance(ledger, LedgerView):
-        return ledger.reading.apply(name, sheets.read_table(ledger.ledger, schema.table(schema.LEDGER, name)))
-    return sheets.read_table(ledger, schema.table(schema.LEDGER, name))
+        raw = sheets.read_table(ledger.ledger, schema.table(schema.LEDGER, name))
+        return ledger.reading.apply(name, schema.standing(name, raw))
+    return schema.standing(name, sheets.read_table(ledger, schema.table(schema.LEDGER, name)))

@@ -777,7 +777,7 @@ function fillOverTime(body: HTMLElement, d: WealthPage) {
 function drawAllocation(body: HTMLElement, d: WealthPage) {
   var grid2 = el("div");
   body.appendChild(grid2);
-  var al = panel(grid2, "Allocation", "Against the targets in allocation_targets. 529s are left out; I-Bonds count as US bonds.");
+  var al = panel(grid2, "Allocation", "What is held against the targets. 529s are left out; I-Bonds count as US bonds.");
   var after = d.allocation.some(function (r) {
     return r.proposedShare != null;
   });
@@ -807,6 +807,11 @@ function drawAllocation(body: HTMLElement, d: WealthPage) {
     );
   });
 
+  var names: Record<string, string> = {};
+  d.allocation.forEach(function (r) {
+    names[r.node] = r.label;
+  });
+  allocationTargetsForm(al, names);
   al.classList.add("w-wide");
   var rb = panel(
     grid2,

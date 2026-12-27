@@ -37,6 +37,10 @@ interface EditorData {
   events: Row[]; // each event with what it cost (owners.py): event_id, name, date, lines, total, by_type, by_line_item
   types: Row[]; // the types the household keeps (linetypes.py): type, asks, lines, total, categories, merchants
   people: Row[]; // the household's people (people.py): person_id, name, role, birth_date, line_items
+  accounts: Row[]; // each account as the ledger has it (editor_accounts)
+  loans: Row[]; // each loan's terms (editor_loans)
+  loanEvents: Row[]; // extra principal, recasts and rate changes in force (editor_loan_events)
+  allocation: Row[]; // the allocation targets in force, a row a node, each with the whole tree on one line
 }
 
 const CHANGE_FORMAT = "household_changes";
@@ -121,6 +125,29 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
     ["txn_id", "document", "link"],
     ["date", "note"],
   ],
+  // one record of a ledger table each (parsers/rowkinds.py)
+  account: [
+    ["account_id", "type"],
+    ["institution", "owner", "tax_treatment", "opened", "closed", "last4", "was"],
+  ],
+  loan: [
+    ["loan_id", "originated", "principal", "rate", "term_months"],
+    ["lender", "escrow", "was"],
+  ],
+  loan_event: [["loan_id", "date", "event", "amount"], []],
+  tax_bill: [
+    ["property_id", "tax_year", "amount_due"],
+    ["assessed", "mill_rate", "total_taxes", "credits", "specials"],
+  ],
+  home_value: [
+    ["property_id", "as_of", "value"],
+    ["source", "note"],
+  ],
+  allocation: [["weights"], ["was"]],
+  grant: [
+    ["grant_id"],
+    ["award_date", "symbol", "award_type", "shares", "first_vest", "vests", "every_months", "grant_price", "expires", "remove"],
+  ],
 };
 
 // every field an edit that replaces a setting can change: its `was` gives them all (WAS_FIELDS in changes.py)
@@ -135,7 +162,151 @@ const WAS_FIELDS: Record<string, string[]> = {
   // a record two people can change: its `was` is the record as the page read it, null for a new one
   event: ["name", "date"],
   person: ["name", "role", "birth_date", "line_items"],
+  account: ["institution", "owner", "type", "tax_treatment", "opened", "closed", "last4", "expected_docs", "max_gap_days"],
+  loan: ["lender", "originated", "principal", "rate", "term_months", "escrow"],
+  allocation: ["weights"],
 };
+
+// what the records of rowkinds.py may hold (the same lists as the ledger's schema and that module)
+const ACCOUNT_TYPES = [
+  "checking",
+  "savings",
+  "credit_card",
+  "brokerage",
+  "retirement",
+  "workplace_plan",
+  "ira",
+  "hsa",
+  "education",
+  "savings_bonds",
+  "loan",
+  "other",
+];
+const TAX_TREATMENTS = ["taxable", "pre_tax", "roth", "hsa", "education", "none"];
+const LOAN_EVENTS = ["prepayment", "recast", "rate_change"];
+const VALUE_SOURCES = ["appraisal", "hand"];
+const VEST_EVERY = ["1", "3", "6", "12"];
+const GRANT_FIELDS = ["award_date", "symbol", "award_type", "shares", "first_vest", "vests", "every_months"];
+const RECORD_ID = /^[a-z][a-z0-9_]{0,59}$/;
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A real day written YYYY-MM-DD. */
+function isDay(text: string): boolean {
+  if (!ISO_DAY.test(text)) return false;
+  const d = new Date(text + "T00:00:00Z");
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === text;
+}
+
+/** An amount of zero or more, as ingest reads one (commas allowed), or null. */
+function amountOf(text: string): number | null {
+  const t = String(text).replace(/,/g, "").trim();
+  if (t === "" || !/^-?\d*\.?\d+$/.test(t)) return null;
+  return Number(t);
+}
+
+/** The allocation tree an edit carries on one line ("stocks=80; us<stocks=100; bonds=20"), or why it is not one. */
+function allocationProblem(text: string): string {
+  const nodes: { node: string; parent: string; weight: number }[] = [];
+  const parts = String(text)
+    .split(";")
+    .map((p) => p.replace(/ /g, ""))
+    .filter(Boolean);
+  for (const part of parts) {
+    const m = /^([A-Za-z_]{1,40})(?:<([A-Za-z_]{1,40}))?=([0-9]+(?:\.[0-9]+)?)$/.exec(part);
+    if (!m) return `${JSON.stringify(part)} is not node=weight or node<parent=weight`;
+    nodes.push({ node: m[1], parent: m[2] || "", weight: Number(m[3]) });
+  }
+  if (!nodes.length) return "no nodes";
+  const names = nodes.map((n) => n.node);
+  const twice = names.filter((n, i) => names.indexOf(n) !== i);
+  if (twice.length) return "named twice: " + Array.from(new Set(twice)).sort().join(", ");
+  const orphans = nodes.filter((n) => n.parent && names.indexOf(n.parent) < 0).map((n) => n.parent);
+  if (orphans.length) return "under a node that is not there: " + Array.from(new Set(orphans)).sort().join(", ");
+  for (const parent of Array.from(new Set(nodes.map((n) => n.parent))).sort()) {
+    const total = nodes.filter((n) => n.parent === parent).reduce((s, n) => s + n.weight, 0);
+    if (Math.abs(total - 100) > 0.01)
+      return `the weights under ${parent || "the top"} add up to ${Number(total.toFixed(4))}, not 100`;
+  }
+  return "";
+}
+
+/** What is wrong with the values of an edit that is one record of a ledger table (rowkinds.py's checks). */
+function recordProblems(edit: Edit): string[] {
+  const out: string[] = [];
+  const f = (name: string) => String(edit[name] ?? "");
+  const days = (names: string[], blank: boolean) =>
+    names.forEach((n) => {
+      if (!(isDay(f(n)) || (blank && !f(n)))) out.push(`${n} is not a date (YYYY-MM-DD)`);
+    });
+  const amounts = (names: string[], blank: boolean) =>
+    names.forEach((n) => {
+      const v = amountOf(f(n));
+      if ((!f(n) && !blank) || (f(n) && (v == null || v < 0))) out.push(`${n} is not an amount`);
+    });
+  if (edit.kind === "account") {
+    if (!RECORD_ID.test(f("account_id"))) out.push("account_id must be lower case letters, digits and _, a letter first");
+    if (ACCOUNT_TYPES.indexOf(f("type")) < 0) out.push(`type must be one of ${ACCOUNT_TYPES.join(", ")}`);
+    if (f("tax_treatment") && TAX_TREATMENTS.indexOf(f("tax_treatment")) < 0)
+      out.push(`tax_treatment must be one of ${TAX_TREATMENTS.join(", ")}`);
+    if (f("last4") && !/^[0-9]{4}$/.test(f("last4"))) out.push("last4 must be four digits");
+    days(["opened", "closed"], true);
+  }
+  if (edit.kind === "loan") {
+    if (!RECORD_ID.test(f("loan_id"))) out.push("loan_id must be lower case letters, digits and _, a letter first");
+    days(["originated"], false);
+    const principal = amountOf(f("principal"));
+    const rate = amountOf(f("rate"));
+    const term = amountOf(f("term_months"));
+    if (principal == null || principal <= 0) out.push("principal must be an amount above zero");
+    if (rate == null || rate < 0 || rate > 30) out.push("rate must be a yearly rate, as a percent (6.5) or a fraction (0.065)");
+    if (term == null || term !== Math.floor(term) || term < 1 || term > 600)
+      out.push("term_months must be a whole number of months, 600 at most");
+    amounts(["escrow"], true);
+  }
+  if (edit.kind === "loan_event") {
+    days(["date"], false);
+    if (LOAN_EVENTS.indexOf(f("event")) < 0) out.push(`event must be one of ${LOAN_EVENTS.join(", ")}`);
+    const amount = amountOf(f("amount"));
+    if (f("amount") && (amount == null || amount <= 0)) out.push("amount must be above zero, or blank to take the event back");
+  }
+  if (edit.kind === "tax_bill") {
+    if (!/^(19|20)[0-9]{2}$/.test(f("tax_year"))) out.push("tax_year is not a year");
+    amounts(["amount_due"], false);
+    amounts(["assessed", "mill_rate", "total_taxes", "credits", "specials"], true);
+  }
+  if (edit.kind === "home_value") {
+    days(["as_of"], false);
+    const value = amountOf(f("value"));
+    if (value == null || value <= 0) out.push("value must be an amount above zero");
+    if (f("source") && VALUE_SOURCES.indexOf(f("source")) < 0) out.push(`source must be one of ${VALUE_SOURCES.join(", ")}`);
+  }
+  if (edit.kind === "allocation") {
+    const why = allocationProblem(f("weights"));
+    if (why) out.push("weights: " + why);
+  }
+  if (edit.kind === "grant") {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(f("grant_id"))) out.push("grant_id must be letters, digits, - and _");
+    if (f("remove") && f("remove") !== "yes") out.push("remove must be yes");
+    if (f("remove") !== "yes") {
+      const missing = GRANT_FIELDS.filter((n) => edit[n] === undefined);
+      missing.forEach((n) => out.push(`missing ${n}`));
+      if (!missing.length) {
+        days(["award_date", "first_vest"], false);
+        days(["expires"], true);
+        if (!/^[A-Za-z0-9][A-Za-z0-9 .\-_/]{0,39}$/.test(f("symbol"))) out.push("symbol is not a ticker");
+        if (!/^[A-Z]{2,5}$/.test(f("award_type"))) out.push("award_type must be capital letters (RSU)");
+        const shares = amountOf(f("shares"));
+        const vests = amountOf(f("vests"));
+        if (shares == null || shares <= 0) out.push("shares must be above zero");
+        if (vests == null || vests !== Math.floor(vests) || vests < 1 || vests > 120)
+          out.push("vests must be a whole number, 120 at most");
+        if (VEST_EVERY.indexOf(f("every_months")) < 0) out.push(`every_months must be one of ${VEST_EVERY.join(", ")}`);
+        amounts(["grant_price"], true);
+      }
+    }
+  }
+  return out;
+}
 
 /** A tab's values (header first) as rows of text by column name; blank rows are skipped. */
 function records(values: unknown[][]): Row[] {
@@ -194,6 +365,10 @@ function editorData(tabs: Record<string, unknown[][]>): EditorData {
     events: drop(tab("events")),
     people: drop(tab("people")),
     types: drop(tab("types")),
+    accounts: drop(tab("editor_accounts")),
+    loans: drop(tab("editor_loans")),
+    loanEvents: drop(tab("editor_loan_events")),
+    allocation: drop(tab("editor_allocation")),
   };
 }
 
@@ -267,6 +442,7 @@ function editProblems(edit: Edit): string[] {
     if (born && !/^\d{4}-\d{2}-\d{2}$/.test(born)) out.push("birth_date is not a date (YYYY-MM-DD)");
     else if (!born && edit.role === "child" && edit.remove !== "TRUE") out.push("a child needs a birth_date");
   }
+  out.push(...recordProblems(edit));
   const yesNo = YES_NO_FIELDS[edit.kind];
   if (yesNo && edit[yesNo] !== undefined && edit[yesNo] !== "yes" && edit[yesNo] !== "no")
     out.push(`${yesNo} ${JSON.stringify(edit[yesNo])} is not yes or no`);
@@ -403,6 +579,20 @@ function editTarget(edit: Edit): string {
       return `medical_line|${f("txn_id")}`;
     case "medical_document": // one paper: its transaction and its link (medical.documents)
       return `medical_document|${f("txn_id")}|${f("link").trim()}`;
+    case "account":
+      return `account|${f("account_id")}`;
+    case "loan":
+      return `loan|${f("loan_id")}`;
+    case "loan_event":
+      return `loan_event|${f("loan_id")}|${f("date")}|${f("event")}`;
+    case "tax_bill":
+      return `tax_bill|${f("property_id")}|${f("tax_year")}`;
+    case "home_value":
+      return `home_value|${f("property_id")}|${f("as_of")}|${f("source") || "hand"}`;
+    case "allocation":
+      return "allocation";
+    case "grant":
+      return `grant|${f("grant_id")}`;
     default:
       return `${edit.kind}|${JSON.stringify(edit)}`;
   }

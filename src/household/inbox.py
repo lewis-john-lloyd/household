@@ -544,14 +544,18 @@ def _read_one(
             ingest.finish_bank_rows(
                 result,
                 f["name"],
-                ingest.named_accounts(ledger_tables.read("accounts"), ledger_tables.read("parameters")),
+                ingest.named_accounts(
+                    schema.standing("accounts", ledger_tables.read("accounts")), ledger_tables.read("parameters")
+                ),
                 received_at,
             )
         if "investment_activity" in result.tables:  # an investment account's history: find its account
             ingest.finish_investment_rows(
                 result,
                 f["name"],
-                ingest.named_accounts(ledger_tables.read("accounts"), ledger_tables.read("parameters")),
+                ingest.named_accounts(
+                    schema.standing("accounts", ledger_tables.read("accounts")), ledger_tables.read("parameters")
+                ),
                 received_at,
             )
         if result.check is not None:  # rows that must fit the ledger as it stands (a change set)
@@ -588,7 +592,10 @@ def _read_one(
         if "doc_id" in tables[name].columns:
             rows["doc_id"] = doc_id
         existing = ledger_tables.read(name)
-        staged[name] = (rows, fresh_rows(rows, existing, result.keys[name]))
+        # where a later row replaces an earlier one, a row is new unless it repeats the one that stands: going
+        # back to an older value is a change too
+        in_force = schema.standing(name, existing, schema.REPLACED_BY_KEY)
+        staged[name] = (rows, fresh_rows(rows, in_force, result.keys[name]))
         overlaps |= overlapping_docs(rows, existing, result.keys[name])
     if staged and all(new.empty for _, new in staged.values()):
         summary.update(

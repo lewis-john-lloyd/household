@@ -101,15 +101,15 @@ function setView(next: string) {
       "view-flows",
       "view-books",
       "view-budget",
-      "view-investments",
-      "view-equity",
-      "view-retirement",
+      "view-pay",
+      "view-wealth",
       "view-home",
       "view-taxes",
-      "view-jobs",
+      "view-setup",
     ],
-    "view-" + (view === "edit" ? EDIT_HOME[editTab] || "books" : view === "flows" && flowsTab === "search" ? "books" : view),
+    "view-" + topOf(),
   );
+  drawGroupTabs();
   if (view === "edit") drawEditTabs();
   byId("status").hidden = view !== "status";
   byId("flows").hidden = view !== "flows";
@@ -150,22 +150,17 @@ google.charts.setOnLoadCallback(function () {
     setView("budget");
   });
   byId("view-taxes").addEventListener("click", function () {
+    if (taxView === "nextyear") taxView = ""; // Next year is a part of Pay: Taxes opens on its own first part
     setView("taxes");
-  });
-  byId("view-investments").addEventListener("click", function () {
-    setView("investments");
-  });
-  byId("view-retirement").addEventListener("click", function () {
-    setView("retirement");
   });
   byId("view-home").addEventListener("click", function () {
     setView("home");
   });
-  byId("view-equity").addEventListener("click", function () {
-    setView("equity");
-  });
-  byId("view-jobs").addEventListener("click", function () {
-    setView("jobs");
+  // a page made of whole views or of editor parts opens on the first of them, as its tabs are ordered
+  ["pay", "wealth", "setup"].forEach(function (page) {
+    byId("view-" + page).addEventListener("click", function () {
+      openPart(page, partsInOrder(page)[0][0]);
+    });
   });
   // the parts of Budget, Status and Cashflow, from the one list the editor's submenu uses too
   [
@@ -258,11 +253,21 @@ function openFrom(location: PageLocation | null) {
   if (
     p.view === "taxes" &&
     p.tab &&
-    PAGE_PARTS.taxes.some(function (t) {
-      return t[0] === p.tab;
-    })
+    (p.tab === "nextyear" || // a part of Pay now, still opened by the link that names it under Taxes
+      PAGE_PARTS.taxes.some(function (t) {
+        return t[0] === p.tab;
+      }))
   )
     taxView = p.tab;
+  // ?view=pay (or wealth, setup) opens the page, at ?tab= when it names one of its parts, else at its first
+  if (p.view === "pay" || p.view === "wealth" || p.view === "setup") {
+    var parts = partsInOrder(p.view);
+    var named = parts.filter(function (t) {
+      return t[0] === p.tab || t[0] === "edit:" + p.tab;
+    })[0];
+    openPart(p.view, (named || parts[0])[0]);
+    return;
+  }
   if (p.view === "home" && p.tab && ["overview", "taxes", "mortgage", "terms", "improvements", "tests"].indexOf(p.tab) >= 0)
     homeView = p.tab;
   if (

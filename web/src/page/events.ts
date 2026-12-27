@@ -78,7 +78,7 @@ function drawEvents(body: HTMLElement) {
     },
     empty:
       "Choose an event to see what it cost, or add one. Tag its lines on a line's own page, or many at once in " +
-      "Search's bulk edit, where a budget line and an event can be set together.",
+      "Search's bulk edit, where a line item and an event can be set together.",
     none:
       "No events yet. Add one (a trip, a tournament, a party), then tag its lines in Search: find them, open Bulk " +
       "edit and choose the event.",

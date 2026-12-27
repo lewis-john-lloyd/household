@@ -30,10 +30,12 @@ function drawEquity() {
     body.appendChild(
       el(
         "p",
-        "No grants yet. Copy the award page (each grant and its vesting schedule) as text into the inbox, then run " + "compute.",
+        "No grants yet. Copy the award page (each grant and its vesting schedule) as text into the inbox, then run " +
+          "compute, or add a grant below.",
         "support",
       ),
     );
+    grantForms(body, [], drawEquity);
     return;
   }
   d.symbols.forEach(function (s) {
@@ -58,6 +60,21 @@ function drawEquity() {
     );
     body.appendChild(box);
   });
+  // the rate vests are withheld at, beside the vests it applies to (the same elections as Taxes' plan shows)
+  var held = el("section", null, "panel w-wide");
+  held.appendChild(el("h3", "Withholding on vests"));
+  var ran = (d.plan || []).filter(function (p) {
+    return p.vest_rate !== "" && p.vest_rate !== undefined;
+  })[0];
+  held.appendChild(vestElectionBox(ran ? Number(ran.vest_rate) : null, drawEquity, "vest-elections-pay"));
+  body.appendChild(held);
+  grantForms(
+    body,
+    d.grants.map(function (g) {
+      return { id: g.grant_id };
+    }),
+    drawEquity,
+  );
 }
 
 var SHARE_AWARD_TYPES = ["RSU", "PSU", "RS"]; // schwab_awards.SHARE_AWARDS: shares delivered at vest, so a vest is pay

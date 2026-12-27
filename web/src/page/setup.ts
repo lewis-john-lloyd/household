@@ -1,0 +1,255 @@
+// Setup: how the household is set up, opened from the header. Household (people.ts) and Settings (edittabs.ts)
+// are drawn by their own modules; here are the accounts as the ledger has them, and who may use the views.
+
+var ACCOUNT_TYPE_WORDS: Record<string, string> = {
+  checking: "Checking",
+  savings: "Savings",
+  credit_card: "Credit card",
+  brokerage: "Brokerage",
+  retirement: "Retirement account",
+  workplace_plan: "Workplace plan",
+  ira: "IRA",
+  hsa: "HSA",
+  education: "Education (529)",
+  savings_bonds: "Savings bonds",
+  loan: "Loan",
+  other: "Other",
+};
+var TAX_TREATMENT_WORDS: Record<string, string> = {
+  "": "Not said",
+  taxable: "Taxable",
+  pre_tax: "Pre-tax",
+  roth: "Roth",
+  hsa: "HSA",
+  education: "Education",
+  none: "None",
+};
+var ACCOUNT_FIELDS = ["institution", "owner", "type", "tax_treatment", "opened", "closed", "last4"];
+
+function accountTarget(id: string) {
+  return editTarget({ kind: "account", account_id: id });
+}
+
+// The account as the page read it from the ledger, which a save holds against the ledger as it stands: null
+// for a new one. What the views do not change (the files expected of it) rides along.
+function accountWas(id: string): Record<string, string> | null {
+  var r = ((editor && editor.accounts) || []).filter(function (x) {
+    return x.account_id === id;
+  })[0];
+  if (!r) return null;
+  var was: Record<string, string> = {};
+  WAS_FIELDS.account.forEach(function (f) {
+    was[f] = f === "opened" || f === "closed" ? (r[f] || "").slice(0, 10) : r[f] || "";
+  });
+  return was;
+}
+
+// The accounts as they stand with the edits in hand: a changed one in its place, a new one at the end.
+function accountsNow(): (Row & { unrun: Unrun })[] {
+  var rows = ((editor && editor.accounts) || []).map(function (r) {
+    var out: Row & { unrun: Unrun } = Object.assign({}, r, { unrun: "" as Unrun });
+    out.opened = (r.opened || "").slice(0, 10);
+    out.closed = (r.closed || "").slice(0, 10);
+    return out;
+  });
+  editsInHand().forEach(function (h) {
+    var e = h.edit;
+    if (e.kind !== "account") return;
+    var at = rows.filter(function (r) {
+      return r.account_id === e.account_id;
+    })[0];
+    if (!at) {
+      at = { account_id: e.account_id, unrun: "" as Unrun } as Row & { unrun: Unrun };
+      rows.push(at);
+    }
+    ACCOUNT_FIELDS.forEach(function (f) {
+      at[f] = e[f] || "";
+    });
+    at.unrun = h.saved ? "saved" : "staged";
+  });
+  return rows;
+}
+
+function drawAccountsList(body: HTMLElement) {
+  masterDetail(body, {
+    items: accountsNow(),
+    noun: "accounts",
+    unit: ["account", "accounts"],
+    key: function (a) {
+      return a.account_id;
+    },
+    title: function (a) {
+      return pretty(a.account_id);
+    },
+    sub: function (a) {
+      return [ACCOUNT_TYPE_WORDS[a.type] || a.type, a.institution, a.owner ? "for " + a.owner : ""].filter(Boolean).join(" · ");
+    },
+    section: function (a) {
+      return a.closed && a.closed <= today() ? "Closed" : "Open";
+    },
+    staged: function (a) {
+      return changeNote(accountTarget(a.account_id));
+    },
+    empty: "Choose an account to change what the ledger says of it, or add one.",
+    none: "No accounts yet. Add each account whose statements or downloads the inbox will be given.",
+    add: [
+      {
+        label: "Add an account",
+        form: function (panel, done) {
+          panel.appendChild(accountForm(null, done));
+        },
+      },
+    ],
+    detail: function (a, panel, done) {
+      var kind = el("span", ACCOUNT_TYPE_WORDS[a.type] || a.type);
+      facts(panel, [
+        ["Kind", unrunMark(kind, a.unrun)],
+        ["With", a.institution || "Not said"],
+        ["Whose", a.owner || "Not said"],
+        ["Taxed as", TAX_TREATMENT_WORDS[a.tax_treatment || ""] || a.tax_treatment],
+        ["Opened", a.opened ? longDay(a.opened) : "Not said"],
+        ["Closed", a.closed ? longDay(a.closed) : "Open"],
+      ]);
+      var change = section(panel, "What the ledger says of it");
+      change.appendChild(accountForm(a, done));
+    },
+  });
+}
+
+// A new account, or what the ledger says of one. An account is never removed, since its lines stay in the
+// books: it is closed from a day, after which no download is expected of it.
+function accountForm(a: Row | null, done: () => void) {
+  var form = el("form", null, "edit");
+  var id = a ? null : field(form, "Its id", textInput("", "", "checking"));
+  if (id)
+    form.appendChild(
+      el("p", "Lower case letters, digits and _: the name its lines carry everywhere. It can't be changed later.", "support"),
+    );
+  var kind = field(form, "Kind", choice(ACCOUNT_TYPES, a ? a.type : "checking", ACCOUNT_TYPE_WORDS));
+  var bank = field(form, "With", textInput(a ? a.institution : "", "wide", "the bank or broker"));
+  var whose = field(form, "Whose", textInput(a ? a.owner : "", "", "a person's id, or joint"));
+  var taxed = field(form, "Taxed as", choice([""].concat(TAX_TREATMENTS), a ? a.tax_treatment || "" : "", TAX_TREATMENT_WORDS));
+  var opened = field(form, "Opened", dateInput(a ? a.opened : ""));
+  var closed = field(form, "Closed", dateInput(a ? a.closed : ""));
+  var last4 = field(form, "Last four digits", textInput(a ? a.last4 : "", "", "as its files name it"));
+  last4.inputMode = "numeric";
+  last4.maxLength = 4;
+  form.appendChild(
+    el("p", "The last four digits are how a card's lines and files are matched to it. Leave blank when it has none.", "support"),
+  );
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var keep = el("button", a ? "Keep" : "Add account", "filled");
+  keep.type = "submit";
+  actions.appendChild(keep);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    var key = a ? a.account_id : id!.value.trim();
+    var edit: Edit = { kind: "account", account_id: key, type: kind.value, was: accountWas(key) };
+    var given: Record<string, string> = {
+      institution: bank.value.trim(),
+      owner: whose.value.trim().toLowerCase(),
+      tax_treatment: taxed.value,
+      opened: opened.value,
+      closed: closed.value,
+      last4: last4.value.trim(),
+    };
+    Object.keys(given).forEach(function (f) {
+      if (given[f]) edit[f] = given[f];
+    });
+    if (
+      !a &&
+      accountsNow().some(function (x) {
+        return x.account_id === key;
+      })
+    ) {
+      error.textContent = "There is already an account with that id.";
+      return;
+    }
+    var wrong = editProblems(edit);
+    if (wrong.length) {
+      error.textContent = sentence(wrong[0]);
+      return;
+    }
+    if (given.closed && given.opened && given.closed < given.opened) {
+      error.textContent = "It can't be closed before it was opened.";
+      return;
+    }
+    if (
+      a &&
+      a.type === kind.value &&
+      ACCOUNT_FIELDS.every(function (f) {
+        return f === "type" || (a[f] || "") === (given[f] || "");
+      })
+    ) {
+      error.textContent = "Nothing changed.";
+      return;
+    }
+    stage(
+      edit,
+      "account " +
+        pretty(key) +
+        ": " +
+        ACCOUNT_TYPE_WORDS[kind.value].toLowerCase() +
+        (given.closed ? ", closed " + given.closed : ""),
+    );
+    if (!a) selected[editTab] = key;
+    done();
+  };
+  if (a) {
+    var target = accountTarget(a.account_id);
+    if (staged[target])
+      actions.appendChild(
+        button(
+          "Undo",
+          function () {
+            unstage(target);
+            done();
+          },
+          "text",
+        ),
+      );
+  }
+  form.appendChild(actions);
+  form.appendChild(error);
+  return form;
+}
+
+// A reason an edit is refused, as a sentence for a form: "closed is not a date (YYYY-MM-DD)" reads as one.
+function sentence(reason: string) {
+  var s = reason.replace(/_/g, " ");
+  return s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? "" : ".");
+}
+
+// Who can use the views: shown, never changed here. The list is the lock on the views, kept where only the
+// owner of the script can reach it, so nothing a page does can open it to someone else.
+function drawAccess(body: HTMLElement) {
+  var box = el("section", null, "panel access");
+  box.appendChild(el("h2", "Who can use these views"));
+  var list = el("ul", null, "access-list");
+  list.appendChild(el("li", "Loading…"));
+  box.appendChild(list);
+  box.appendChild(
+    el(
+      "p",
+      "Only these Google accounts get a page or an answer; anyone else is refused before anything is read. To add or " +
+        "remove one, open the script behind the views, Project Settings, Script properties, and change VIEWS_USERS " +
+        "(emails separated by commas). It is kept there, out of reach of the views themselves, because it is the lock on them.",
+      "support",
+    ),
+  );
+  body.appendChild(box);
+  cachedCall(
+    "getAccess",
+    [],
+    function (access) {
+      list.textContent = "";
+      access.users.forEach(function (email) {
+        var li = el("li", email);
+        if (email === access.you) li.appendChild(el("span", " (you)", "support"));
+        list.appendChild(li);
+      });
+    },
+    "edit-body",
+  );
+}

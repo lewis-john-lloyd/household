@@ -241,13 +241,13 @@ var REVIEW_FIELDS: ListField<Row>[] = [
   {
     key: "kind",
     label: "Kind",
-    hint: "a merchant, a single line, or which budget line something belongs to",
+    hint: "a merchant, a single line, or which line item something belongs to",
     kind: "choice",
     group: true,
     choices: [
       ["payee", "Merchant"],
       ["line", "Single line"],
-      ["owner", "Which budget line"],
+      ["owner", "Which line item"],
     ],
     of: function (r) {
       return reviewWho(r) ? "owner" : r.kind === "line" ? "line" : "payee";
@@ -280,7 +280,7 @@ function drawReview(body: HTMLElement) {
       );
     },
     section: function (r) {
-      return reviewWho(r) ? "Which budget line" : r.kind === "line" ? "Single lines" : "Merchants";
+      return reviewWho(r) ? "Which line item" : r.kind === "line" ? "Single lines" : "Merchants";
     },
     staged: function (r) {
       return changeNote(reviewTarget(r));
@@ -651,7 +651,7 @@ function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
   form.onsubmit = function (e) {
     e.preventDefault();
     if (!pick.value) {
-      error.textContent = "Choose the budget line.";
+      error.textContent = "Choose the line item.";
       return;
     }
     var owner = pick.value;
@@ -756,7 +756,7 @@ function whoseLines(r: Row, panel: HTMLElement, done: () => void) {
       section(
         box,
         lines.length === 1 ? "1 line" : lines.length + " lines",
-        "Say which budget line each line belongs to, and the event it was part of if any; a line left on (choose) stays a question.",
+        "Say which line item each line belongs to, and the event it was part of if any; a line left on (choose) stays a question.",
       );
       var form = el("form", null, "edit");
       // each line its facts on one row and its two answers under them, so a phone shows both
@@ -771,7 +771,7 @@ function whoseLines(r: Row, panel: HTMLElement, done: () => void) {
         var answers = el("div", null, "whose-answers");
         var now = edited("line|" + l.id + "|owner");
         var pick = ownerChoice(now ? String(now.edit.value) : "");
-        pick.setAttribute("aria-label", "Which budget line for " + l.payee + " on " + l.date);
+        pick.setAttribute("aria-label", "Which line item for " + l.payee + " on " + l.date);
         answers.appendChild(pick);
         var tag = edited("line|" + l.id + "|event");
         var event = eventChoice(l.date, tag ? String(tag.edit.value) : "");
@@ -792,7 +792,7 @@ function whoseLines(r: Row, panel: HTMLElement, done: () => void) {
               return p.pick.value;
             });
             if (!chosen.length) {
-              error.textContent = "Say the budget line for at least one line.";
+              error.textContent = "Say the line item for at least one line.";
               return;
             }
             chosen.forEach(function (p) {
@@ -1063,13 +1063,44 @@ function drawRules(body: HTMLElement) {
   });
 }
 
+// The groups the settings are listed under, in the engine's order (settings.GROUPS); one with no group yet
+// (a run before groups were published) falls under Other.
+var SETTING_GROUPS = [
+  "Pay and withholding",
+  "Taxes and benefits",
+  "Books",
+  "Home",
+  "Investments and equity",
+  "Retirement",
+  "Email and alerts",
+  "The views",
+  "Other",
+];
+// Settings kept where the thing they describe is, and so left out of the list: a bank's or a store's word for a
+// category is on that category (Books, Categories).
+var SETTINGS_ELSEWHERE = ["bank_word:", "store_word:"];
+
+function settingGroup(p: Row): string {
+  return SETTING_GROUPS.indexOf(p.group) >= 0 ? p.group : "Other";
+}
+
 function drawSettings(body: HTMLElement) {
+  var listed = editor!.parameters
+    .filter(function (p) {
+      return !SETTINGS_ELSEWHERE.some(function (prefix) {
+        return p.key.indexOf(prefix) === 0;
+      });
+    })
+    .sort(function (a, b) {
+      return SETTING_GROUPS.indexOf(settingGroup(a)) - SETTING_GROUPS.indexOf(settingGroup(b)) || a.key.localeCompare(b.key);
+    });
   masterDetail(body, {
-    items: editor!.parameters,
+    items: listed,
     noun: "settings",
     key: function (p) {
       return p.key;
     },
+    section: settingGroup,
     title: function (p) {
       return p.key;
     },

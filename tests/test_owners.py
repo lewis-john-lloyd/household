@@ -305,7 +305,7 @@ def test_an_answer_that_can_no_longer_be_used_is_passed_over_and_said():
     decided = owner_decisions(("WILLOW ST", "misc"))
     household = HOUSEHOLD | {
         "default_owner": "hobby",
-        "retired_categories": "misc, travel",
+        "retired_categories": "misc, trips",
         "owners": "kids, gifts, family",
     }
     effective = compute.effective_transactions(frame(history() + rows), corrected)
@@ -317,7 +317,7 @@ def test_an_answer_that_can_no_longer_be_used_is_passed_over_and_said():
     assert out.at["t3", "splits"] == "hobby -30.00; household -10.00"
     said = owners.problems(effective, decided, household, CATEGORIES, None)
     assert said == [
-        "retired_categories names travel, not a category in the ledger: it does nothing until it is one",
+        "retired_categories names trips, not a category in the ledger: it does nothing until it is one",
         "default_owner is hobby, which a line can't be given to: lines with no owner are asked about",
         "owners names gifts, which a line can't be given to",
         "1 merchants' standing owners are no longer line items a line can be given to, so their lines are asked "

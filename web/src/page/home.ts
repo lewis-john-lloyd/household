@@ -180,6 +180,7 @@ function drawOneHome(body: HTMLElement, d: HomePage, h: Home, line: Record<strin
       et.row([e.source.replace(/_/g, " "), money.format(e.value), longDate(e.asOf)]);
     });
   }
+  homeValueForm(body, h);
 }
 
 function drawHomeTaxes(body: HTMLElement, d: HomePage, h: Home) {
@@ -227,6 +228,7 @@ function drawHomeTaxes(body: HTMLElement, d: HomePage, h: Home) {
     });
     body.appendChild(tx);
   }
+  homeTaxForms(body, d, h);
 }
 
 // A loan's value as its kind says: money, a rate in percent, a date, a month, a term in months, or text.
@@ -251,14 +253,18 @@ function drawLoanTerms(body: HTMLElement, d: HomePage, loans: HomeLine[]) {
     var facts = (d.loans || []).filter(function (x) {
       return x.loan === id;
     });
-    if (!facts.length) return;
+    any = true;
+    if (!facts.length) {
+      loanForms(body, id);
+      return;
+    }
     var box = el("section", null, "panel w-wide");
     box.appendChild(el("h3", "The loan" + (ids.length > 1 ? ": " + id : "")));
     box.appendChild(
       el(
         "p",
-        "Its terms from the ledger's loans row and its facts (the closing disclosure's, a servicer's " +
-          "letters: add more with a loan_facts file in the inbox), and where the schedule stands.",
+        "Its terms and its facts (the closing disclosure's, a servicer's letters: add more with a " +
+          "loan_facts file in the inbox), and where the schedule stands. The terms are changed below.",
         "support",
       ),
     );
@@ -281,7 +287,7 @@ function drawLoanTerms(body: HTMLElement, d: HomePage, loans: HomeLine[]) {
     });
     box.appendChild(grid);
     body.appendChild(box);
-    any = true;
+    loanForms(body, id);
   });
   if (!any) empty(body, "No loan on this home.");
 }

@@ -54,7 +54,8 @@ def home(year, loans, events, properties, values, bills, params, today):
     of any typed estimate. mortgage_interest is the loan schedule's interest for the year's payments on the
     loans a home names, within the debt limit (mortgage.interest_paid): the whole year's, known in January.
     real_estate_tax is the tax bill counted in the year (house.tax_paid), estimated from the assessment until
-    it is billed, in the year billed unless property_tax_paid_next_year is set."""
+    it is billed, in the year it was paid when a day is recorded for it (property_tax_paid:<tax year>), else
+    in its own year."""
     out = {}
     if properties is None or properties.empty:
         return out
@@ -71,8 +72,8 @@ def home(year, loans, events, properties, values, bills, params, today):
                     f"and interest counts on the first {limit:,}"
                 )
             out["mortgage_interest"] = (counts, LOAN, detail)
-    later = settings.value(params, "property_tax_paid_next_year").upper() == "TRUE"
-    known = house.tax_paid(house.taxes(properties, values, bills, today), year, later)
+    paid = house.paid_days(settings.household(params))
+    known = house.tax_paid(house.taxes(properties, values, bills, today), year, paid)
     if known and known[0]:
         amount, bill, basis = known
         how = "as billed" if basis == "billed" else "estimated from the assessment until it is billed"
@@ -80,7 +81,7 @@ def home(year, loans, events, properties, values, bills, params, today):
             amount,
             BILL,
             f"the {bill} tax bill, {how}, less its special charges; it counts in {year}, "
-            + ("paid by the January due date" if later else "the year it is billed"),
+            + ("the year it was paid" if any(y in paid for y in bill.split(", ")) else "the year it is billed"),
         )
     return out
 

@@ -182,9 +182,17 @@ function drawFlows(result: Answer<"getFlows">) {
     note.textContent = "";
     return;
   }
-  var label: Record<string, string> = {}; // each node shows its total after its name
+  // each node shows its name as every page writes one, and its total; two nodes that would read alike keep
+  // the names they are stored under, since the chart knows a node by what it shows
+  var label: Record<string, string> = {};
+  var shown: Record<string, number> = {};
   result.totals.forEach(function (t) {
-    label[t.name] = t.name + "  " + money.format(t.total);
+    var words = pretty(t.name) + "  " + money.format(t.total);
+    shown[words] = (shown[words] || 0) + 1;
+  });
+  result.totals.forEach(function (t) {
+    var words = pretty(t.name) + "  " + money.format(t.total);
+    label[t.name] = shown[words] > 1 ? t.name + "  " + money.format(t.total) : words;
   });
   var data = new google.visualization.DataTable();
   data.addColumn("string", "From");
@@ -193,7 +201,7 @@ function drawFlows(result: Answer<"getFlows">) {
   data.addColumn({ type: "string", role: "tooltip" });
   data.addRows(
     result.rows.map(function (r) {
-      return [label[r[0]], label[r[1]], r[2], r[0] + " → " + r[1] + ": " + money.format(r[2])];
+      return [label[r[0]], label[r[1]], r[2], pretty(r[0]) + " → " + pretty(r[1]) + ": " + money.format(r[2])];
     }),
   );
   var named: Record<string, string> = {}; // a node's label back to its name, for a click on it
@@ -282,7 +290,7 @@ function openFlowLines(name: string, amount: number) {
     pretty(name),
     (average ? "Each month of " + whole + " on average: " : periodName(whole) + ": ") +
       money.format(amount) +
-      (byGroup ? ", every category in the group." : byType ? ", whatever budget line paid." : ".") +
+      (byGroup ? ", every category in the group." : byType ? ", whatever line item paid." : ".") +
       (average ? " These are the year's lines; the average is a twelfth of them." : ""),
   );
   var box = el("div", "Loading…", "drawer-section support");

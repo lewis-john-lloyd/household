@@ -339,19 +339,25 @@ def test_compute_lists_what_its_checks_found_for_the_status_page(session, monkey
     assert {"title": "Review questions", "detail": "Books upkeep", "link": ""} in unassigned
     assert len({t["title"] for t in unassigned}) == len(unassigned) == result["alerts_unassigned"]
     # each thing as the Status page shows it: what it is, what about it, and where it opens
+    PAID, NET = "$" + "90.00", "$" + "80.00"  # money as a sentence has it (logs.dollars)
     assert summary["things"] == {
         "stubs_missing": [
-            {"title": "sam, Acme Widgets", "date": "2001-03-02", "detail": "paid 90.00 into checking", "link": "txn:t9"}
+            {
+                "title": "sam, Acme Widgets",
+                "date": "2001-03-02",
+                "detail": f"paid {PAID} into checking",
+                "link": "txn:t9",
+            }
         ],
         "pay_not_deposited": [
             {
                 "title": "alex, Acme Widgets",
                 "date": "2001-02-16",
-                "detail": "net pay of 80.00 never arrived in an account",
+                "detail": f"net pay of {NET} never arrived in an account",
                 "link": "",
             }
         ],
-        "funds_unclassified": [{"title": "PAGEX", "detail": "2,000 in brokerage, ira", "link": ""}],
+        "funds_unclassified": [{"title": "PAGEX", "detail": "$" + "2,000 in brokerage, ira", "link": ""}],
     }
     # and the release that made these reports, from each stage
     assert summary["version"] == household.__version__

@@ -383,6 +383,9 @@ def summary(year, scenario, jobs, pay_rows, month_rows):
     return out
 
 
+STATUTORY_VEST_RATE = 0.22  # the federal flat rate on supplemental pay up to a million, with no election
+
+
 def plan(year, law_year, jobs, held, price, spending, start_cash=0.0):
     """(paychecks, months, summary) tables for both scenarios."""
     pay, by_month, said = [], [], []
@@ -438,7 +441,7 @@ def _age_at_year_end(born, year):
         return None
 
 
-def jobs_from(paystubs, params, year, vests=None, comp_events=None):
+def jobs_from(paystubs, params, year, vests=None, comp_events=None, births=None):
     """(jobs, assumption rows, notes) for next year (year), from each adult's latest regular paycheck."""
     notes, said = [], []
     limits, source = taxdata.plan_limits(year)
@@ -452,10 +455,8 @@ def jobs_from(paystubs, params, year, vests=None, comp_events=None):
     backtest, wi_backtest = withholding.backtest(stubs), wisconsin.backtest(stubs)
     latest = str(stubs["pay_date"].astype(str).max())[:10]
     household = settings.household(params)
-    # the election in force as the year opens, else the rate planned before any was recorded
-    rate = projection.rate_on(
-        projection.vest_rates(household), f"{year}-01-01", settings.number(params, "planned_supplemental_rate", 0.35)
-    )
+    # the election in force as the year opens, else the flat rate the law sets for pay like a vest
+    rate = projection.rate_on(projection.vest_rates(household), f"{year}-01-01", STATUTORY_VEST_RATE)
 
     def assume(key, person, value, setting, about):
         said.append({"year": year, "key": key, "person": person, "value": value, "setting": setting, "about": about})
@@ -508,7 +509,7 @@ def jobs_from(paystubs, params, year, vests=None, comp_events=None):
         wi_settings = wi.iloc[-1]["settings"] if len(wi) else None
         state = cur(stub, "tax", contains=projection._is("state income", "wi"))
         limit = float(limits["elective_deferral_402g"])
-        age = _age_at_year_end(household.get(f"birth_date:{person}", ""), year)
+        age = _age_at_year_end((births or {}).get(str(person).lower(), ""), year)
         extra = (
             "catch_up_60_63"
             if age is not None and 60 <= age <= 63
@@ -624,7 +625,7 @@ def jobs_from(paystubs, params, year, vests=None, comp_events=None):
     return jobs, said, notes
 
 
-def build(paystubs, params, vests=None, open_lots=None, symbols=(), spending_year=0.0, comp_events=None):
+def build(paystubs, params, vests=None, open_lots=None, symbols=(), spending_year=0.0, comp_events=None, births=None):
     """(paychecks, months, summary, assumptions, notes) for the year after the latest pay stub's, both
     scenarios. spending_year: what the household spent over the last 12 full months, when no setting says a
     month's."""
@@ -637,7 +638,7 @@ def build(paystubs, params, vests=None, open_lots=None, symbols=(), spending_yea
     if paystubs is None or paystubs.empty:
         return (*empty, [])
     year = int(str(paystubs["pay_date"].astype(str).max())[:4]) + 1
-    jobs, said, notes = jobs_from(paystubs, params, year, vests, comp_events)
+    jobs, said, notes = jobs_from(paystubs, params, year, vests, comp_events, births)
     if not jobs:
         return (*empty, notes)
     law_year = year if year in taxdata.PARAMS else max(y for y in taxdata.PARAMS if y <= year)

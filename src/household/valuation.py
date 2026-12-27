@@ -38,7 +38,7 @@ from typing import Any
 
 import pandas as pd
 
-from . import logs, settings
+from . import logs, people, settings
 from .legacy_investments import LEGACY_DOC
 from .prices import month_ends
 
@@ -122,13 +122,12 @@ def owner_group(owner, adults):
     return o if o in adults or o == "joint" else "kids"
 
 
-def adults(params=None, paystubs=None):
-    """The household's adults, lower case: the household_adults setting (names separated by commas), else
-    the people on pay stubs."""
-    if params is not None and len(params):
-        names = [n.strip().lower() for n in str(settings.value(params, "household_adults")).split(",") if n.strip()]
-        if names:
-            return tuple(names)
+def adults(folks=None, paystubs=None):
+    """The household's adults, lower case: the adults among the household's people (people.py, a person's id
+    being the name accounts and pay stubs know them by), else the people on pay stubs."""
+    names = people.adults(folks)
+    if names:
+        return names
     if paystubs is not None and len(paystubs):
         return tuple(sorted({str(p).strip().lower() for p in paystubs["person"] if str(p).strip()}))
     return ()

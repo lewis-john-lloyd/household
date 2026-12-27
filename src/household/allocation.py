@@ -162,6 +162,40 @@ def tree(targets: DataFrame, today: str) -> list[Node]:
     ]
 
 
+TEXT_PART = re.compile(r"^([A-Za-z_]{1,40})(?:<([A-Za-z_]{1,40}))?=([0-9]+(?:\.[0-9]+)?)$")
+
+
+def as_text(nodes: Sequence[Node]) -> str:
+    """The tree on one line, as an edit carries it: "stocks=80; us_stocks<stocks=75; bonds=20" (a node, the
+    node it is under when it has one, and its weight there)."""
+    return "; ".join(f"{n}<{p}={w:g}" if p else f"{n}={w:g}" for n, p, w in nodes)
+
+
+def from_text(text: str) -> list[Node]:
+    """as_text read back. ValueError says what is wrong: a part that is not a node and a weight, a node named
+    twice or under a node the line does not have, or weights under one node that do not add up to 100."""
+    nodes: list[Node] = []
+    for part in [p.strip() for p in str(text).split(";") if p.strip()]:
+        m = TEXT_PART.match(part.replace(" ", ""))
+        if not m:
+            raise ValueError(f"{part!r} is not node=weight or node<parent=weight")
+        nodes.append((m.group(1), m.group(2) or "", float(m.group(3))))
+    names = [n for n, _, _ in nodes]
+    if not nodes:
+        raise ValueError("no nodes")
+    twice = sorted({n for n in names if names.count(n) > 1})
+    if twice:
+        raise ValueError("named twice: " + ", ".join(twice))
+    orphans = sorted({p for _, p, _ in nodes if p and p not in names})
+    if orphans:
+        raise ValueError("under a node that is not there: " + ", ".join(orphans))
+    for parent in sorted({p for _, p, _ in nodes}):
+        total = sum(w for _, p, w in nodes if p == parent)
+        if abs(total - 100) > 0.01:
+            raise ValueError(f"the weights under {parent or 'the top'} add up to {total:g}, not 100")
+    return nodes
+
+
 def leaf_shares(nodes: Sequence[Node]) -> tuple[dict[str, float], dict[str, float]]:
     """{leaf: share of the whole} from a tree: each node's weight normalized among its siblings, times its
     parent's share."""

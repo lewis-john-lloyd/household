@@ -94,53 +94,6 @@ BY_LINE = ("paypal", "venmo", "apple", "google")
 # about once like any other, where a bank's debit to PayPal ("PAYPAL INST XFER") names no one
 NAMES_MERCHANT = re.compile(r"^PAYPAL\s?\*\s*[A-Z]")
 
-# the bank's category (USAA's CSV) to a household category, for guesses only
-BANK_HINTS = {
-    "groceries": "food",
-    "fast food": "restaurant",
-    "restaurants": "restaurant",
-    "food & dining": "restaurant",
-    "coffee shops": "restaurant",
-    "alcohol & bars": "booze",
-    "gas": "petrol",
-    "pharmacy": "medical",
-    "doctor": "medical",
-    "dentist": "dental",
-    "clothing": "clothing",
-    "mortgage & rent": "mortgage",
-    "mortgage payment": "mortgage",
-    "life insurance": "insurance",
-    "health insurance": "insurance",
-    "interest income": "interest",
-    "paycheck": "pay",
-    "income": "pay",
-    "bonus": "pay",
-    "tuition": "tuition",
-    "education": "tuition",
-    "babysitter & daycare": "childcare",
-    "kids activities": "camps",
-    "mobile phone": "phone",
-    "television": "media",
-    "newspapers & magazines": "media",
-    "books": "media",
-    "music": "media",
-    "pet food & supplies": "pets",
-    "veterinary": "pets",
-    "lawn & garden": "garden",
-    "furnishings": "furnishing",
-    "home improvement": "maintenance",
-    "gifts & donations": "charity",
-    "federal tax": "taxes",
-    "state tax": "taxes",
-    "hotel": "travel",
-    "travel": "travel",
-    "rental car & taxi": "travel",
-    "movies & dvds": "culture",
-    "amusement": "culture",
-    "arts": "culture",
-}
-
-
 # --- payee keys ---------------------------------------------------------------------------------
 
 
@@ -378,12 +331,19 @@ def training_set(df, exclude=()):
     return labeled, weights
 
 
+def settings_key(text):
+    """A bank's or a store's word as a setting names it: lower case, every other character _."""
+    return re.sub(r"[^a-z0-9]+", "_", str(text).lower()).strip("_")
+
+
 # --- categorize ---------------------------------------------------------------------------------
 
 
-def _bank_hint(note):
+def _bank_hint(note, words):
+    """The category the household says the bank's own word for a line is a guess for (settings.words under
+    bank_word:), from a note that ends in that word after a |; "" when it says none."""
     parts = str(note).split("|")
-    return BANK_HINTS.get(parts[-1].strip().lower(), "") if len(parts) > 1 else ""
+    return (words or {}).get(settings_key(parts[-1]), "") if len(parts) > 1 else ""
 
 
 def _covers(span, date):
@@ -487,6 +447,7 @@ def categorize(
     explanations=None,
     review_from=REVIEW_FROM,
     categories=None,
+    bank_words=None,
 ):
     """Every transaction with category, decided_by, confidence, status and, when open, how it is asked.
 
@@ -625,7 +586,7 @@ def categorize(
 
     pending = df.index[df["ask"] != ""]
     if len(pending):
-        _guess(df, pending, unpaired)
+        _guess(df, pending, unpaired, bank_words)
     early = (df["status"] == "open") & (df["date"] < review_from)
     df.loc[early, "decided_by"] = df.loc[early, "decided_by"] + ", before review"
     df.loc[early, "status"] = "decided"
@@ -633,7 +594,7 @@ def categorize(
     return df
 
 
-def _guess(df, pending, unpaired):
+def _guess(df, pending, unpaired, bank_words=None):
     """Fill guesses for pending rows (in place); a payee group the model is sure of is decided."""
     labeled_rows, weights = training_set(df, exclude=unpaired)
     model = Model(labeled_rows, weights)
@@ -646,7 +607,7 @@ def _guess(df, pending, unpaired):
         best, conf = mean.idxmax(axis=1), mean.max(axis=1).round(3)
     else:  # nothing labeled yet to learn from
         best, conf = pd.Series("", index=rows.index), pd.Series(0.0, index=rows.index)
-    hint = rows["note"].map(_bank_hint)
+    hint = rows["note"].map(lambda note: _bank_hint(note, bank_words))
     use_hint = (conf < 0.5) & (hint != "")
     guess = best.where(~use_hint, hint)
     kind = rows["ask"]

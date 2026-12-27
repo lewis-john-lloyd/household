@@ -75,7 +75,8 @@ def test_only_the_old_workbooks_readings_move_and_the_rest_take_the_accounts_new
     reading = ledgerio.LedgerReading(renamed={"a_ira": "a_ira_now"}, legacy_moved={"a_ira": "a_ira_rollover"})
     view = ledgerio.LedgerView(None, reading)
     assert list(engine.read_ledger(view, "holdings")["account_id"]) == ["a_ira_rollover", "a_ira_now"]
-    assert list(engine.read_ledger(view, "accounts")["account_id"]) == ["a_ira_now", "a_ira_now"]  # only holdings move
+    # only holdings move; an account is one row, the last of its id
+    assert list(engine.read_ledger(view, "accounts")["account_id"]) == ["a_ira_now"]
 
 
 def test_the_reading_is_worked_out_from_the_ledger_and_a_bad_setting_is_noted(monkeypatch):

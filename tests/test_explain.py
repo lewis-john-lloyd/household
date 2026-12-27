@@ -62,6 +62,10 @@ def items():
     )
 
 
+# the household's own words for the stores' departments (store_word settings), as explain is given them
+WORDS = {"apparel": "gifts", "shoes": "gifts", "grocery": "food"}
+
+
 def line(i, date, payee, amount, account="card"):
     return {
         "txn_id": f"t{i}",
@@ -104,12 +108,12 @@ def test_shipments_orders_refunds_and_a_foreign_card():
             line(5, "2025-08-22", "AMAZON MKTPLACE PMTS", 10.00),  # refund
         ]
     )
-    found = explain.match_amazon(lines, items(), cards={"1111"})
-    assert found["t1"] == [("clothing", -10.0), ("household", -20.0)]
+    found = explain.match_amazon(lines, items(), cards={"1111"}, departments=WORDS)
+    assert found["t1"] == [("gifts", -10.0), ("household", -20.0)]
     assert found["t2"] == [("household", -5.5)]
     assert found["t3"] == [("food", -12.0)]
     assert "t4" not in found
-    assert found["t5"] == [("clothing", 10.0)]  # the socks came back
+    assert found["t5"] == [("gifts", 10.0)]  # the socks came back
 
 
 def test_what_a_matched_charge_bought_goes_along():
@@ -117,18 +121,18 @@ def test_what_a_matched_charge_bought_goes_along():
         [line(1, "2025-08-03", "AMAZON MKTPL*AB12", -30.00), line(5, "2025-08-22", "AMAZON MKTPLACE PMTS", 10.00)]
     )
     contents = {}
-    explain.match_amazon(lines, items(), cards={"1111"}, contents=contents)
-    assert sorted(c for c, _, _, _ in contents["t1"]) == ["clothing", "household"]
+    explain.match_amazon(lines, items(), cards={"1111"}, contents=contents, departments=WORDS)
+    assert sorted(c for c, _, _, _ in contents["t1"]) == ["gifts", "household"]
     assert sum(a for _, _, a, _ in contents["t1"]) == 30.0
-    assert [(c, a) for c, _, a, _ in contents["t5"]] == [("clothing", 10.0)]
+    assert [(c, a) for c, _, a, _ in contents["t5"]] == [("gifts", 10.0)]
     assert all(i for *_, i in contents["t1"])  # each item carries its item_id, for correcting its category
-    out = explain.explain(lines, items=items(), cards={"1111"})
+    out = explain.explain(lines, items=items(), cards={"1111"}, departments=WORDS)
     assert json.loads(out["items"]["t1"]) == [list(i) for i in contents["t1"]]
 
 
 def test_a_whole_order_matches_when_no_shipment_does():
     lines = pd.DataFrame([line(1, "2025-08-06", "AMAZON MKTPL*AB12", -35.50)])
-    assert explain.match_amazon(lines, items(), cards={"1111"})["t1"][-1][0] == "household"
+    assert explain.match_amazon(lines, items(), cards={"1111"}, departments=WORDS)["t1"][-1][0] == "household"
 
 
 def test_paypal_names_the_line_within_the_window():
@@ -190,9 +194,9 @@ def test_categorization_uses_what_was_matched():
     )
     explained = {
         "payee": {"t2": "Lantern Cafe Dinner"},
-        "split": {"t1": [("clothing", -10.0), ("household", -20.0)]},
+        "split": {"t1": [("gifts", -10.0), ("household", -20.0)]},
         "coverage": {"amazon": ("2025-08-02", "2025-08-21")},
-        "items": {"t1": '[["household", "Spatula", 20.0], ["clothing", "Socks", 10.0]]'},
+        "items": {"t1": '[["household", "Spatula", 20.0], ["gifts", "Socks", 10.0]]'},
     }
     decisions = pd.DataFrame(
         [
@@ -201,7 +205,7 @@ def test_categorization_uses_what_was_matched():
                 "kind": "category",
                 "decided_at": "2026-01-01",
                 "decision": "approve",
-                "note": "restaurant",
+                "note": "hobby",
             }
         ]
     )
@@ -209,10 +213,10 @@ def test_categorization_uses_what_was_matched():
     assert out.loc["t1", ["category", "decided_by", "splits"]].tolist() == [
         "household",
         "amazon",
-        "clothing -10.00; household -20.00",
+        "gifts -10.00; household -20.00",
     ]
     assert out.loc["t2", ["category", "decided_by", "key"]].tolist() == [
-        "restaurant",
+        "hobby",
         "your decision",
         "LANTERN CAFE DINNER",
     ]
@@ -224,7 +228,7 @@ def test_categorization_uses_what_was_matched():
 
     actual = categorize.actual_rows(out.reset_index())
     t1 = actual[actual["txn_id"] == "t1"].sort_values("category")
-    assert t1[["category", "amount"]].values.tolist() == [["clothing", -10.0], ["household", -20.0]]
+    assert t1[["category", "amount"]].values.tolist() == [["gifts", -10.0], ["household", -20.0]]
 
 
 def export_zip():
@@ -407,10 +411,12 @@ def test_any_store_with_an_order_history_is_itemized_like_amazon(monkeypatch):
     lines = pd.DataFrame(
         [line(1, "2025-08-03", "QUILL & INK", -12.00), line(2, "2025-08-03", "AMAZON MKTPL*AB12", -30.00)]
     )
-    out = explain.explain(lines, items=pd.concat([items(), quill], ignore_index=True), cards={"1111"})
+    out = explain.explain(
+        lines, items=pd.concat([items(), quill], ignore_index=True), cards={"1111"}, departments=WORDS
+    )
     assert out["split"]["t1"] == [("food", -4.0), ("household", -8.0)]
     assert [i[1] for i in json.loads(out["items"]["t1"])] == ["Fountain pen", "Tea"]
-    assert out["split"]["t2"] == [("clothing", -10.0), ("household", -20.0)]  # Amazon goes on as before
+    assert out["split"]["t2"] == [("gifts", -10.0), ("household", -20.0)]  # Amazon goes on as before
 
 
 @pytest.mark.parametrize("ask", ["TRUE", "FALSE"])
@@ -454,10 +460,10 @@ def test_a_target_charge_is_itemized_ahead_of_its_payee_rule():
     rules = pd.DataFrame(
         [{"pattern": r"\bTARGET\b", "category": "household", "precedence": 10, "effective": "", "ask": "FALSE"}]
     )
-    explained = explain.explain(lines, items=orders, cards={"1111"})
+    explained = explain.explain(lines, items=orders, cards={"1111"}, departments=WORDS)
     out = categorize.categorize(lines, rules, explanations=explained).set_index("txn_id")
-    assert out.loc["t1", ["decided_by", "category"]].tolist() == ["target", "clothing"]
-    assert out.loc["t1", "splits"] == "clothing -17.44; household -4.36"  # 12 + 4 of 20, scaled to 21.80
+    assert out.loc["t1", ["decided_by", "category"]].tolist() == ["target", "gifts"]
+    assert out.loc["t1", "splits"] == "gifts -17.44; household -4.36"  # 12 + 4 of 20, scaled to 21.80
     assert out.loc["t2", ["decided_by", "category"]].tolist() == ["rule", "household"]
 
 
@@ -474,10 +480,12 @@ def test_a_person_s_category_for_an_item_decides_its_share_of_the_split():
     lines = pd.DataFrame([line(1, "2025-08-03", "AMAZON MKTPL*AB12", -30.00)])
     bought = items()
     contents = {}
-    explain.match_amazon(lines, bought, cards={"1111"}, contents=contents)
-    clothing = next(i for c, _, _, i in contents["t1"] if c == "clothing")
+    explain.match_amazon(lines, bought, cards={"1111"}, contents=contents, departments=WORDS)
+    socks = next(i for c, _, _, i in contents["t1"] if c == "gifts")
     chosen = pd.DataFrame(
-        [{"item_id": clothing, "category": "gifts", "recorded_at": "2025-09-01T00:00:00+00:00", "source": "web"}]
+        [{"item_id": socks, "category": "hobby", "recorded_at": "2025-09-01T00:00:00+00:00", "source": "web"}]
     )
-    split = explain.match_amazon(lines, engine.with_item_categories(bought, chosen), cards={"1111"})["t1"]
-    assert sorted(c for c, _ in split) == ["gifts", "household"]
+    split = explain.match_amazon(lines, engine.with_item_categories(bought, chosen), cards={"1111"}, departments=WORDS)[
+        "t1"
+    ]
+    assert sorted(c for c, _ in split) == ["hobby", "household"]

@@ -134,12 +134,20 @@ def test_joint_splits_evenly_between_the_adults_and_anyone_elses_is_the_kids():
     assert split == {"alex": 140 + 31, "sam": 9 + 52.5 + 31, "kids": 40}
 
 
-def test_the_adults_come_from_the_setting_else_the_pay_stubs():
-    params = pd.DataFrame(
-        [{"year": "", "jurisdiction": "household", "key": "household_adults", "value": "Alex, Sam", "source": ""}]
+def test_the_adults_are_the_households_people_else_the_people_on_pay_stubs():
+    folks = pd.DataFrame(
+        [
+            {"person_id": i, "name": i.title(), "role": role, "birth_date": born, "line_items": "", "note": ""}
+            | {"removed": "", "recorded_at": "1"}
+            for i, role, born in (
+                ("sam", "adult", "1972-02-01"),
+                ("alex", "adult", "1970-06-01"),
+                ("kit", "child", "2001-02-03"),
+            )
+        ]
     )
-    assert v.adults(params) == ("alex", "sam")
-    assert v.adults(params.iloc[0:0], pd.DataFrame([{"person": "sam"}, {"person": "alex"}])) == ("alex", "sam")
+    assert v.adults(folks) == ("alex", "sam")  # the adults, the oldest first; a child is not one
+    assert v.adults(folks.iloc[0:0], pd.DataFrame([{"person": "sam"}, {"person": "alex"}])) == ("alex", "sam")
 
 
 def test_wrappers_and_buckets():

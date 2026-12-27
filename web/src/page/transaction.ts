@@ -47,7 +47,7 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
     ["Called", t.payee !== t.payeeRaw ? t.payee : ""],
     ["Merchant key", t.key],
     ["Category", t.parts.length ? "split" : t.category],
-    // what was bought, where the line is asks which budget line and not under what it is
+    // what was bought, where the line is asks which line item and not under what it is
     ["Type", !t.parts.length && t.type && t.type !== t.category ? t.type : ""],
     ["Owner", OWNER_WORDS[t.ownerBy] || ""],
     ["Event", t.event ? eventName(t.event) : ""],
@@ -106,7 +106,7 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
   var one = section(
     panel,
     "One category",
-    ownedTypes().length ? "What the line is. Which budget line it belongs to is asked below, for the types that ask." : "",
+    ownedTypes().length ? "What the line is. Which line item it belongs to is asked below, for the types that ask." : "",
   );
   var oneForm = el("form", null, "edit");
   var category = field(oneForm, "Category", categoryChoice(t.parts.length ? "" : t.type || t.category));
@@ -228,7 +228,7 @@ function typeSection(panel: HTMLElement, t: Line, said: string, done: () => void
   var box = section(
     panel,
     "What it is",
-    "A type describes the thing bought, whatever budget line paid. Now: " +
+    "A type describes the thing bought, whatever line item paid. Now: " +
       (from ? pretty(t.type) + " (" + from + ")" : "untyped") +
       ".",
   );
@@ -307,7 +307,7 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
   var owned = ownedTypes();
   var box = section(
     panel,
-    "Which budget line",
+    "Which line item",
     owned.length
       ? "The line item that pays for it. These kinds of spending are filed under who they were for: " +
           owned.map(pretty).join(", ") +
@@ -328,7 +328,7 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
   var error = el("div", "", "error");
   actions.appendChild(
     button(
-      "Keep budget line and event",
+      "Keep line item and event",
       function () {
         var n = 0;
         if (merchant.checked && t.key) {
@@ -341,7 +341,7 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
         } else if (owner.value !== (ownerEdit ? String(ownerEdit.edit.value) : t.owner)) {
           stage(
             { kind: "line", txn_id: t.id, field: "owner", value: owner.value },
-            said + ": " + (owner.value ? "for " + pretty(owner.value) : "asked which budget line again"),
+            said + ": " + (owner.value ? "for " + pretty(owner.value) : "asked which line item again"),
           );
           n++;
         }
@@ -370,7 +370,7 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
         gone ? "Keep " + t.key + "'s standing answer" : "Stop filing " + t.key + "'s lines under " + pretty(t.category),
         function () {
           if (gone) unstage(standing);
-          else stage({ kind: "owner", key: t.key, owner: "" }, "every " + t.key + " line: asked which budget line again");
+          else stage({ kind: "owner", key: t.key, owner: "" }, "every " + t.key + " line: asked which line item again");
           done();
         },
         "text",
@@ -413,7 +413,7 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
     much.setAttribute("aria-label", "Amount");
     // who this part was for, where its category is filed that way: blank takes the line's owner
     var whose = ownerChoice(named.split("@")[1] || "", "(the line's owner)");
-    whose.setAttribute("aria-label", "Which budget line for this part");
+    whose.setAttribute("aria-label", "Which line item for this part");
     var showWhose = function () {
       var on = categoryUse(pick.value) === "owned";
       var holder = (whose.closest(".pick-box") || whose) as HTMLElement;
@@ -482,7 +482,7 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
         return names.indexOf(n) !== i;
       })
     )
-      wrong = "Each category can be one part only, or one part for each budget line it belongs to.";
+      wrong = "Each category can be one part only, or one part for each line item it belongs to.";
     else if (
       p.some(function (x) {
         return isNaN(x.cents as number);

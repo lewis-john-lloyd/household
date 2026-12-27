@@ -101,8 +101,8 @@ def test_the_retirement_plan_is_unchanged():
     )
     years, table, plan, ss, earned, notes = R.run(h, params(), "2026-11-01")
     path, rows = R.spending_path(
-        {"food": 10.0, "camps": 2.0},
-        {"food": "food", "camps": "kids"},
+        {"food": 10.0, "misc": 2.0},
+        {"food": "food", "misc": "kids"},
         range(2030, 2041),
         {"kids": [(2035, 0.0)]},
         {"acme_loan": (2037, 3.0)},
@@ -171,11 +171,12 @@ ACME WIDGETS PAYROLL,pay,,2000-01-01,FALSE
 food,2001-01-01,food,checking,high,fixed,90,monthly,
 """,
     "parameters_seed_golden.csv": """year,jurisdiction,key,value,source
-,household,household_adults,"alex,sam",seed
-,household,birth_date:alex,1970-06-01,seed
-,household,birth_date:sam,1972-02-01,seed
 ,household,retirement_monte_carlo_runs,40,seed
 ,household,retirement_plan_to_age,80,seed
+""",
+    "people_seed_golden.csv": """person_id,name,role,birth_date,line_items,note,removed,recorded_at
+alex,Alex,adult,1970-06-01,,,,2001-01-01T00:00:00+00:00
+sam,Sam,adult,1972-02-01,,,,2001-01-01T00:00:00+00:00
 """,
     "securities_seed_golden.csv": """symbol,name,asset_class,expense_ratio,quote,wash_group
 ACMEX,Acme Widgets Index Fund,SDT,0.001,,
@@ -236,7 +237,12 @@ def test_a_year_of_pay_stubs_through_the_projection_is_unchanged(session):  # no
     from household import schema, sheets
     from test_projection import stubs_through
 
-    for name in ("accounts_seed_golden.csv", "categories_seed_golden.csv", "parameters_seed_golden.csv"):
+    for name in (
+        "accounts_seed_golden.csv",
+        "categories_seed_golden.csv",
+        "parameters_seed_golden.csv",
+        "people_seed_golden.csv",
+    ):
         session._drive.add(name, session.box, "text/csv", GOLDEN_FILES[name].encode())
     session._drive.add("checking.qfx", session.box, "application/octet-stream", golden_ofx().encode())
     engine.ingest_inbox(session, session.root, run_id="golden-1")
@@ -317,7 +323,6 @@ def test_the_retirement_inputs_read_from_the_ledger_are_unchanged():
     )
     p = params(
         **{
-            "birth_date:sam": "1982-02-01",
             "retirement_spending:food": "5 from 2040",
             "retirement_spending:hobby": "soon",
             "retirement_taxable_savings": "40",
@@ -329,7 +334,7 @@ def test_the_retirement_inputs_read_from_the_ledger_are_unchanged():
     )
     h, notes, assume = R.build(
         p, ("alex", "sam"), statements, estimates, earnings, accounts, values, activity, lots, actuals, categories,
-        schedule, vests, 0.6, "2026-11-01",
+        schedule, vests, 0.6, "2026-11-01", births={"sam": "1982-02-01"},
     )  # fmt: skip
     fields = {k: v for k, v in dataclasses.asdict(h).items() if k not in ("people",)}
     people = [dataclasses.asdict(x) for x in h.people]

@@ -75,6 +75,24 @@ def _next_month(month):
     return (pd.Period(month, freq="M") + 1).strftime("%Y-%m")
 
 
+EVENT_COLUMNS = ["date", "loan_id", "kind", "amount"]
+
+
+def events_in_force(events):
+    """A loan's events as they stand. A payment is a fact from a statement and every one counts. Extra
+    principal, a recast or a new rate on a day is what was last said of it: a later row for the same loan, day
+    and kind replaces an earlier one, and a blank amount takes the event back (the views' edit)."""
+    if events is None or events.empty:
+        return pd.DataFrame(columns=EVENT_COLUMNS)
+    ev = events.copy()
+    for c in ("date", "loan_id", "kind", "amount"):
+        ev[c] = ev[c].astype(str).str.strip()
+    said = ev["kind"] != "payment"
+    last = ev[said].assign(day=ev.loc[said, "date"].str[:10]).drop_duplicates(["day", "loan_id", "kind"], keep="last")
+    keep = ev.index[~said].union(last.index[last["amount"] != ""])
+    return ev.loc[sorted(keep)].reset_index(drop=True)
+
+
 def amortize(loan, events=None, through_month=None):
     """Monthly schedule rows for one loan (a dict-like loans row). Returns (DataFrame, notes)."""
     loan_id = str(loan.get("loan_id", "")).strip()
@@ -92,7 +110,7 @@ def amortize(loan, events=None, through_month=None):
     escrow = _money(loan.get("escrow", ""))
     through = _month(through_month or date.today().isoformat())
 
-    ev = events if events is not None else pd.DataFrame(columns=["date", "loan_id", "kind", "amount"])
+    ev = events_in_force(events)
     ev = ev[ev["loan_id"].astype(str).str.strip() == loan_id].copy()
     ev["month"] = ev["date"].map(_month)
     ev["amount"] = ev["amount"].map(_money)
@@ -172,50 +190,98 @@ SPLIT_PREFIX = "loan_split:"  # loan_split:<loan_id> = the categories its paymen
 SPLIT_BY = "split by the loan schedule"  # what decided_by gains on a payment split_payments split
 
 
-def split_settings(parameters):
-    """{loan_id: [(category, part)]} from the household's loan_split:<loan_id> settings, where part is
-    "interest", "principal", or an escrow amount: "mortgage_interest=interest, mortgage_principal=principal,
-    pmi=50, property_tax=200". A setting that doesn't read that way is left out (settings.check says why)."""
-    out = {}
+def _split_rows(parameters):
     if parameters is None or parameters.empty:
-        return out
+        return []
     rows = parameters[parameters["jurisdiction"].astype(str) == "household"].drop_duplicates("key", keep="last")
-    for key, value in zip(rows["key"].astype(str), rows["value"].astype(str)):
-        if key.startswith(SPLIT_PREFIX) and (parts := split_parts(value)):
-            out[key[len(SPLIT_PREFIX) :]] = parts
-    return out
+    return [
+        (k[len(SPLIT_PREFIX) :], v)
+        for k, v in zip(rows["key"].astype(str), rows["value"].astype(str))
+        if k.startswith(SPLIT_PREFIX)
+    ]
 
 
-def split_parts(value):
-    """[(category, part)] from a loan_split value, or [] when it doesn't read: each part category=interest,
-    category=principal or category=amount, interest and principal once each."""
+def split_settings(parameters, month=None):
+    """{loan_id: [(category, part)]} from the household's loan_split:<loan_id> settings as they stand in a
+    month (this month by default), where part is "interest", "principal", or an escrow amount:
+    "mortgage_interest=interest, mortgage_principal=principal, pmi=50, property_tax=200". A setting that
+    doesn't read that way is left out (settings.check says why)."""
+    month = month or date.today().isoformat()[:7]
+    return {loan: parts_in(steps, month) for loan, steps in split_steps(parameters).items()}
+
+
+def split_steps(parameters):
+    """{loan_id: [(the month it starts, parts)]}: each loan_split setting as its steps (steps_of)."""
+    return {loan: steps for loan, value in _split_rows(parameters) if (steps := steps_of(value))}
+
+
+def parts_in(steps, month):
+    """The parts in force in a month: those of the last step that starts on or before it (the first, before any)."""
+    hit = [parts for since, parts in steps if since <= str(month)[:7]]
+    return hit[-1] if hit else steps[0][1]
+
+
+STEP = re.compile(r"^from\s+(\d{4}-\d{2})(?:-\d{2})?\s*:\s*(.*)$", re.I)
+
+
+def _pieces(text):
+    """[(category, part)] from "a=interest, b=50", or None when a piece doesn't read."""
     parts = []
-    for piece in str(value).split(","):
+    for piece in str(text).split(","):
         if not piece.strip():
             continue
         if "=" not in piece:
-            return []
+            return None
         category, part = (x.strip() for x in piece.split("=", 1))
         if not re.fullmatch(r"[a-z][a-z0-9_]*", category):
-            return []
+            return None
         if part not in ("interest", "principal"):
             try:
                 part = round(float(part.replace(",", "")), 2)
             except ValueError:
-                return []
+                return None
             if part < 0:
-                return []
+                return None
         parts.append((category, part))
-    roles = [p for _, p in parts if isinstance(p, str)]
-    return parts if sorted(roles) == ["interest", "principal"] else []
+    return parts
 
 
-def split_payments(categorized, sched, splits):
+def steps_of(value):
+    """[(the month it starts, [(category, part)])] from a loan_split value, or [] when it doesn't read. The
+    value opens with the split as it first was: category=interest and category=principal, once each, and each
+    escrow part as category=its monthly amount. Escrow changes with the years, so more steps may follow, each
+    after a ";" as "from YYYY-MM: category=amount, ...": the escrow parts from that month on, in date order
+    (interest and principal stay where the opening put them). The opening's month is ""."""
+    segments = [s.strip() for s in str(value).split(";") if s.strip()]
+    first = _pieces(segments[0]) if segments else None
+    if not first:
+        return []
+    roles = [(c, p) for c, p in first if isinstance(p, str)]
+    if sorted(p for _, p in roles) != ["interest", "principal"]:
+        return []
+    steps = [("", first)]
+    for segment in segments[1:]:
+        m = STEP.match(segment)
+        parts = _pieces(m.group(2)) if m else None
+        if not m or parts is None or any(isinstance(p, str) for _, p in parts) or m.group(1) <= steps[-1][0]:
+            return []
+        steps.append((m.group(1), roles + parts))
+    return steps
+
+
+def split_parts(value):
+    """[(category, part)] a loan_split value's latest step gives, or [] when the value doesn't read."""
+    steps = steps_of(value)
+    return steps[-1][1] if steps else []
+
+
+def split_payments(categorized, sched, splits, steps=None):
     """categorized with each month's loan payment split: interest and principal as the schedule has them that
     month (extra principal with principal), and what is left (the escrow) shared across the escrow parts by
     their amounts, so the parts add to the payment and a change in escrow shows in every part. A month is split
     only when one loan with a loan_split setting is running and the payment covers its interest and principal;
-    of two payments in a month, the larger is split."""
+    of two payments in a month, the larger is split. steps ({loan_id: split_steps' steps}) gives the escrow parts
+    of each month where the setting changed over the years; without it every month takes splits' parts."""
     if categorized is None or categorized.empty or sched is None or sched.empty or not splits:
         return categorized
     running = sched.groupby("month")["loan_id"].nunique()
@@ -235,7 +301,7 @@ def split_payments(categorized, sched, splits):
         escrow = round(paid - interest - principal, 2)
         if escrow < 0:
             continue
-        parts = splits[loan]
+        parts = parts_in(steps[loan], month) if steps and loan in steps else splits[loan]
         weights = [(c, p) for c, p in parts if not isinstance(p, str)]
         total = sum(p for _, p in weights)
         shares, given = {}, 0.0
@@ -359,12 +425,12 @@ def insurance_end(loan, facts=None, properties=None):
     return amount, middle, "the middle of the term"
 
 
-def payment_parts(sched, splits=None, ends=None):
+def payment_parts(sched, splits=None, ends=None, steps=None):
     """Each month's payment in its parts (PART_COLUMNS): principal (extra principal with it) and interest, kind
     loan, and the escrow, kind escrow, shared across the escrow parts a loan's loan_split setting names by their
     amounts (one part, escrow, without one). ends is {loan_id: (insurance, last month)} from insurance_end: the
     escrow part whose amount is the insurance stops after that month, the others keeping their shares, so the
-    payment drops by it."""
+    payment drops by it. steps ({loan_id: split_steps' steps}) gives each month the escrow parts in force then."""
     rows = []
     if sched is None or sched.empty:
         return pd.DataFrame(columns=PART_COLUMNS)
@@ -379,6 +445,9 @@ def payment_parts(sched, splits=None, ends=None):
 
         for r in g.to_dict("records"):
             month, escrow = r["month"], float(r["escrow"] or 0)
+            if steps and str(loan_id) in steps:  # the parts as they stood that month
+                weights = [(c, p) for c, p in parts_in(steps[str(loan_id)], month) if not isinstance(p, str)]
+                total = sum(p for _, p in weights)
             principal = round(float(r["principal"]) + float(r["extra_principal"] or 0), 2)
             rows.append([month, loan_id, "principal", "loan", "Principal", principal])
             rows.append([month, loan_id, "interest", "loan", "Interest", round(float(r["interest"]), 2)])

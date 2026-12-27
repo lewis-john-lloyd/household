@@ -39,6 +39,7 @@ SEEDABLE = (
     "stock_splits",
     "loan_facts",
     "activity_corrections",
+    "people",
 )
 TABLES = {name: schema.table(schema.LEDGER, name) for name in SEEDABLE}
 # a payee rule changes over time: one pattern, several effective dates

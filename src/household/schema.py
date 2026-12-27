@@ -6,6 +6,7 @@ columns get dropdown validation in the Sheet.
 """
 
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -507,6 +508,26 @@ REPORTS = (
     Table("tax_inputs", ("year", "key", "person", "employer", "part", "amount", "detail", "run_id")),
     # each fund as the ledger has it (editor.securities), for the Investments page to change its asset class
     Table("editor_securities", ("symbol", "name", "asset_class", "expense_ratio", "quote", "wash_group", "run_id")),
+    # the records a form on a page changes, as the ledger has them (editor.records): an edit carries the row it replaces
+    Table(
+        "editor_accounts",
+        (
+            "account_id",
+            "institution",
+            "owner",
+            "type",
+            "tax_treatment",
+            "opened",
+            "closed",
+            "last4",
+            "expected_docs",
+            "max_gap_days",
+            "run_id",
+        ),
+    ),
+    Table("editor_loans", ("loan_id", "lender", "originated", "principal", "rate", "term_months", "escrow", "run_id")),
+    Table("editor_loan_events", ("date", "loan_id", "kind", "amount", "run_id")),
+    Table("editor_allocation", ("node", "parent", "weight", "weights", "run_id")),
     # what withholding lands the year near the target refund (projection.withholding_plan)
     Table(
         "withholding_plan",
@@ -1226,7 +1247,7 @@ REPORTS = (
     # owner for a line item offered first when asking who something was for
     Table("editor_categories", ("category", "group", "priority", "loan", "use", "type", "same_as", "run_id")),
     Table("editor_aliases", ("alias", "category", "note", "run_id")),
-    Table("editor_parameters", ("key", "value", "source", "about", "run_id")),
+    Table("editor_parameters", ("key", "value", "source", "about", "group", "run_id")),
     Table("editor_parameter_history", ("key", "n", "value", "source", "run_id")),
     Table(
         "editor_review",
@@ -1371,3 +1392,27 @@ def table(tables, name):
         if t.name == name:
             return t
     raise KeyError(name)
+
+
+# Tables where a later row with the same key replaces an earlier one: the ledger only ever grows, so a change is
+# a new row. STANDS is read that way everywhere (ledgerio.read_ledger); REPLACED_BY_KEY are the tables whose own readers
+# take the last row, listed so ingest holds a new row against the rows that stand (inbox.fresh_rows).
+STANDS: dict[str, list[str]] = {"accounts": ["account_id"], "loans": ["loan_id"]}
+REPLACED_BY_KEY: dict[str, list[str]] = {
+    **STANDS,
+    "categories": ["category"],
+    "category_aliases": ["alias"],
+    "securities": ["symbol"],
+}
+
+
+def standing(name: str, rows: Any, keys: dict[str, list[str]] = STANDS) -> Any:
+    """The rows of a table that stand: where a key repeats, its last row, in the place the first one had."""
+    key = keys.get(name)
+    if not key or rows is None or rows.empty:
+        return rows
+    last = rows.drop_duplicates(key, keep="last")
+    if len(last) == len(rows):
+        return rows
+    first = rows.drop_duplicates(key, keep="first")[key]
+    return first.merge(last, on=key, how="left").reset_index(drop=True)[list(rows.columns)]

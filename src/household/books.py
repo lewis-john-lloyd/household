@@ -138,6 +138,7 @@ def with_item_categories(items, chosen):
 
 def categorize_books(books):
     guess = categorize.household_parameter(books["parameters"], categorize.UNPAIRED_PARAMETER)
+    household = settings.household(books["parameters"])
     effective = books["effective"]
     cards = {ingest._last4(c) for c in books["accounts"]["last4"] if str(c).strip()}
     explained = explain.explain(
@@ -146,6 +147,7 @@ def categorize_books(books):
         books["items"],
         cards,
         explain.order_services(books["parameters"]),
+        settings.words(household, settings.STORE_WORD),
     )
     books["coverage"] = explained["coverage"]
     out = categorize.categorize(
@@ -157,6 +159,7 @@ def categorize_books(books):
         unpaired_guess=guess,
         explanations=explained,
         categories=books["categories"]["category"],
+        bank_words=settings.words(household, settings.BANK_WORD),
     )
     out = categorize.rename(out, books["aliases"])
     splits = mortgage.split_settings(books["parameters"])
@@ -165,7 +168,7 @@ def categorize_books(books):
         sched, _ = mortgage.schedule(
             loans, books.get("loan_events"), None, str(effective["date"].astype(str).max())[:7]
         )
-        out = mortgage.split_payments(out, sched, splits)
+        out = mortgage.split_payments(out, sched, splits, mortgage.split_steps(books["parameters"]))
     # what each line is stays its type; who it was for becomes its line item (owners.py)
     household = settings.household(books["parameters"])
     out = owners.apply(out, books["decisions"], household, books["categories"]["category"])

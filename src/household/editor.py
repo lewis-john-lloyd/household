@@ -9,7 +9,7 @@ so these tables carry each row's fields exactly as the ledger holds them.
 
 import pandas as pd
 
-from . import budget, compute, decisions, mortgage, owners, schema, settings
+from . import allocation, budget, compute, decisions, mortgage, owners, schema, settings
 
 PER_WORDS = {
     "monthly": "a month",
@@ -213,6 +213,23 @@ def securities(rows):
     for c in SECURITY_COLUMNS:
         r[c] = r[c].astype(str).str.strip() if c in r else ""
     return r[SECURITY_COLUMNS].sort_values("symbol").reset_index(drop=True)
+
+
+def records(rows, name):
+    """A ledger table's rows as a Reports editor table has them: its columns, every cell text."""
+    columns = _columns(name)
+    if rows is None or rows.empty:
+        return pd.DataFrame(columns=columns)
+    out = rows.reindex(columns=columns, fill_value="").astype(object)
+    return out.where(out.notna(), "").astype(str).reset_index(drop=True)
+
+
+def allocation_targets(nodes):
+    """The allocation targets in force, a row a node in the tree's order, and on every row the whole tree as
+    the one line an edit carries (allocation.as_text), so a change is held against what the page read."""
+    text = allocation.as_text(nodes)
+    rows = [{"node": n, "parent": p, "weight": f"{w:g}", "weights": text} for n, p, w in nodes]
+    return pd.DataFrame(rows, columns=_columns("editor_allocation"))
 
 
 def publish(books, review, rules, targets, actuals, month):

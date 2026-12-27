@@ -61,6 +61,13 @@ def structured(text, stage, topic, level, elapsed=""):
     return f"{head} {text}"
 
 
+def dollars(amount, cents=False):
+    """An amount of money as a sentence a person reads has it, the way the views' cells do: a dollar sign,
+    commas between the thousands, and cents when asked for; a negative one with its sign first."""
+    n = float(amount)
+    return ("-" if n < 0 else "") + (f"${abs(n):,.2f}" if cents else f"${abs(n):,.0f}")
+
+
 def counted(n, one, many=None):
     """n and the noun in the form n takes: "1 stub", "2 stubs" (many defaults to one + "s")."""
     return f"{n:,} {one if n == 1 else (many or one + 's')}"

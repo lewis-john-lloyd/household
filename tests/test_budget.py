@@ -158,7 +158,7 @@ def test_versus_and_sinking_funds():
             ["2026-01", "food", 900.0],
             ["2026-02", "food", 1100.0],
             ["2026-02", "car_upkeep", 250.0],
-            ["2026-02", "booze", 40.0],
+            ["2026-02", "hobby", 40.0],
             ["2026-02", "transfer", 500.0],
             ["2026-02", "pay", -4000.0],
             ["2026-02", "stock_sales", -9000.0],
@@ -173,7 +173,7 @@ def test_versus_and_sinking_funds():
     )
     v = by(budget.versus(planned, spent, cats), "month", "category")
     assert v.loc[("2026-02", "food"), ["target", "actual", "remaining"]].tolist() == [1000.0, 1100.0, -100.0]
-    assert v.loc[("2026-02", "booze"), ["target", "actual", "priority"]].tolist() == [0.0, 40.0, ""]
+    assert v.loc[("2026-02", "hobby"), ["target", "actual", "priority"]].tolist() == [0.0, 40.0, ""]
     assert v.loc[("2026-01", "car_upkeep"), "group"] == "car"
     assert not {"transfer", "pay", "stock_sales"} & set(v.index.get_level_values("category"))
     s = budget.sinking_funds(planned, spent)

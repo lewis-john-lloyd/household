@@ -481,7 +481,11 @@ function drawTaxes() {
   body.appendChild(head);
   if (taxView === "overview") {
     if (figures.length) drawTaxOverview(body, year, figures);
-    else empty(body, "No overview yet: the engine's next run writes the year's figures as budgeted and as booked.");
+    else
+      empty(
+        body,
+        "No overview yet: the engine's next run writes what moved the year's bottom line and what is still yours to decide.",
+      );
     return;
   }
   body.appendChild(
@@ -524,61 +528,85 @@ function drawTaxes() {
 }
 
 // The page's first view: where the year lands, the withholding that steers it (with the refund to aim at), and
-// the year's figures as budgeted and as booked, each with what of it reaches the return (taxbook.py). The
-// projection uses the booked figure wherever the books have one.
+// The overview: each return's bottom line, the pay that moved it, and what is still the household's to decide,
+// each with what another 1,000 of it does to what is owed (taxlevers.py). What is fixed or capped is on Return.
 function drawTaxOverview(body: HTMLElement, year: TaxYear, figures: TaxFigure[]) {
   body.appendChild(
     el(
       "p",
-      "Projected from this year's pay stubs, vests and sales, and from the books: a figure the books have stands in for a typed estimate.",
+      "Projected from this year's pay stubs, vests and sales, and from the books. What is fixed before the year starts or pinned by a cap is on the Return part.",
       "support",
     ),
   );
   body.appendChild(bottomLines(year.forms));
-  if (taxes!.plan.length) body.appendChild(planCard(taxes!.plan));
-  var panel = el("section", null, "panel tax-figures");
-  panel.appendChild(el("h2", "The year's figures"));
-  panel.appendChild(
-    el(
-      "p",
-      "Budgeted is what the budget planned for the year. Booked is what the books have so far. Counts is what reaches the return.",
-      "support",
-    ),
-  );
-  figures
-    .filter(function (f) {
-      return f.year === year.year;
-    })
-    .forEach(function (f) {
-      var row = el("article", null, "tax-figure");
-      row.appendChild(el("h3", f.label));
-      var nums = el("dl", null, "tax-figure-nums");
-      [
-        ["Budgeted", f.budgeted],
-        ["Booked", f.booked],
-        ["Counts", f.counts],
-      ].forEach(function (pair) {
-        if (pair[1] == null) return;
-        var cell = el("div");
-        cell.appendChild(el("dt", pair[0] as string));
-        cell.appendChild(el("dd", money.format(pair[1] as number)));
-        nums.appendChild(cell);
-      });
-      row.appendChild(nums);
-      if (f.note) row.appendChild(el("p", f.note, "support"));
-      if (f.key === "care")
-        row.appendChild(
-          button(
-            "Mark care merchants tax eligible",
-            function () {
-              openEdit("merchants");
-            },
-            "text",
-          ),
-        );
-      panel.appendChild(row);
+  var mine = figures.filter(function (f) {
+    return f.year === year.year;
+  });
+  var of = function (section: string) {
+    return mine.filter(function (f) {
+      return f.section === section;
     });
-  body.appendChild(panel);
+  };
+  var moved = of("moved");
+  if (moved.length)
+    body.appendChild(
+      figurePanel(
+        "What moved it",
+        "Pay that is no regular paycheck, and what it did to the bottom line: the tax it added, less what was withheld on it.",
+        moved,
+      ),
+    );
+  var decide = figurePanel(
+    "Yours to decide",
+    "Where each stands, and what another 1,000 of it does to the bottom line, worked through both returns.",
+    of("decide"),
+  );
+  if (taxes!.plan.length) decide.appendChild(planCard(taxes!.plan)); // how much is withheld is decided too
+  body.appendChild(decide);
+  of("also").forEach(function (f) {
+    var also = el("p", f.label + ": " + f.note, "support tax-also");
+    if (f.key === "care") {
+      also.appendChild(document.createTextNode(" "));
+      also.appendChild(
+        button(
+          "Mark care merchants tax eligible",
+          function () {
+            openEdit("merchants");
+          },
+          "text",
+        ),
+      );
+    }
+    body.appendChild(also);
+  });
+}
+
+// what a change in what is owed is, in words
+function owedWords(v: number) {
+  return v > 0.5 ? money.format(v) + " more owed" : v < -0.5 ? money.format(-v) + " less owed" : "No change";
+}
+
+function figurePanel(title: string, about: string, figures: TaxFigure[]) {
+  var panel = el("section", null, "panel tax-figures");
+  panel.appendChild(el("h2", title));
+  panel.appendChild(el("p", about, "support"));
+  figures.forEach(function (f) {
+    var row = el("article", null, "tax-figure");
+    row.appendChild(el("h3", f.label));
+    var nums = el("dl", null, "tax-figure-nums");
+    var cell = function (label: string, text: string, tone: string) {
+      var box = el("div");
+      box.appendChild(el("dt", label));
+      box.appendChild(el("dd", text, tone));
+      nums.appendChild(box);
+    };
+    if (f.amount != null) cell(f.amountLabel, money.format(f.amount), "");
+    if (f.effect != null) cell(f.effectLabel, owedWords(f.effect), f.effect > 0.5 ? "owe" : f.effect < -0.5 ? "refund" : "");
+    row.appendChild(nums);
+    if (f.note) row.appendChild(el("p", f.note, "support"));
+    panel.appendChild(row);
+  });
+  return panel;
 }
 
 // the cards with each return's bottom line: owed or refunded

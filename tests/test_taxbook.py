@@ -1,5 +1,4 @@
-"""The year's tax figures as booked: what the books can say, what stands in for a typed estimate, and the
-overview's rows."""
+"""The year's tax figures as booked: what the books can say and what stands in for a typed estimate."""
 
 import pandas as pd
 
@@ -100,22 +99,3 @@ def test_a_booked_figure_stands_in_for_the_estimate_and_care_earns_both_credits(
     without = wisconsin.wisconsin_return({**i, "wi_care_credit": 0, "federal_agi": federal["11a"]}, 2026)
     assert state["wi_care_credit"] == credit["wi"]
     assert without["wi_net_tax"] - state["wi_net_tax"] == credit["wi"]
-
-    targets = pd.DataFrame(
-        {"month": ["2026-01", "2026-02", "2025-12"], "category": ["kids"] * 3, "target": [100, 100, 7]}
-    )
-    booked = had | {"care_paid": 9500.0, "care_unmarked": 500.0}
-    table = taxbook.overview(2026, booked, i, federal, state, targets, PARAMS, CATEGORIES).set_index("key")
-    assert table.index.tolist() == [
-        "charity", "state_income_tax", "real_estate_tax", "salt", "mortgage_interest", "deduction", "care",
-        "medical", "capital_gains", "investment_income",
-    ]  # fmt: skip
-    assert table.loc["care", ["budgeted", "booked", "counts"]].tolist() == [
-        200.0,
-        9500.0,
-        credit["federal"] + credit["wi"],
-    ]
-    assert "500 is not marked tax eligible yet" in table.loc["care", "note"]
-    assert table.loc["mortgage_interest", "booked"] == 12000.0
-    assert table.loc["charity", "booked"] == "" and "a typed estimate of " in table.loc["charity", "note"]
-    assert table.loc["deduction", "counts"] == federal["12e"]

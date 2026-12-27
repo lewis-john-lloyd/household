@@ -5152,9 +5152,19 @@ test("merchants: how each is decided; one switched to line by line and back over
   await page.close();
 });
 
-test("taxes open on the overview: the year's figures as budgeted and booked, the return a tab away; care merchants and lines are marked tax eligible", async () => {
+test("taxes open on the overview: the pay that moved the bottom line and what is still decided, the return a tab away; care merchants are marked tax eligible", async () => {
   const line = (key, label, value) => ({ line: key, key, label, value, filed: null });
-  const figure = (key, label, budgeted, booked, counts, note) => ({ year: "2001", key, label, budgeted, booked, counts, note });
+  const figure = (section, key, label, amountLabel, amount, effectLabel, effect, note) => ({
+    year: "2001",
+    section,
+    key,
+    label,
+    amountLabel,
+    amount,
+    effectLabel,
+    effect,
+    note,
+  });
   const page = await open(
     "window.__answers.getTaxes = " +
       JSON.stringify({
@@ -5170,9 +5180,20 @@ test("taxes open on the overview: the year's figures as budgeted and booked, the
         law: [],
         parts: {},
         overview: [
-          figure("mortgage_interest", "Mortgage interest", 1200, 900, 900, "All of it counts."),
-          figure("care", "Childcare", 800, 600, 40, "500 counts as care for 1 under 13. 100 is not marked tax eligible yet."),
-          figure("deduction", "Deduction taken", null, null, 3000, "The standard deduction."),
+          figure("moved", "vests", "Vests", "Pay this year", 9000, "Moved the bottom line", 70, "It adds about 2,050 of tax."),
+          figure("decide", "capital_gains", "Capital gains", "Sold so far, net", -90, "Each 1,000 of long-term gain", 20, ""),
+          figure("decide", "charity", "Giving", "Given so far", 500, "Each 1,000 more", -40, "All of it counts."),
+          figure("decide", "pre_tax", "Put away before tax", "On course for", 7000, "Each 1,000 more", 0, ""),
+          figure(
+            "also",
+            "care",
+            "Dependent care",
+            "Credit",
+            40,
+            "",
+            null,
+            "500 of 600 paid counts as care for 1 under 13; 100 is not marked tax eligible yet.",
+          ),
         ],
       }) +
       ";" +
@@ -5188,14 +5209,24 @@ test("taxes open on the overview: the year's figures as budgeted and booked, the
   await page.click("#view-taxes");
   await page.waitForSelector("#taxes-body .tax-figure");
   assert.equal(await page.getAttribute("#taxes-body .subtabs button:text-is('Overview')", "aria-pressed"), "true");
+  // the pay that moved the bottom line, then what is still decided; nothing fixed or capped
+  assert.deepEqual(await page.$$eval("#taxes-body .tax-figures", (p) => p.map((x) => x.querySelector("h2").textContent)), [
+    "What moved it",
+    "Yours to decide",
+  ]);
   assert.deepEqual(await page.$$eval("#taxes-body .tax-figure", (r) => r.map((x) => x.querySelector("h3").textContent)), [
-    "Mortgage interest",
-    "Childcare",
-    "Deduction taken",
+    "Vests",
+    "Capital gains",
+    "Giving",
+    "Put away before tax",
   ]);
   const figureText = (label) => page.textContent(`#taxes-body .tax-figure:has(h3:text-is('${label}'))`);
-  assert.match(await figureText("Childcare"), /Budgeted\$800Booked\$600Counts\$40/); // leak-guard: allow (made up)
-  assert.match(await figureText("Deduction taken"), /^Deduction takenCounts\$3,000/); // leak-guard: allow (made up)
+  assert.match(await figureText("Vests"), /Pay this year\$9,000Moved the bottom line\$70 more owedIt adds about/); // leak-guard: allow (made up)
+  assert.match(await figureText("Giving"), /Given so far\$500Each 1,000 more\$40 less owed/); // leak-guard: allow (made up)
+  assert.match(await figureText("Capital gains"), /Sold so far, net-\$90Each 1,000 of long-term gain\$20 more owed/); // leak-guard: allow (made up)
+  assert.match(await figureText("Put away before tax"), /Each 1,000 moreNo change/);
+  assert.equal(await page.getAttribute("#taxes-body .tax-figure:has(h3:text-is('Giving')) dd.refund", "class"), "refund");
+  assert.match(await page.textContent("#taxes-body .tax-also"), /^Dependent care: 500 of 600 paid counts as care/);
   await page.click("#taxes-body .subtabs button:text-is('Return')");
   assert.match(await page.textContent("#taxes-body"), /Federal, Form 1040/);
   await page.click("#taxes-body .subtabs button:text-is('Overview')");

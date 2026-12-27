@@ -101,6 +101,9 @@ MEDICARE = _is("medicare", "med")
 HSA_EMPLOYER = _is("hsa er update")
 DEPENDENT_CARE = _is("fsa dependent", "dependent care")
 HEALTH_FSA = _is("purpose fsa", "limited purpose", "lpfsa", "health fsa", "healthcare fsa", "medical fsa")
+# pay that is no regular paycheck, by what its income line is called (taxlevers.one_off)
+VEST_PAY = _is("stock unit", "rsu", "restricted stock", "stock award")
+BONUS_PAY = _is("bonus")
 
 
 def _medicare_rate(wages_so_far, year):
@@ -964,6 +967,9 @@ def _wisconsin_notes(year):
 
 # detail: what a row is made of when it isn't the pay stubs (a backdoor Roth IRA's contributions and conversions)
 ELECTION_COLUMNS = ["year", "person", "employer", "plan", "ytd", "projected", "limit", "gap", "status", "detail"]
+ELECTIVE_PLAN = "401(k) elective deferral"
+HSA_PLAN = "HSA, family (employee + employer)"
+DEPENDENT_CARE_PLAN = "dependent-care FSA"
 MEGA_BACKDOOR = "Mega backdoor Roth (after-tax 401(k))"
 HEALTH_FSA_PLAN = "Limited-purpose FSA"
 BACKDOOR_ROTH = "Backdoor Roth IRA"
@@ -988,13 +994,7 @@ def elections(year, paystubs, after_tax_converts=False, comp_events=None, iras=N
         if v["elective"]:
             out.append(
                 _election(
-                    year,
-                    person,
-                    employer,
-                    "401(k) elective deferral",
-                    y["elective"],
-                    v["elective"],
-                    p["elective_deferral_402g"],
+                    year, person, employer, ELECTIVE_PLAN, y["elective"], v["elective"], p["elective_deferral_402g"]
                 )
             )
         if v["health_fsa"]:  # the limit is per employee, per employer's plan
@@ -1022,8 +1022,8 @@ def elections(year, paystubs, after_tax_converts=False, comp_events=None, iras=N
                 )
             )
     household = {
-        "HSA, family (employee + employer)": ("hsa", p["hsa_family"]),
-        "dependent-care FSA": ("dependent_care", p["dependent_care_fsa_mfj"]),
+        HSA_PLAN: ("hsa", p["hsa_family"]),
+        DEPENDENT_CARE_PLAN: ("dependent_care", p["dependent_care_fsa_mfj"]),
     }
     for plan, (key, limit) in household.items():
         projected = sum(v[key] for v in pos.values())

@@ -60,17 +60,19 @@ interface TaxPage {
   notes: string[];
   law: Record<string, string>[]; // the latest year's tax law values, each with its document, page and quote
   parts: Record<string, TaxPart[]>; // "year|key": what a projected line is made of (tax_inputs)
-  overview: TaxFigure[]; // the year's figures as budgeted and as booked (taxbook.overview), in its order
+  overview: TaxFigure[]; // what moved the year's bottom line and what is still decided (taxlevers.table)
 }
 
-/** One of the year's tax figures: what was budgeted for it, what the books have, and what reaches the return. */
+/** A row of the overview: pay that moved the year's bottom line, or a thing still decided (taxlevers.py). */
 interface TaxFigure {
   year: string;
+  section: string; // "moved": pay that is no regular paycheck; "decide": still the household's to decide; "also"
   key: string;
   label: string;
-  budgeted: number | null; // null where nothing was budgeted, or the figure has no budget
-  booked: number | null; // null where the books have nothing for it yet
-  counts: number | null; // what of it reaches the return, null where that is said of another row
+  amountLabel: string;
+  amount: number | null; // where it stands
+  effectLabel: string;
+  effect: number | null; // what it did, or another 1,000 of it does, to what is owed: more owed is positive
   note: string;
 }
 
@@ -164,15 +166,19 @@ function taxPage(tabs: Record<string, unknown[][]>): TaxPage {
     accounts: latest(rowsOf(tabs.elections || [])),
     notes,
     law: latest(rowsOf(tabs.tax_sources || [])).filter((r) => r.item && r.document),
+    // a row written before the overview had sections is left out: the engine's next run writes them
     overview: latest(rowsOf(tabs.tax_overview || []))
+      .filter((r) => r.section)
       .sort((a, b) => Number(a.order) - Number(b.order))
       .map((r) => ({
         year: r.year,
+        section: r.section,
         key: r.key,
         label: r.label,
-        budgeted: r.budgeted === "" ? null : Number(r.budgeted),
-        booked: r.booked === "" ? null : Number(r.booked),
-        counts: r.counts === "" ? null : Number(r.counts),
+        amountLabel: r.amount_label || "",
+        amount: r.amount === "" || !isFinite(Number(r.amount)) ? null : Number(r.amount),
+        effectLabel: r.effect_label || "",
+        effect: r.effect === "" || !isFinite(Number(r.effect)) ? null : Number(r.effect),
         note: r.note,
       })),
     parts: taxParts(rowsOf(tabs.tax_inputs || [])),

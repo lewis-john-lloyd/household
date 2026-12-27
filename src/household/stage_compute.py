@@ -46,6 +46,7 @@ from . import (
     sheets,
     tax,
     taxbook,
+    taxlevers,
     taxhistory,
     taxsources,
     transfers,
@@ -969,12 +970,18 @@ def _booked(c: Compute, year, books, categorized):
     )
 
 
-def _tax_overview(c: Compute, year, books, had, stubs, sales, facts, jobs, vests, targets):
-    """The Taxes page's first table (taxbook.overview) and the care lines behind its childcare row."""
-    i, _ = projection.inputs_for(year, stubs, sales, facts, None, jobs, vests, had)
-    federal = tax.federal_return(i, year)
-    state = wisconsin.wisconsin_return({**i, "federal_agi": federal["11a"]}, year)
-    table = taxbook.overview(year, had, i, federal, state, targets, books["parameters"], books["categories"])
+def _tax_overview(c: Compute, year, books, had, stubs, sales, facts, jobs, vests, targets, plans):
+    """The Taxes page's first table (taxlevers.table) and the care lines behind its dependent care row."""
+    i, pos = projection.inputs_for(year, stubs, sales, facts, None, jobs, vests, had)
+    flat = up = None
+    if any(v.get("vest_wages_left") for v in pos.values()):  # the year without the vests to come, and a step up
+        flat, _ = projection.inputs_for(year, stubs, sales, facts, {"stock_price": 0.0}, jobs, vests, had)
+        if vests and vests.get("price"):
+            step = (vests["price"] + taxlevers.PRICE_STEP) / vests["price"]
+            up, _ = projection.inputs_for(year, stubs, sales, facts, {"stock_price": step}, jobs, vests, had)
+    vested = read_ledger(c.ledger, "equity_vests")
+    paid = taxlevers.one_off(year, stubs, withholding.backtest(stubs), list(vested["vest_date"].astype(str)))
+    table = taxlevers.table(year, i, flat, up, pos, paid, had, targets, books["categories"], plans, vests)
     sheets.replace_table(
         c.reports, schema.table(schema.REPORTS, "tax_overview"), table.assign(year=year, run_id=c.run_id)
     )
@@ -993,6 +1000,20 @@ def _tax_overview(c: Compute, year, books, had, stubs, sales, facts, jobs, vests
             if credit
             else ""
         ),
+    )
+    by_key = table.set_index("key")
+    moved = "; ".join(
+        f"{k} {by_key.at[k, 'amount']:,.0f} moved the bottom line {by_key.at[k, 'effect']:+,.0f}"
+        for k in (taxlevers.VESTS, taxlevers.BONUS)
+        if k in by_key.index
+    )
+    each = ", ".join(
+        f"{k} {by_key.at[k, 'effect']:+,.0f}" for k in ("capital_gains", "charity", "pre_tax") if k in by_key.index
+    )
+    say(
+        c.log,
+        f"tax overview {year}: {paid[taxlevers.VESTS]['stubs']} vest and {paid[taxlevers.BONUS]['stubs']} other one-off "
+        f"pay stubs; {moved or 'no one-off pay'}; each {taxlevers.STEP:,} more: {each}",
     )
 
 
@@ -1021,10 +1042,11 @@ def _projection(c: Compute, result, books, stubs, jobs, facts, form_8949, catego
         )
     had = _booked(c, year, books, categorized)
     lines, notes = _tax_lines(c, year, stubs, sales, facts, jobs, vests, had, _booked(c, year - 1, books, categorized))
-    _tax_overview(c, year, books, had, stubs, sales, facts, jobs, vests, targets)
     tax_plan = _withholding_plan(c, year, books, stubs, sales, facts, jobs, vests, had)
     _say_projection(c, result, year, lines, notes)
-    tax_elections = _elections(c, result, year, books, stubs, jobs)
+    plans = _elections(c, result, year, books, stubs, jobs)
+    tax_elections = plans if year == int(c.today[:4]) else None
+    _tax_overview(c, year, books, had, stubs, sales, facts, jobs, vests, targets, plans)
     result["projection"] = dict(zip(lines["scenario"], lines["owe_or_refund"]))
     result["projection_year"] = year
     return tax_plan, tax_elections
@@ -1148,8 +1170,8 @@ def _say_projection(c: Compute, result, year, lines, notes):
 
 
 def _elections(c: Compute, result, year, books, stubs, jobs):
-    """Each person's plan contributions against the year's limits. Returns them when the year is this one."""
-    reports, run_id, today, log = c.reports, c.run_id, c.today, c.log
+    """Each person's plan contributions against the year's limits. Returns them."""
+    reports, run_id, log = c.reports, c.run_id, c.log
     converts = categorize.household_parameter(books["parameters"], "after_tax_401k_converts_to_roth").upper() == "TRUE"
     # birth dates for the IRA catch-up at 50: the birth_date:<person> setting, else the Social Security statement
     statements = read_ledger(c.ledger, "ss_statements")
@@ -1166,10 +1188,9 @@ def _elections(c: Compute, result, year, books, stubs, jobs):
     plans = projection.elections(year, stubs, after_tax_converts=converts, comp_events=jobs, iras=iras)
     plans["run_id"] = run_id
     sheets.replace_table(reports, schema.table(schema.REPORTS, "elections"), plans)
-    tax_elections = plans if year == int(today[:4]) else None
     for row in plans[plans["status"] != "at limit"].to_dict("records"):
         say(log, f"elections {year}: {row['person']} {row['plan']}: {row['status']} ({row['gap']:+,.2f})")
-    return tax_elections
+    return plans
 
 
 @timed

@@ -655,8 +655,23 @@ REPORTS = (
         ),
         {"answer": ("every", "ask", "")},
     ),
-    # the year's tax figures as budgeted and as booked, and what of each reaches the return (taxbook.overview)
-    Table("tax_overview", ("year", "order", "key", "label", "budgeted", "booked", "counts", "note", "run_id")),
+    # what moved the year's bottom line and what is still decided, each with what it does to it (taxlevers.table)
+    Table(
+        "tax_overview",
+        (
+            "year",
+            "order",
+            "section",
+            "key",
+            "label",
+            "amount_label",
+            "amount",
+            "effect_label",
+            "effect",
+            "note",
+            "run_id",
+        ),
+    ),
     # every dependent care line and whether it counts (care.lines)
     Table(
         "care_lines",

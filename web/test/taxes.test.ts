@@ -150,3 +150,26 @@ test("a projected line's parts come by year and key, in the order compute wrote 
   ]);
   assert.deepEqual(taxes.taxPage({ tax_lines: LINES }).parts, {});
 });
+
+test("the overview's rows come in the engine's order, an empty figure empty; a row from before it had sections is left out", () => {
+  const head = ["year", "order", "section", "key", "label", "amount_label", "amount", "effect_label", "effect", "note"];
+  const page = taxes.taxPage({
+    tax_lines: LINES,
+    tax_overview: [
+      head,
+      ["2026", "1", "decide", "charity", "Giving", "Given so far", "500", "Each 1,000 more", "-40", "All of it counts."],
+      ["2026", "0", "moved", "vests", "Vests", "Pay this year", "9000", "Moved the bottom line", "70", ""],
+      ["2026", "2", "also", "care", "Dependent care", "Credit", "0", "", "", "Nothing counts yet."],
+      ["2026", "3", "", "salt", "State and local taxes that count", "", "", "", "", ""],
+    ],
+  });
+  assert.deepEqual(
+    page.overview.map((f) => [f.section, f.key, f.amount, f.effect]),
+    [
+      ["moved", "vests", 9000, 70],
+      ["decide", "charity", 500, -40],
+      ["also", "care", 0, null],
+    ],
+  );
+  assert.equal(page.overview[1].effectLabel, "Each 1,000 more");
+});

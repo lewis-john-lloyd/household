@@ -282,7 +282,7 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 
 **Why.** The typed estimates went stale without anyone noticing, and one of them had drifted a third away from what was paid. The books are corrected every week; an estimate is typed once.
 
-**Cost.** Early in a year the booked figures are small, so the projection understates the deductions and overstates the tax until the year fills in. The Budgeted column is the reminder; the projection does not blend the two.
+**Cost.** Early in a year the booked figures are small, so the projection understates the deductions and overstates the tax until the year fills in. The projection does not blend the two.
 
 **Care is asked, not inferred.** Whether care counts turns on why it was bought, which no category or payee says, so a care line counts only when a person marked it tax eligible (`taxuse.py`). An unmarked line is listed as waiting and is not counted either way.
 
@@ -293,3 +293,13 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 **Why.** Type was first drawn as a property of a category, which fails at once: a category for one child's activities holds lodging, clothing, fees and equipment. And a kind of thing like insurance is spread over categories in different groups, where no group can gather it without pulling it out of its budget. Asking for a type on every line would have made Review far longer for a view that is looked at now and then.
 
 **What stayed.** A type that asks which budget line each line belongs to is still a category as well (decision 17), since that is how a merchant comes to be of that type. Types are flat: nothing rolls up into a larger type, and what used to be a travel category is an event (`owners.py`).
+
+## 21. The tax overview holds only what can still move
+
+**Decision.** The Taxes overview shows two kinds of thing and nothing else (`taxlevers.py`). Pay that happens to the household, a vest or a bonus, with what it did to the bottom line. And what the household still decides, what is sold, given, put away before tax and withheld, each with what another 1,000 of it does. A figure fixed before the year starts or pinned by a cap is a line of the return and stays on Return.
+
+**Why.** The first overview gave every figure of the return the same three columns: budgeted, booked, counts. Most of them had no budget, mortgage interest is known from the loan in January, and under the cap on state and local taxes neither property tax nor state withholding can change the return at all. A page of figures that cannot move hides the few that can, and a column that is empty for most rows is not a column.
+
+**How an effect is found.** Both returns are worked again without the pay, or with 1,000 more of the thing, and the difference in what is owed is the answer (`taxlevers.owed`). No marginal rate is looked up, so a floor, a cap, a phase-out and the loss limit count as the returns count them, and an effect of nothing is said as nothing.
+
+**Cost.** One-off pay is found by what a stub's income line is called and by the day it was paid (`taxlevers.one_off`), so a vest an employer names some other way, paid more than a week after it vested, reads as a bonus. Each effect is measured against the whole year as it stands, so the effects of two things do not add up exactly to the effect of both.

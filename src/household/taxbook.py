@@ -1,4 +1,4 @@
-"""The year's tax figures as the books have them, beside what was budgeted, and what each does to the return.
+"""The year's tax figures as the books have them, and what the budget planned for them.
 
 booked() gathers what the books can say about a year: deductible giving (giving.py), the mortgage interest and
 property tax paid and the bank interest received (the lines of the categories the tax_..._categories settings name, taxuse.py),
@@ -6,15 +6,13 @@ interest and dividends in taxable investment accounts, medical care paid, and de
 projection uses a booked figure in place of a typed estimate wherever the books have one (projection.BOOKED): a
 figure the books have nothing for yet falls back to the estimate.
 
-overview() is the Taxes page's first table: a row per figure with what the budget planned for its categories
-(budgeted), what the books have (booked), what of it reaches the return (counts) and a sentence on why.
+budgeted() is the budget's side of one of them. The Taxes page's overview is taxlevers.py.
 """
 
 import pandas as pd
 
-from . import care, categorize, giving, medical, settings, taxdata, taxuse
+from . import care, categorize, giving, medical, settings, taxuse
 
-COLUMNS = ["order", "key", "label", "budgeted", "booked", "counts", "note"]
 TAXABLE = "taxable"
 
 
@@ -83,121 +81,3 @@ def budgeted(targets, names, year):
         return None
     hit = targets[targets["category"].isin(set(names)) & (targets["month"].astype(str).str[:4] == str(year))]
     return round(float(pd.to_numeric(hit["target"]).sum()), 2) if len(hit) else None
-
-
-def overview(year, had, inputs, federal, wisconsin, targets, params, categories):
-    """COLUMNS for the year: had is booked(), inputs what the projection used, federal and wisconsin the
-    returns' lines as things stand, targets the year's budget targets and categories the categories table."""
-    household = settings.household(params)
-    uses = taxuse.uses(household)
-    p = taxdata.params(year)
-    g = lambda k: float(inputs.get(k, 0) or 0)  # noqa: E731
-    money = lambda v: f"{v:,.0f}"  # noqa: E731
-    agi = federal["11a"]
-    grouped = categories[categories["group"].astype(str) == giving.GROUP]["category"] if len(categories) else []
-    used = lambda key: (  # noqa: E731
-        "" if key in had else f" (a typed estimate of {money(g(key))}: the books have none yet)" if g(key) else ""
-    )
-    itemizing = federal["12e"] > p["standard_deduction_mfj"]
-    floor = p["charity_floor_rate"] * agi
-    rows = [
-        (
-            "charity",
-            "Charitable giving",
-            budgeted(targets, set(grouped), year),
-            had.get("charity"),
-            max(g("charity") - floor, 0) if itemizing else 0,
-            (f"Counts above {money(floor)}, {p['charity_floor_rate']:.1%} of income." if floor else "All of it counts.")
-            + used("charity"),
-        ),
-        (
-            "state_income_tax",
-            "State income tax withheld",
-            None,
-            g("state_income_tax"),
-            None,
-            "From the pay stubs, projected to the end of the year.",
-        ),
-        (
-            "real_estate_tax",
-            "Property tax paid",
-            budgeted(targets, uses[taxuse.REAL_ESTATE_TAX], year),
-            had.get("real_estate_tax"),
-            None,
-            "What was paid in the year, not the bill it belongs to." + used("real_estate_tax"),
-        ),
-        (
-            "salt",
-            "State and local taxes that count",
-            None,
-            g("state_income_tax") + g("real_estate_tax"),
-            federal["schA_5e"] if itemizing else 0,
-            "The two above together, up to the cap for this income.",
-        ),
-        (
-            "mortgage_interest",
-            "Mortgage interest",
-            budgeted(targets, uses[taxuse.MORTGAGE_INTEREST], year),
-            had.get("mortgage_interest"),
-            g("mortgage_interest") if itemizing else 0,
-            "All of it counts." + used("mortgage_interest"),
-        ),
-        (
-            "deduction",
-            "Deduction taken",
-            None,
-            None,
-            federal["12e"],
-            ("Itemized" if itemizing else "The standard deduction")
-            + f": the standard deduction is {money(p['standard_deduction_mfj'])}.",
-        ),
-    ]
-    if "care_paid" in had:
-        c = inputs.get("care_credit") or {}
-        waiting = f" {money(had['care_unmarked'])} is not marked tax eligible yet." if had.get("care_unmarked") else ""
-        rows.append(
-            (
-                "care",
-                "Childcare",
-                budgeted(targets, uses[taxuse.CARE], year),
-                had["care_paid"],
-                c.get("federal", 0) + c.get("wi", 0),
-                f"{money(had['care_expenses'])} counts as care for {had['care_persons']} under 13.{waiting} "
-                f"The dependent care FSA covers {money(c.get('excluded', 0))} of it. Credit at {c.get('rate', 0):.0%}: "
-                f"federal {money(c.get('federal', 0))}, Wisconsin {money(c.get('wi', 0))}.",
-            )
-        )
-    medical_floor = 0.075 * agi
-    rows.append(
-        (
-            "medical",
-            "Medical care paid",
-            budgeted(targets, medical.categories(params), year),
-            had.get("medical"),
-            0,
-            f"Not modeled: it would count above {money(medical_floor)}, 7.5% of income.",
-        )
-    )
-    short, long_ = g("capital_gain_short"), g("capital_gain_long")
-    rows.append(
-        (
-            "capital_gains",
-            "Capital gains",
-            None,
-            round(short + long_, 2),
-            federal["7a"],
-            f"Short term {money(short)}, long term {money(long_)}. A net loss counts up to 3,000 a year.",
-        )
-    )
-    rows.append(
-        (
-            "investment_income",
-            "Interest and dividends",
-            None,
-            round(had.get("taxable_interest", 0) + had.get("ordinary_dividends", 0), 2) or None,
-            g("taxable_interest") + g("ordinary_dividends"),
-            "Bank interest, and interest and dividends in taxable investment accounts. Added to income.",
-        )
-    )
-    out = pd.DataFrame([(n, *r) for n, r in enumerate(rows)], columns=COLUMNS)
-    return out.astype(object).where(out.notna(), "")

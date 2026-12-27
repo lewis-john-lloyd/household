@@ -291,7 +291,7 @@ def test_edits_that_do_not_fit_the_ledger_are_refused_with_every_reason():
 def test_a_category_added_in_the_change_set_can_be_used_in_it():
     result = changes.parse(
         doc(
-            {"kind": "category", "category": "petrol", "group": "car", "was": None},
+            {"kind": "category", "category": "petrol", "group": "commute", "was": None},
             {"kind": "line", "txn_id": "t2", "field": "category", "value": "petrol"},
         )
     )

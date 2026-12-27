@@ -608,7 +608,7 @@ function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
   var held = now ? String(one ? now.value : now.owner) : "";
   var pick = reviewPick(
     form,
-    "Who was it for?",
+    "Which line item?",
     held,
     function () {
       reviewMoveOn(r.key, done);

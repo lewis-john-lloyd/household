@@ -7,7 +7,7 @@ CATEGORIES = pd.DataFrame(
         {"category": "food", "group": "food", "priority": "high"},
         {"category": "hobby", "group": "food", "priority": "medium"},
         {"category": "household", "group": "household", "priority": "medium"},
-        {"category": "savings_529", "group": "savings", "priority": "medium"},
+        {"category": "kids", "group": "savings", "priority": "medium"},
         {"category": "interest", "group": "income", "priority": ""},
         {"category": "pay", "group": "income", "priority": ""},
         {"category": "transfer", "group": "transfer", "priority": ""},
@@ -122,7 +122,7 @@ def test_other_income_savings_splits_and_balancing():
     txns = frame(
         [
             txn(1, "2026-04-02", 12.0, "interest"),
-            txn(2, "2026-04-03", -300.0, "savings_529"),
+            txn(2, "2026-04-03", -300.0, "kids"),
             txn(3, "2026-04-04", -50.0, "household", splits="household -30.00; food -20.00"),
             txn(4, "2026-04-05", -500.0, "transfer"),
             txn(5, "2026-04-06", 8.0, "food"),  # a refund nets against its category
@@ -132,7 +132,7 @@ def test_other_income_savings_splits_and_balancing():
     out = flows.build(pd.DataFrame(), txns, CATEGORIES)
     e = edges(out, "2026-04")
     assert e[("interest", "accounts")] == 12.0
-    assert e[("accounts", "savings_529")] == 300.0
+    assert e[("accounts", "kids")] == 300.0
     assert e[("accounts", "household")] == 30.0
     assert e[("accounts", "food")] == 12.0
     assert ("accounts", "transfer") not in e
@@ -249,13 +249,13 @@ def test_savings_flow_both_ways_and_money_back_nets_over_the_period():
     cats = pd.concat(
         [
             CATEGORIES,
-            pd.DataFrame([{"category": "stock_sales", "group": "savings"}, {"category": "mortgage", "group": "home"}]),
+            pd.DataFrame([{"category": "misc", "group": "savings"}, {"category": "mortgage", "group": "home"}]),
         ]
     )
     txns = frame(
         [
-            txn(1, "2026-01-05", 5000.0, "stock_sales"),  # shares sold: drawn from savings
-            txn(2, "2026-01-06", -300.0, "savings_529"),
+            txn(1, "2026-01-05", 5000.0, "misc"),  # shares sold: drawn from savings
+            txn(2, "2026-01-06", -300.0, "kids"),
             txn(3, "2026-02-01", -1000.0, "mortgage"),
             txn(4, "2026-03-01", 4000.0, "mortgage"),  # a sale's proceeds
             txn(5, "2026-02-03", -50.0, "food"),
@@ -264,8 +264,8 @@ def test_savings_flow_both_ways_and_money_back_nets_over_the_period():
     )
     out = flows.build(pd.DataFrame(), txns, cats)
     year = edges(out, "2026")
-    assert year[("from savings: stock_sales", "accounts")] == 5000.0
-    assert year[("accounts", "savings_529")] == 300.0
+    assert year[("from savings: misc", "accounts")] == 5000.0
+    assert year[("accounts", "kids")] == 300.0
     assert year[("mortgage (money back)", "accounts")] == 3000.0  # netted over the year
     assert year[("accounts", "food")] == 30.0
     assert edges(out, "2026-02")[("accounts", "mortgage")] == 1000.0
@@ -335,9 +335,9 @@ def test_a_year_read_from_year_to_date_takes_the_vests_taxes_off_each_tax():
 
 
 def test_a_share_sale_adds_only_its_gain_or_loss_and_the_proceeds_come_from_savings():
-    cats = pd.concat([CATEGORIES, pd.DataFrame([{"category": "stock_sales", "group": "savings"}])])
+    cats = pd.concat([CATEGORIES, pd.DataFrame([{"category": "misc", "group": "savings"}])])
     # proceeds reach the bank a month after the sales: the gain stays in the month of the sale
-    txns = frame([txn(1, "2026-06-02", -40.0, "food"), txn(2, "2026-07-01", 900.0, "stock_sales")])
+    txns = frame([txn(1, "2026-06-02", -40.0, "food"), txn(2, "2026-07-01", 900.0, "misc")])
     sales = pd.DataFrame(
         [
             {"sale_date": "2026-06-29", "grant_id": "g1", "proceeds": "500", "basis": "520", "gain": "-20"},
@@ -362,7 +362,7 @@ def test_a_share_sale_adds_only_its_gain_or_loss_and_the_proceeds_come_from_savi
     june, july, year = edges(out, "2026-06"), edges(out, "2026-07"), edges(out, "2026")
     assert june[("from savings: capital losses", "capital losses")] == 15.0  # -20 + 5, net
     assert ("capital gains", "capital gains (to savings)") not in june
-    assert july[("from savings: stock_sales", "accounts")] == 900.0  # the cash, drawn from savings
+    assert july[("from savings: misc", "accounts")] == 900.0  # the cash, drawn from savings
     assert year[("from savings: capital losses", "capital losses")] == 5.0  # -20 + 5 + 10 (May), net for the year
     # neither touches the accounts, so each period still balances to the cent
     for period in ("2026-06", "2026-07", "2026"):

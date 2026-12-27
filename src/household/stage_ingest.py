@@ -227,7 +227,7 @@ def _not_yet(new, held, keys, fields):
     return new[[tuple(r) not in seen for r in text(new).values.tolist()]].reset_index(drop=True)
 
 
-WHERE_TO_ANSWER = "answer them in the views (Cashflow, Review) or in the ledger's review tab, then run again"
+WHERE_TO_ANSWER = "answer them in the views (Books, Review) or in the ledger's review tab, then run again"
 
 
 def _review(ledger, log=print, now=None, reports=None, run_id=""):

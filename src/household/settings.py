@@ -133,9 +133,9 @@ SETTINGS = {
     "hsa_spending_categories": "Categories or groups the HSA pays for in retirement, separated by commas (default "
     "medical); it pays Medicare premiums too",
     "retirement_monte_carlo_runs": "How many Monte Carlo runs (default 1000)",
-    "grant_price": "A grant's price per share, for the Equity page (grant_price:<grant id>, the id lower case with "
+    "grant_price": "A grant's price per share, for Pay's Equity (grant_price:<grant id>, the id lower case with "
     "anything but letters and digits as _; default: the price on the award page)",
-    "equity_price_steps": "The dollars a share the Equity page moves the price up and down by, separated by commas "
+    "equity_price_steps": "The dollars a share Pay's Equity moves the price up and down by, separated by commas "
     "(default 5, 10, 20)",
     "alert_recipient": "An address the weekly emails go to, one setting per person (alert_recipient:<name>); "
     "added and changed on Status, Alerts",

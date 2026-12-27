@@ -86,14 +86,14 @@ def test_a_test_of_the_households_own_keeps_its_name_and_arsenic_once_found_is_d
     rows = [
         reading("2001-01-05", "kitchen_pm", "12", unit="ug/m3"),
         reading("2000-05-01", "water_arsenic", "3"),  # found: yearly from here
-        reading("2000-05-01", "water_arsenic", "<1", "garden tap"),  # below what the lab detects: five years
+        reading("2000-05-01", "water_arsenic", "<1", "back tap"),  # below what the lab detects: five years
     ]
     tests, kinds = run(rows, home_test_name__kitchen_pm="Kitchen PM 2.5", home_test_name__radon="Mine")
     got = {(r["test"], r["location"]): r for r in tests.to_dict("records")}
     assert got[("kitchen_pm", "")]["name"] == "Kitchen PM 2.5"
     assert kinds.at["radon", "name"] == "Radon"  # a kind's own name is not the household's to change
     assert got[("water_arsenic", "")]["next_due"] == "2001-05-01"
-    assert got[("water_arsenic", "garden tap")]["next_due"] == "2005-05-01"
+    assert got[("water_arsenic", "back tap")]["next_due"] == "2005-05-01"
     assert (kinds.at["water_arsenic", "every"], kinds.at["water_arsenic", "every_found"]) == (60, 12)
     # each kind says when its figures were last read against its source, and what a setting emptied goes back to
     assert kinds.at["radon", "checked"] == hometests.CHECKED

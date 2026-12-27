@@ -92,7 +92,7 @@ const VALUES: unknown[][] = [
   ["2001-03", "category", "net pay", "accounts", 2500, "r1"],
   ["2001-03", "category", "accounts", "food", 400.005, "r1"],
   ["2001-03", "category", "accounts", "food", 99.995, "r1"],
-  ["2001-03", "category", "accounts", "pets", 0, "r1"],
+  ["2001-03", "category", "accounts", "hobby", 0, "r1"],
   ["2001-03", "category", "accounts", "refunds", -5, "r1"],
   ["2001-03", "category", "accounts", "accounts", 10, "r1"],
   ["2001-03", "group", "accounts", "food", 500, "r1"],
@@ -165,7 +165,7 @@ test("node totals: what each node took in and sent out, biggest first", () => {
     ["net pay", "accounts", 2500],
     ["other income", "accounts", 100.005],
     ["accounts", "food", 400],
-    ["accounts", "pets", 99.99],
+    ["accounts", "hobby", 99.99],
     ["accounts", "to cash balances", 2100.02],
   ]);
   assert.deepEqual(
@@ -176,7 +176,7 @@ test("node totals: what each node took in and sent out, biggest first", () => {
       ["to cash balances", 2100.02, 0, 2100.02],
       ["food", 400, 0, 400],
       ["other income", 0, 100.01, 100.01],
-      ["pets", 99.99, 0, 99.99],
+      ["hobby", 99.99, 0, 99.99],
     ],
   );
 });
@@ -662,7 +662,7 @@ test("stock has its own lines: vested, withheld in shares, kept, then sold again
     node("stock vested (alex)", 0, 1000),
     node("stock: withheld for taxes", 320, 0),
     node("stock: shares kept", 680, 0),
-    node("from savings: stock_sales", 0, 900),
+    node("from savings: misc", 0, 900),
     node("capital gains", 0, 20),
     node("capital gains (to savings)", 20, 0),
     node("food (money back)", 0, 30),
@@ -681,7 +681,7 @@ test("stock has its own lines: vested, withheld in shares, kept, then sold again
   );
   assert.deepEqual(
     s.other.map((i) => i.name),
-    ["from savings: stock_sales", "from cash balances", "food (money back)"],
+    ["from savings: misc", "from cash balances", "food (money back)"],
   );
   assert.deepEqual(
     s.went.map((i) => i.name),
@@ -1414,13 +1414,13 @@ test("spending over time: each month's spending by group or category, one-offs o
     [
       ["category", "group"],
       ["food", "home"],
-      ["petrol", "car"],
+      ["petrol", "commute"],
       ["hobby", "fun"],
     ],
   );
   const g = shape.spendingOverTime(book, "group", {});
   assert.deepEqual(g.months, ["2026-01", "2026-02", "2026-03"]); // a month with nothing still has its place
-  assert.deepEqual(g.keys, ["home", "fun", "car"]); // most spent first; car got more back than it spent
+  assert.deepEqual(g.keys, ["home", "fun", "commute"]); // most spent first; commute got more back than it spent
   assert.deepEqual(g.values.home, [40, 0, 50]);
   // a month's total is what was spent less what came back; above the line is what was spent
   assert.deepEqual(
@@ -1430,7 +1430,7 @@ test("spending over time: each month's spending by group or category, one-offs o
       [70, 0, 130],
     ],
   );
-  assert.deepEqual(g.below, { car: [0, 0, 40] });
+  assert.deepEqual(g.below, { commute: [0, 0, 40] });
   assert.deepEqual(shape.spendingOverTime(book, "group", { withoutOneOffs: true }).totals, [70, 0, 40]);
   // a group opened into its categories, and a range: the keys keep their order from the whole book
   const c = shape.spendingOverTime(book, "category", { group: "home", from: "2026-02" });
@@ -1669,8 +1669,8 @@ test("the search bar offers any text, the fields named, and values the lines hol
       recurring: "",
       recurringName: "",
     }) as SearchLine;
-  const lines = [line("a", "Cat Care", "pets", -40), line("b", "Cat Care", "pets", -20), line("c", "ACME GROCER", "food", -9)];
-  const groups = { pets: "home", food: "living" };
+  const lines = [line("a", "Cat Care", "kids", -40), line("b", "Cat Care", "kids", -20), line("c", "ACME GROCER", "food", -9)];
+  const groups = { kids: "home", food: "living" };
   const opts = (text: string, draft = "") =>
     shape.searchSuggest(text, draft, lines, groups).map((o) => [o.kind, o.field, o.value, o.label]);
   // nothing typed: every field

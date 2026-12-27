@@ -320,7 +320,7 @@ def test_a_payee_without_letters_is_asked_about_alone():
 
 # --- splits ---------------------------------------------------------------------------------------
 
-KNOWN = {"kids", "hobby", "gifts", "family", "media", "savings_529"}
+KNOWN = {"kids", "hobby", "gifts", "family", "media", "misc"}
 
 
 def test_a_split_takes_the_lines_sign_and_the_rest():
@@ -408,7 +408,7 @@ def test_harvest_reads_a_split_answer_for_a_line():
             {"key": "t2", "answer": "kids 20; family 5", "guess": "media", "total": -30.0, "kind": "line", "note": ""},
             {"key": "QUILL", "answer": "kids 5; family", "guess": "media", "total": -9.0, "kind": "payee", "note": ""},
             {"key": "t3", "answer": "kids 20; family", "guess": "", "total": "", "kind": "line", "note": ""},
-            {"key": "t4", "answer": "savings_529", "guess": "", "total": -50.0, "kind": "line", "note": ""},
+            {"key": "t4", "answer": "misc", "guess": "", "total": -50.0, "kind": "line", "note": ""},
         ],
         columns=list(categorize.REVIEW_COLUMNS),
     )
@@ -416,7 +416,7 @@ def test_harvest_reads_a_split_answer_for_a_line():
     assert fixed[["txn_id", "field", "value"]].values.tolist() == [
         ["t1", "split", "kids 20.00; hobby 15.50; gifts 40.00; family 11.87"],
         ["t3", "split", "kids 20.00; family"],
-        ["t4", "category", "savings_529"],
+        ["t4", "category", "misc"],
     ]
     assert left[["key", "note"]].values.tolist() == [
         ["t2", "split: the parts come to 25.00, the line is 30.00"],

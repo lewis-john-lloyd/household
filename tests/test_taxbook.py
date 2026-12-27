@@ -111,7 +111,7 @@ def test_a_booked_figure_stands_in_for_the_estimate_and_care_earns_both_credits(
 LOANS = pd.DataFrame(
     [
         {"loan_id": "home", "originated": "2012-06-15", "principal": "200000", "rate": "6", "term_months": "360"},
-        {"loan_id": "car", "originated": "2012-06-15", "principal": "20000", "rate": "6", "term_months": "60"},
+        {"loan_id": "auto", "originated": "2012-06-15", "principal": "20000", "rate": "6", "term_months": "60"},
     ]
 ).assign(lender="", escrow="")
 HOMES = pd.DataFrame([{"property_id": "willow", "purchased": "2012-06-15", "loan_ids": "home", "sold": ""}])
@@ -129,7 +129,7 @@ def test_a_homes_own_records_say_the_years_interest_and_tax_ahead_of_the_books_a
     homes = taxbook.home(2013, LOANS, None, HOMES, VALUES, BILLS, PARAMS, "2013-03-01")
     sched, _ = mortgage.schedule(LOANS[LOANS["loan_id"] == "home"], None, None, "2013-12")
     interest = round(float(sched[sched["month"].str[:4] == "2013"]["interest"].sum()), 2)
-    # the whole year's interest on the home's loan, not the car's, known from the schedule in March
+    # the whole year's interest on the home's loan, not the other loan's, known from the schedule in March
     assert homes["mortgage_interest"] == (
         interest,
         "loan schedule",

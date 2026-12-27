@@ -301,7 +301,7 @@ def ledger_frames():
         [
             {"month": f"2026-{m:02d}", "category": c, "spend": s}
             for m in range(1, 12)
-            for c, s in (("food", 10), ("brokerage", 20), ("pay", -90), ("savings_529", 1))
+            for c, s in (("food", 10), ("brokerage", 20), ("pay", -90), ("kids", 1))
         ]
     )
     categories = pd.DataFrame(
@@ -309,7 +309,7 @@ def ledger_frames():
             {"category": "food", "group": "food"},
             {"category": "brokerage", "group": "savings"},
             {"category": "pay", "group": "income"},
-            {"category": "savings_529", "group": "savings"},
+            {"category": "kids", "group": "savings"},
         ]
     )
     statements = pd.DataFrame([{"person": "alex", "birth_date": "1980-06-01", "as_of": "2026-01-01"}])

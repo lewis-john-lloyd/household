@@ -50,12 +50,20 @@ function accountWas(id: string): Record<string, string> | null {
   return was;
 }
 
+// A day of an account as its form takes one. A ledger row typed by hand may give only the month, which the
+// engine reads as the month's first day (it compares the text with a day); the form shows that day, since a
+// date box given a month would show nothing and a change of anything else would then save the account as open.
+function accountDay(text: string | null | undefined): string {
+  var day = (text || "").slice(0, 10);
+  return /^\d{4}-\d{2}$/.test(day) ? day + "-01" : day;
+}
+
 // The accounts as they stand with the edits in hand: a changed one in its place, a new one at the end.
 function accountsNow(): (Row & { unrun: Unrun })[] {
   var rows = ((editor && editor.accounts) || []).map(function (r) {
     var out: Row & { unrun: Unrun } = Object.assign({}, r, { unrun: "" as Unrun });
-    out.opened = (r.opened || "").slice(0, 10);
-    out.closed = (r.closed || "").slice(0, 10);
+    out.opened = accountDay(r.opened);
+    out.closed = accountDay(r.closed);
     return out;
   });
   editsInHand().forEach(function (h) {

@@ -179,9 +179,9 @@ test("the home page groups each home's lines and sums the amortization by year, 
         ["month", "loan_id", "part", "kind", "label", "amount", "run_id"],
         ["2001-11", "acme", "principal", "loan", "Principal", 1, "r"],
         ["2001-11", "acme", "interest", "loan", "Interest", 2, "r"],
-        ["2001-11", "acme", "pmi", "escrow", "Mortgage insurance", 1, "r"],
+        ["2001-11", "acme", "misc", "escrow", "Mortgage insurance", 1, "r"],
         ["2001-11", "acme", "tax", "escrow", "Tax", 1, "r"],
-        ["2001-12", "acme", "pmi", "escrow", "Mortgage insurance", 0, "r"], // ended: the year's escrow drops by it
+        ["2001-12", "acme", "misc", "escrow", "Mortgage insurance", 0, "r"], // ended: the year's escrow drops by it
         ["2001-12", "acme", "tax", "escrow", "Tax", 1, "r"],
       ],
     },

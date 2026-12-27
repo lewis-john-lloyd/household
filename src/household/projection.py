@@ -1171,7 +1171,7 @@ def backdoor_roth(year, activity, accounts, values_today=None, birth_dates=None)
         if len(given) and (given["date"].astype(str).str[5:] <= "04-15").any():
             notes.append("a contribution made by April 15 may be for last year")
         if not born[:4].isdigit():
-            notes.append(f"no birth date (birth_date:{person}), so no age-50 catch-up")
+            notes.append("no birth date (Setup, Household), so no age-50 catch-up")
         row["status"] = "; ".join(notes)
         # each contribution and conversion behind the row, oldest first, so the figures can be checked
         moves = mine[mine["kind"].isin(["contribution", "conversion_in"]) & (mine["amount"] > 0)].sort_values("date")

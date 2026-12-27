@@ -128,8 +128,8 @@ def test_lookback_falls_back_without_history():
 def test_scheduled_amounts_land_in_their_month():
     out = budget.targets(
         rules(
-            ["tuition", "2026-08-01", "tuition", "school", "high", "scheduled", "7500", "", "fall"],
-            ["tuition", "2027-01-01", "tuition", "school", "high", "scheduled", "7500", "", "spring"],
+            ["school", "2026-08-01", "kids", "school", "high", "scheduled", "7500", "", "fall"],
+            ["school", "2027-01-01", "kids", "school", "high", "scheduled", "7500", "", "spring"],
         ),
         None,
         "2027-01",
@@ -148,7 +148,7 @@ def test_versus_and_sinking_funds():
     planned = budget.targets(
         rules(
             ["food", "2026-01-01", "food", "bills", "high", "fixed", "1000", "monthly", ""],
-            ["car repairs", "2026-01-01", "kids", "emergency", "high", "sinking_fund", "1200", "annually", ""],
+            ["repairs", "2026-01-01", "kids", "emergency", "high", "sinking_fund", "1200", "annually", ""],
         ),
         None,
         "2026-03",
@@ -161,7 +161,7 @@ def test_versus_and_sinking_funds():
             ["2026-02", "hobby", 40.0],
             ["2026-02", "transfer", 500.0],
             ["2026-02", "pay", -4000.0],
-            ["2026-02", "stock_sales", -9000.0],
+            ["2026-02", "misc", -9000.0],
         ]
     )
     cats = pd.DataFrame(
@@ -171,14 +171,14 @@ def test_versus_and_sinking_funds():
     assert v.loc[("2026-02", "food"), ["target", "actual", "remaining"]].tolist() == [1000.0, 1100.0, -100.0]
     assert v.loc[("2026-02", "hobby"), ["target", "actual", "priority"]].tolist() == [0.0, 40.0, ""]
     assert v.loc[("2026-01", "kids"), "group"] == "family"
-    assert not {"transfer", "pay", "stock_sales"} & set(v.index.get_level_values("category"))
+    assert not {"transfer", "pay", "misc"} & set(v.index.get_level_values("category"))
     s = budget.sinking_funds(planned, spent)
     assert s["balance"].tolist() == [100.0, -50.0, 50.0]
 
 
 def test_an_annual_fund_starts_each_year_from_zero():
     planned = budget.targets(
-        rules(["car repairs", "2025-11-01", "kids", "emergency", "high", "sinking_fund", "1200", "annually", ""]),
+        rules(["repairs", "2025-11-01", "kids", "emergency", "high", "sinking_fund", "1200", "annually", ""]),
         None,
         "2026-02",
     )
@@ -194,8 +194,8 @@ def test_budget_rules_seed_keys_on_line_and_date():
 
     text = (
         "line,effective,category,account,priority,rule,amount,per,note\n"
-        "tuition,2026-08-01,tuition,school,high,scheduled,7500,,fall\n"
-        "tuition,2027-01-01,tuition,school,high,scheduled,7500,,spring\n"
+        "school,2026-08-01,kids,school,high,scheduled,7500,,fall\n"
+        "school,2027-01-01,kids,school,high,scheduled,7500,,spring\n"
     )
     assert seed.parse(text).keys == {"budget_rules": ["line", "effective"]}
 
@@ -258,16 +258,16 @@ def test_a_loan_line_budgets_its_part_of_each_months_scheduled_payment():
 
     loan = {"loan_id": "home", "originated": "2019-12-15", "principal": "200000", "rate": "6", "term_months": "360"}
     sched, _ = mortgage.schedule(pd.DataFrame([loan]), None, None, "2020-03")
-    splits = {"home": [("mortgage_interest", "interest"), ("mortgage_principal", "principal"), ("pmi", 50.0)]}
+    splits = {"home": [("household", "interest"), ("misc", "principal"), ("family", 50.0)]}
     parts = budget.loan_parts(sched, splits)
-    assert parts[("mortgage_interest", "2020-02")] == (1000.0, "interest")
-    assert parts[("mortgage_principal", "2020-03")] == (200.1, "principal")
+    assert parts[("household", "2020-02")] == (1000.0, "interest")
+    assert parts[("misc", "2020-03")] == (200.1, "principal")
     out = by(
         budget.targets(
             rules(
-                ["interest", "2020-02-01", "mortgage_interest", "", "high", "loan", "", "monthly", ""],
-                ["principal", "2020-02-01", "mortgage_principal", "", "high", "loan", "", "monthly", ""],
-                ["pmi", "2020-02-01", "pmi", "", "high", "fixed", "50", "monthly", ""],
+                ["interest", "2020-02-01", "household", "", "high", "loan", "", "monthly", ""],
+                ["principal", "2020-02-01", "misc", "", "high", "loan", "", "monthly", ""],
+                ["cover", "2020-02-01", "family", "", "high", "fixed", "50", "monthly", ""],
                 ["odd", "2020-02-01", "food", "", "low", "loan", "", "monthly", ""],
             ),
             None,
@@ -342,7 +342,7 @@ def test_the_months_ahead_of_now_are_budgeted_the_averaging_lines_at_this_month_
             rules(
                 ["petrol", "2026-09-01", "petrol", "bills", "high", "trailing", "", "monthly", ""],
                 ["gifts", "2026-01-01", "gifts", "yearly", "low", "fixed", "1200", "annually", ""],
-                ["tuition", "2026-12-01", "kids", "school", "high", "scheduled", "90", "", ""],
+                ["lessons", "2026-12-01", "kids", "school", "high", "scheduled", "90", "", ""],
             ),
             history,
             "2026-12",
@@ -357,7 +357,7 @@ def test_the_months_ahead_of_now_are_budgeted_the_averaging_lines_at_this_month_
     assert "as 2026-10" in out.loc[("2026-12", "petrol"), "basis"]
     # a fixed line and a scheduled amount are worked out for their own months, so the year adds up whole
     assert out.xs("gifts", level="line")["target"].sum() == 1200
-    assert out.loc[("2026-12", "tuition"), "target"] == 90
+    assert out.loc[("2026-12", "lessons"), "target"] == 90
 
 
 def test_a_bill_can_be_budgeted_at_the_average_of_its_last_bills():

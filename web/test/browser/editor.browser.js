@@ -1276,14 +1276,14 @@ test("a category with two budget lines shows each as its own row, to open and ch
 });
 
 test("groups open and shut, a loan's parts roll up into one row, and neither click moves the page", async () => {
-  const cats = ["interest", "principal", "pmi", "household"];
+  const cats = ["interest", "principal", "misc", "household"];
   const page = await open(
     "window.__location = { parameter: { view: 'budget', period: new Date().toISOString().slice(0, 7) } };" +
       "(function () { var m = new Date().toISOString().slice(0, 7), d = m + '-01', groups = { food: 'living' }, targets = [];" +
       JSON.stringify(cats) +
       ".forEach(function (c) { groups[c] = 'home'; targets.push({ month: m, category: c, priority: 'high', target: 20 }); });" +
       "  for (var i = 0; i < 40; i++) { groups['c' + i] = 'g' + (i >> 1); targets.push({ month: m, category: 'c' + i, priority: 'low', target: 10 }); }" +
-      "  var loans = { interest: 'acme_loan', principal: 'acme_loan', pmi: 'acme_loan' };" + // compute says which are a loan's
+      "  var loans = { interest: 'acme_loan', principal: 'acme_loan', misc: 'acme_loan' };" + // compute says which are a loan's
       "  window.__answers.getBudgetBook = { tracked: [], book: { groups: groups, loans: loans, recurring: [], days: [[d, 'interest', 15]], targets: targets } };" +
       "})();",
   );
@@ -1295,7 +1295,7 @@ test("groups open and shut, a loan's parts roll up into one row, and neither cli
   await page.click("table.bv tr.loan");
   assert.deepEqual(await page.$$eval("table.bv tr.part td:first-child", (tds) => tds.map((td) => td.textContent)), [
     "Interest",
-    "Pmi",
+    "Misc",
     "Principal",
   ]);
   assert.equal(await page.locator(".drawer").count(), 0);
@@ -2715,7 +2715,7 @@ test("a floating line shows its working, a month's lines, and what marking one o
       "      left_out: i === 0 ? 5 : 0, mean: 45, spread: 37.0, sigma: 0.25, value: 54.25 }; });" +
       "  window.__july = back(3);" +
       "  window.__answers.getBudgetBook = { tracked: [], charges: [], checks: [], inputs: inputs," +
-      "    book: { groups: { petrol: 'car' }, recurring: [], days: [[d, 'petrol', 20]]," +
+      "    book: { groups: { petrol: 'commute' }, recurring: [], days: [[d, 'petrol', 20]]," +
       "      targets: [{ month: m, category: 'petrol', priority: 'high', target: 54.25 }] } };" +
       "  window.__answers.getEditor.budgetLines = [{ line: 'petrol', effective: '2001-01-01', category: 'petrol', account: ''," +
       "    priority: 'high', rule: 'trailing', amount: '', per: 'monthly', note: '', in_force: 'yes', in_words: 'from the last 4 months'," +
@@ -3481,7 +3481,7 @@ test("home: the mortgage stacks each month's payment by its parts, loan and escr
     });
     parts.push({ month: m, loan: "acme", part: "principal", kind: "loan", label: "Principal", amount: 30 + 5 * i });
     parts.push({ month: m, loan: "acme", part: "interest", kind: "loan", label: "Interest", amount: 40 - 5 * i });
-    parts.push({ month: m, loan: "acme", part: "pmi", kind: "escrow", label: "Mortgage insurance", amount: i < 3 ? 5 : 0 });
+    parts.push({ month: m, loan: "acme", part: "misc", kind: "escrow", label: "Mortgage insurance", amount: i < 3 ? 5 : 0 });
     parts.push({ month: m, loan: "acme", part: "tax", kind: "escrow", label: "Tax", amount: 15 });
   });
   const home = {
@@ -3513,7 +3513,7 @@ test("home: the mortgage stacks each month's payment by its parts, loan and escr
   await page.waitForSelector(".mortgage-areas");
   assert.equal(await page.locator("#home-body .loan-facts").count(), 0); // the terms are a tab of their own
   const bands = () => page.$$eval(".mortgage-areas path.band", (ps) => ps.map((p) => p.dataset.part));
-  assert.deepEqual(await bands(), ["principal", "interest", "pmi", "tax"]); // loan below, escrow above
+  assert.deepEqual(await bands(), ["principal", "interest", "misc", "tax"]); // loan below, escrow above
   assert.match(await page.textContent("#home-body"), /Mortgage insurance is paid through Jul 2001, by the rule/);
   assert.match(
     await page.textContent("#home-body"),
@@ -4714,7 +4714,7 @@ test("over time: each month's spending stacked by group, as dollars or shares, o
   });
   days.push([months[12], "hobby", 90]);
   const book = {
-    groups: { food: "living", media: "living", petrol: "car", hobby: "fun" },
+    groups: { food: "living", media: "living", petrol: "commute", hobby: "fun" },
     recurring: [],
     targets: [],
     days,
@@ -4729,7 +4729,7 @@ test("over time: each month's spending stacked by group, as dollars or shares, o
   await page.waitForSelector("#flows-overtime .spend-bars");
   assert.equal(await page.isHidden("#controls"), true); // one period's controls give way to the range
   const legend = () => page.$$eval("#flows-overtime .legend span", (s) => s.map((x) => x.textContent));
-  assert.deepEqual(await legend(), ["Living", "Car", "Fun"]); // most spent first
+  assert.deepEqual(await legend(), ["Living", "Commute", "Fun"]); // most spent first
   // the last two years: every month from the first spending to this one, a bar each
   assert.equal(await page.locator("#flows-overtime .spend-month").count(), 14);
   // a bar's lowest part: near the foot of its column
@@ -4741,12 +4741,12 @@ test("over time: each month's spending stacked by group, as dollars or shares, o
     await page.hover(`#flows-overtime .spend-month:nth-of-type(${n}) .hit`);
     return page.textContent("#flows-overtime .tip");
   };
-  assert.match(await tip(13), /October 2026: \$180Fun\$9050%Car\$2011%Living\$7039%/); // leak-guard: allow (made up)
+  assert.match(await tip(13), /October 2026: \$180Fun\$9050%Commute\$2011%Living\$7039%/); // leak-guard: allow (made up)
   assert.match(await tip(14), /November 2026, so far: \$90/); // leak-guard: allow (made up)
   // one-offs out: October is its usual self
   await page.check("#flows-overtime .spend-oneoff input");
-  assert.match(await tip(13), /October 2026: \$90Car/); // leak-guard: allow (made up)
-  assert.deepEqual(await legend(), ["Living", "Car"]); // the hobby's only spending was a one-off
+  assert.match(await tip(13), /October 2026: \$90Commute/); // leak-guard: allow (made up)
+  assert.deepEqual(await legend(), ["Living", "Commute"]); // the hobby's only spending was a one-off
   // shares: every bar reaches 100%, and the axis says so
   await page.click("#flows-overtime button:has-text('Percent')");
   assert.match(await page.textContent("#flows-overtime .spend-plot svg"), /100%/);
@@ -4778,7 +4778,7 @@ test("over time: each month's spending stacked by group, as dollars or shares, o
 test("over time: a month comes to the same by group and by category, money back drawn under the line", async () => {
   // made up: a month where one category of a group got more back than it spent
   const book = {
-    groups: { food: "living", household: "living", petrol: "car" },
+    groups: { food: "living", household: "living", petrol: "commute" },
     recurring: [],
     targets: [],
     days: [
@@ -4801,7 +4801,7 @@ test("over time: a month comes to the same by group and by category, money back 
     return page.textContent("#flows-overtime .tip");
   };
   // by group the money back comes off its group, so nothing is under the line
-  assert.match(await tip(), /^October 2026: \$55Car\$20/); // leak-guard: allow (made up)
+  assert.match(await tip(), /^October 2026: \$55Commute\$20/); // leak-guard: allow (made up)
   assert.equal(await page.locator("#flows-overtime .spend-bars rect.back").count(), 0);
   // by category the month still comes to the same, with the money back under the line and said
   await page.click("#flows-overtime button:has-text('Categories')");
@@ -4859,7 +4859,7 @@ test("search: lines found by patterns on any field, sorted by any column, moved 
       L("t4", "2026-01-15", "checking", 80, "WILLOW ST", "family", { status: "open" }),
       L("t5", "2025-12-20", "card", -9, "ACME GROCER", "misc", { note: "party ice" }),
     ],
-    groups: { media: "fun", food: "living", household: "living", misc: "other", family: "family", petrol: "car" },
+    groups: { media: "fun", food: "living", household: "living", misc: "other", family: "family", petrol: "commute" },
     categories: ["family", "food", "household", "media", "misc", "petrol"],
     charges: [{ key: "PAGE TURNER BOOKS", name: "Book club" }],
     ascribed: true,
@@ -5039,7 +5039,7 @@ test("search: lines found by patterns on any field, sorted by any column, moved 
   await page.click("#flows-search .search-bulk button:has-text('Move 2 lines')");
   assert.match(await page.textContent("#flows-search .search-flash"), /2 moved to Petrol\. Not saved yet\./);
   assert.equal(await page.locator("#flows-search .search-row.changed").count(), 2);
-  assert.match(await page.textContent("#flows-search .search-row"), /Petrol.*Car.*changed, not saved/); // in the order shown
+  assert.match(await page.textContent("#flows-search .search-row"), /Petrol.*Commute.*changed, not saved/); // in the order shown
   // undone in one step, and done again
   await page.click("#flows-search .search-flash button:has-text('Undo')");
   assert.deepEqual(await staged(page), []);
@@ -5891,8 +5891,10 @@ const edits = (page) => page.evaluate(() => window.stagedOrder.map((t) => window
 test("setup: an account is closed and one added, and who can use the views is shown, not changed", async () => {
   const account = { account_id: "checking", institution: "Acme Widgets", owner: "alex", type: "checking", tax_treatment: "none" };
   Object.assign(account, { opened: "2000-01-01", closed: "", last4: "", expected_docs: "ofx", max_gap_days: "45" });
+  // one typed into the ledger by hand, closed in a month with no day
+  const old = Object.assign({}, account, { account_id: "reserve", owner: "sam", opened: "", closed: "2001-02" });
   const page = await open(
-    `window.__answers.getEditor.accounts = ${JSON.stringify([account])};` +
+    `window.__answers.getEditor.accounts = ${JSON.stringify([account, old])};` +
       "window.__answers.getAccess = { you: 'alex@example.test', users: ['alex@example.test', 'sam@example.test'] };",
   );
   await page.click("#view-setup");
@@ -5931,6 +5933,13 @@ test("setup: an account is closed and one added, and who can use the views is sh
     was: null,
     last4: "0000",
   });
+  // a month reads as its first day, as the engine reads it: changing something else does not open the account again
+  await page.click(".md-row:has-text('Reserve')");
+  assert.equal(await page.inputValue("#edit-body form.edit label:has-text('Closed') input"), "2001-02-01");
+  await page.fill("#edit-body form.edit label:has-text('Last four digits') input", "0001");
+  await page.click("#edit-body form.edit button:text-is('Keep')");
+  const kept = (await edits(page)).at(-1);
+  assert.deepEqual([kept.closed, kept.was.closed, kept.last4], ["2001-02-01", "2001-02", "0001"]);
   // who can use the views: a list, and where it is changed
   await page.click("#edit-tabs button[data-tab='edit:access']");
   await page.waitForSelector(".access-list li:has-text('sam@example.test')");

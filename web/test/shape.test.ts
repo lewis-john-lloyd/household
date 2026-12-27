@@ -184,10 +184,10 @@ test("node totals: what each node took in and sent out, biggest first", () => {
 const BUDGET: unknown[][] = [
   ["month", "category", "group", "priority", "target", "actual", "remaining", "run_id"],
   ["2001-02", "food", "food", "high", 1000, 1100, -100, "r1"],
-  ["2001-02", "restaurant", "food", "low", 300, 120.5, 179.5, "r1"],
-  ["2001-02", "booze", "family_fun", "", 0, 40, -40, "r1"],
+  ["2001-02", "media", "food", "low", 300, 120.5, 179.5, "r1"],
+  ["2001-02", "family", "family", "", 0, 40, -40, "r1"],
   ["2001-01", "food", "food", "high", 1000, 900, 100, "r1"],
-  ["2001-01", "restaurant", "food", "low", 300, 310, -10, "r1"],
+  ["2001-01", "media", "food", "low", 300, 310, -10, "r1"],
   ["2000-12", "food", "food", "medium", 900, 950, -50, "r1"],
 ];
 

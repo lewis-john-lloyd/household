@@ -213,7 +213,7 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
 var OWNER_WORDS: Record<string, string> = {
   you: "you said",
   merchant: "its merchant's standing answer",
-  default: "the default owner (no one has said)",
+  default: "the default line item (no one has said)",
   ask: "no one has said yet: asked in Review",
 };
 
@@ -316,7 +316,11 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
   );
   var form = el("form", null, "edit");
   var ownerEdit = edited("line|" + t.id + "|owner");
-  var owner = field(form, "For", ownerChoice(ownerEdit ? String(ownerEdit.edit.value) : t.owner, "(no answer for this line)"));
+  var owner = field(
+    form,
+    "Line item",
+    ownerChoice(ownerEdit ? String(ownerEdit.edit.value) : t.owner, "(no answer for this line)"),
+  );
   var chips = ownerChips(owner, function () {});
   if (chips) form.insertBefore(chips, form.firstChild);
   var merchant = document.createElement("input");
@@ -412,7 +416,7 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
     var much = textInput(amount, "amount", "the rest");
     much.setAttribute("aria-label", "Amount");
     // who this part was for, where its category is filed that way: blank takes the line's owner
-    var whose = ownerChoice(named.split("@")[1] || "", "(the line's owner)");
+    var whose = ownerChoice(named.split("@")[1] || "", "(as the line)");
     whose.setAttribute("aria-label", "Which line item for this part");
     var showWhose = function () {
       var on = categoryUse(pick.value) === "owned";

@@ -1,4 +1,4 @@
-// Taxes, Next year: next year's paychecks under two ways of reaching the 401(k) limit (getPayPlan: payplan.ts,
+// Pay, Next year (drawn by the Taxes view): next year's paychecks under two ways of reaching the 401(k) limit (getPayPlan: payplan.ts,
 // from payplan.py). Front-loaded defers all the plan allows until the limit is reached, the household living
 // meanwhile on vested shares sold; level reaches it by the last paycheck. The two are set side by side: each
 // adult's limit and the day it is reached, the match, the smallest paycheck, the months shares are sold and

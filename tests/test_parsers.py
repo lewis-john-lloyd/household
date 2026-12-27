@@ -251,8 +251,8 @@ def test_seeds_for_categories_and_aliases():
     assert list(r.tables["categories"]["category"]) == ["food", "transfer"] and r.keys == {"categories": ["category"]}
     with pytest.raises(ParseError, match="priority"):
         seed.parse(cats.replace("high", "urgent"))
-    aliases = "alias,category,note\nmeat,food,\nrav4,car_payment,loan\n"
-    assert seed.parse(aliases).tables["category_aliases"]["category"].tolist() == ["food", "car_payment"]
+    aliases = "alias,category,note\nmeat,food,\npresents,gifts,loan\n"
+    assert seed.parse(aliases).tables["category_aliases"]["category"].tolist() == ["food", "gifts"]
     with pytest.raises(ParseError, match="no category"):
         seed.parse(aliases + "old,,\n")
 

@@ -59,8 +59,7 @@ SETTINGS = {
     "stock plan's, from the vesting schedule); a loss in any other is taken as it is",
     "loan_split": "What a loan's payment splits into on the budget (loan_split:<loan id>): category=interest and "
     "category=principal, from the amortization schedule, and each escrow part as category=its monthly amount, "
-    "sharing what the payment leaves after principal and interest (mortgage_interest=interest, "
-    "mortgage_principal=principal, pmi=50, property_tax=200, home_insurance=50). When escrow changes, a step is "
+    "sharing what the payment leaves after principal and interest. When escrow changes, a step is "
     "added after a ; as from YYYY-MM: the escrow parts from that month on; kept on Home, with the loan",
     "types": "The types that only describe what a line was, separated by commas (the asking ones are owned_types); "
     "kept on Books, Categories, Types",

@@ -25,25 +25,25 @@ def test_fixed_amounts_normalize_to_a_month():
     out = by(
         budget.targets(
             rules(
-                ["phone", "2026-01-01", "phone", "bills", "high", "fixed", "60", "monthly", ""],
-                ["cleaning", "2026-01-01", "cleaning", "bills", "low", "fixed", "120", "biweekly", ""],
-                ["registration", "2026-01-01", "car_upkeep", "yearly", "high", "fixed", "36", "annually", ""],
-                ["sewer", "2026-01-01", "sewer", "bills", "high", "fixed", "170", "semi_annually", ""],
+                ["gifts", "2026-01-01", "gifts", "bills", "high", "fixed", "60", "monthly", ""],
+                ["media", "2026-01-01", "media", "bills", "low", "fixed", "120", "biweekly", ""],
+                ["registration", "2026-01-01", "kids", "yearly", "high", "fixed", "36", "annually", ""],
+                ["misc", "2026-01-01", "misc", "bills", "high", "fixed", "170", "semi_annually", ""],
             ),
             None,
             "2026-01",
         ),
         "line",
     )
-    assert out["target"].to_dict() == {"cleaning": 260.0, "phone": 60.0, "registration": 3.0, "sewer": 28.33}
+    assert out["target"].to_dict() == {"media": 260.0, "gifts": 60.0, "registration": 3.0, "misc": 28.33}
 
 
 def test_changes_take_effect_from_their_month_and_end_stops_a_line():
     out = budget.targets(
         rules(
-            ["phone", "2026-01-01", "phone", "bills", "high", "fixed", "60", "monthly", ""],
-            ["phone", "2026-03-15", "phone", "bills", "high", "fixed", "75", "monthly", "new plan"],
-            ["phone", "2026-05-01", "phone", "bills", "high", "end", "", "", "cancelled"],
+            ["gifts", "2026-01-01", "gifts", "bills", "high", "fixed", "60", "monthly", ""],
+            ["gifts", "2026-03-15", "gifts", "bills", "high", "fixed", "75", "monthly", "new plan"],
+            ["gifts", "2026-05-01", "gifts", "bills", "high", "end", "", "", "cancelled"],
         ),
         None,
         "2026-06",
@@ -148,7 +148,7 @@ def test_versus_and_sinking_funds():
     planned = budget.targets(
         rules(
             ["food", "2026-01-01", "food", "bills", "high", "fixed", "1000", "monthly", ""],
-            ["car repairs", "2026-01-01", "car_upkeep", "emergency", "high", "sinking_fund", "1200", "annually", ""],
+            ["car repairs", "2026-01-01", "kids", "emergency", "high", "sinking_fund", "1200", "annually", ""],
         ),
         None,
         "2026-03",
@@ -157,7 +157,7 @@ def test_versus_and_sinking_funds():
         [
             ["2026-01", "food", 900.0],
             ["2026-02", "food", 1100.0],
-            ["2026-02", "car_upkeep", 250.0],
+            ["2026-02", "kids", 250.0],
             ["2026-02", "hobby", 40.0],
             ["2026-02", "transfer", 500.0],
             ["2026-02", "pay", -4000.0],
@@ -165,16 +165,12 @@ def test_versus_and_sinking_funds():
         ]
     )
     cats = pd.DataFrame(
-        {
-            "category": ["food", "car_upkeep", "pay"],
-            "group": ["food", "car", "income"],
-            "priority": ["high", "high", ""],
-        }
+        {"category": ["food", "kids", "pay"], "group": ["food", "family", "income"], "priority": ["high", "high", ""]}
     )
     v = by(budget.versus(planned, spent, cats), "month", "category")
     assert v.loc[("2026-02", "food"), ["target", "actual", "remaining"]].tolist() == [1000.0, 1100.0, -100.0]
     assert v.loc[("2026-02", "hobby"), ["target", "actual", "priority"]].tolist() == [0.0, 40.0, ""]
-    assert v.loc[("2026-01", "car_upkeep"), "group"] == "car"
+    assert v.loc[("2026-01", "kids"), "group"] == "family"
     assert not {"transfer", "pay", "stock_sales"} & set(v.index.get_level_values("category"))
     s = budget.sinking_funds(planned, spent)
     assert s["balance"].tolist() == [100.0, -50.0, 50.0]
@@ -182,11 +178,11 @@ def test_versus_and_sinking_funds():
 
 def test_an_annual_fund_starts_each_year_from_zero():
     planned = budget.targets(
-        rules(["car repairs", "2025-11-01", "car_upkeep", "emergency", "high", "sinking_fund", "1200", "annually", ""]),
+        rules(["car repairs", "2025-11-01", "kids", "emergency", "high", "sinking_fund", "1200", "annually", ""]),
         None,
         "2026-02",
     )
-    spent = actuals([["2025-12", "car_upkeep", 50.0], ["2026-01", "car_upkeep", 30.0]])
+    spent = actuals([["2025-12", "kids", 50.0], ["2026-01", "kids", 30.0]])
     s = budget.sinking_funds(planned, spent).set_index("month")["balance"]
     assert s.loc["2025-11"] == 100.0 and s.loc["2025-12"] == 150.0  # the first year: set aside, less spent
     assert s.loc["2026-01"] == 70.0  # January starts from zero: nothing carried from December
@@ -294,7 +290,7 @@ def test_a_floating_targets_working_lists_each_month_it_averages_and_what_one_of
     planned = budget.targets(
         rules(
             ["petrol", "2026-10-01", "petrol", "bills", "high", "trailing", "", "monthly", ""],
-            ["phone", "2026-10-01", "phone", "bills", "high", "fixed", "60", "monthly", ""],
+            ["gifts", "2026-10-01", "gifts", "bills", "high", "fixed", "60", "monthly", ""],
         ),
         usual,
         "2026-10",

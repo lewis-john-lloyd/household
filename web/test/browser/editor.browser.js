@@ -2187,13 +2187,13 @@ test("retirement budget: each line from the last 12 months, changed, left out or
   await page.fill("#retirement-body .budget-edit input >> nth=3", "2040");
   await page.click("#retirement-body .budget-edit button:text-is('Keep')");
   await page.click("#retirement-body button:has-text('Add a line')");
-  await page.fill("#retirement-body .budget-edit input >> nth=0", "Travel Fund");
+  await page.fill("#retirement-body .budget-edit input >> nth=0", "Hobby Fund");
   await page.fill("#retirement-body .budget-edit input >> nth=1", "6");
   await page.click("#retirement-body .budget-edit button:text-is('Keep')");
   assert.deepEqual(await staged(page), [
     "retirement budget: hobby left out (0)",
     "retirement budget: kids = 0 from 2031; 4 from 2040",
-    "retirement budget: travel_fund = 6",
+    "retirement budget: hobby_fund = 6",
   ]);
   assert.match(await page.textContent("#retirement-body tr:has-text('hobby')"), /edited/);
   await page.click("#pending-save");
@@ -2203,7 +2203,7 @@ test("retirement budget: each line from the last 12 months, changed, left out or
     [
       ["retirement_spending:hobby", "0", null],
       ["retirement_spending:kids", "0 from 2031; 4 from 2040", { value: "0 from 2031" }],
-      ["retirement_spending:travel_fund", "6", null],
+      ["retirement_spending:hobby_fund", "6", null],
     ],
   );
   assert.deepEqual(page.errors, []);
@@ -5662,7 +5662,7 @@ test("a line's page says who it was for and what it was part of, and a split par
   await page.evaluate(() => openTransaction("t3"));
   await page.waitForSelector("#edit-body .owner-chips");
   const whose = "#edit-body section.editor-section:has(> h3:text-is('Which line item'))";
-  assert.equal(await page.inputValue(`${whose} label:has-text('For') select`), "kids");
+  assert.equal(await page.inputValue(`${whose} label:has-text('Line item') select`), "kids");
   assert.equal(await page.inputValue(`${whose} label:has-text('Part of an event') select`), "lake");
   await page.click(`${whose} button:text-is('Keep line item and event')`);
   assert.match(await page.textContent(`${whose} form > .error`), /Nothing changed/);

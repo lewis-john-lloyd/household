@@ -239,7 +239,7 @@ function openFrom(location: PageLocation | null) {
     budget.compare = defaultCompare(p.period);
   }
   if (!p.view && p.tab === "log") setStatusTab("log");
-  // an editor part opens where it lives now: ?view=edit&tab=settings opens Status's Settings
+  // an editor part opens where it lives now: ?view=edit&tab=settings opens Setup's Settings
   if (p.tab && EDIT_HOME[p.tab] && p.tab !== "transaction" && (!p.view || p.view === "edit" || p.view === EDIT_HOME[p.tab])) {
     editTab = p.tab;
     setView("edit");

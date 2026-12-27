@@ -981,6 +981,16 @@ function drawLots(body: HTMLElement, d: WealthPage) {
       "support",
     ),
   );
+  // the same sales, a year at a time as the return lists them, are a part of Taxes
+  sold.appendChild(
+    button(
+      "Open Form 8949",
+      function () {
+        openPart("taxes", "8949");
+      },
+      "text",
+    ),
+  );
   body.appendChild(sold);
   if (!d.lotYears.length) empty(sold, "No sales yet.");
   else {

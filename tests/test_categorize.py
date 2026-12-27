@@ -108,13 +108,13 @@ def test_sources_in_order():
     out = by_id(
         categorize.categorize(
             frame(rows),
-            rules(["CLINIC MD", "concierge", "10", "", "FALSE"], ["^CHECK\\b", "", "5", "", "TRUE"]),
+            rules(["CLINIC MD", "media", "10", "", "FALSE"], ["^CHECK\\b", "", "5", "", "TRUE"]),
             decisions(("WILLOW ST", "food")),
             unpaired={"t5"},
             unpaired_guess="partner",
         )
     )
-    assert out.loc["t1", ["category", "decided_by", "status"]].tolist() == ["concierge", "rule", "decided"]
+    assert out.loc["t1", ["category", "decided_by", "status"]].tolist() == ["media", "rule", "decided"]
     assert out.loc["t2", ["decided_by", "status", "ask"]].tolist() == ["rule, asks each time", "open", "line"]
     assert out.loc["t3", ["category", "decided_by"]].tolist() == ["food", "your decision"]
     assert out.loc["t4", ["decided_by", "status"]].tolist() == ["waiting for amazon", "waiting"]
@@ -141,11 +141,11 @@ def test_longest_answered_key_wins():
                     txn(2, "2025-09-02", "CITY OF SPRINGFIELD", -60.0),
                 ]
             ),
-            decisions=decisions(("CITY OF", "sewer"), ("CITY OF ELMWOOD", "parking_tolls")),
+            decisions=decisions(("CITY OF", "household"), ("CITY OF ELMWOOD", "petrol")),
         )
     )
-    assert out.loc["t1", "category"] == "parking_tolls"
-    assert out.loc["t2", "category"] == "sewer"
+    assert out.loc["t1", "category"] == "petrol"
+    assert out.loc["t2", "category"] == "household"
 
 
 def test_a_sure_model_decides_and_an_unsure_one_asks():

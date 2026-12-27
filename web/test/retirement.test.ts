@@ -257,7 +257,7 @@ test("the budget keeps each line, with a blank amount for a category its group's
         "run_id",
       ],
       ["kids", "kids", "group", 10, 10, 0, 2031, "0 from 2031", "yes", "", "", "r"],
-      ["camps", "kids", "category", 2, "", "", 2031, "", "", 0.9, "counted in its group's setting", "r"],
+      ["media", "kids", "category", 2, "", "", 2031, "", "", 0.9, "counted in its group's setting", "r"],
       ["gifts", "", "added", 0, 0, 5, 2031, "5 from 2031", "yes", "", "", "r"],
     ],
   });
@@ -265,7 +265,7 @@ test("the budget keeps each line, with a blank amount for a category its group's
     p.budget.map((b) => [b.line, b.kind, b.atRetirement, b.lumpy]),
     [
       ["kids", "group", 0, null],
-      ["camps", "category", null, 0.9],
+      ["media", "category", null, 0.9],
       ["gifts", "added", 5, null],
     ],
   );

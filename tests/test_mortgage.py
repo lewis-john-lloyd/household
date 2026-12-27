@@ -107,19 +107,19 @@ def test_loans_can_be_seeded():
     assert result.keys == {"loans": ["loan_id"]} and len(result.tables["loans"]) == 1
 
 
-SPLIT = "mortgage_interest=interest, mortgage_principal=principal, pmi=50, property_tax=200, home_insurance=50"
+SPLIT = "hobby=interest, misc=principal, gifts=50, kids=200, media=50"
 
 
 def test_a_loan_split_reads_its_parts_and_refuses_what_it_cannot_use():
     assert mortgage.split_parts(SPLIT) == [
-        ("mortgage_interest", "interest"),
-        ("mortgage_principal", "principal"),
-        ("pmi", 50.0),
-        ("property_tax", 200.0),
-        ("home_insurance", 50.0),
+        ("hobby", "interest"),
+        ("misc", "principal"),
+        ("gifts", 50.0),
+        ("kids", 200.0),
+        ("media", 50.0),
     ]
-    assert mortgage.split_parts("pmi=50, property_tax=200") == []  # no interest or principal
-    assert mortgage.split_parts("mortgage_interest=interest, mortgage_principal=principal, pmi=fifty") == []
+    assert mortgage.split_parts("gifts=50, kids=200") == []  # no interest or principal
+    assert mortgage.split_parts("hobby=interest, misc=principal, gifts=fifty") == []
     params = pd.DataFrame(
         [
             {"jurisdiction": "household", "key": "loan_split:home", "value": SPLIT},
@@ -147,13 +147,11 @@ def test_a_payment_splits_by_the_schedule_and_the_escrow_parts_share_what_is_lef
         ("t3", "2020-03-09", -20.00, "food"),
     )
     out = mortgage.split_payments(lines, sched, mortgage.split_settings(_params(SPLIT))).set_index("txn_id")
-    assert out.loc["t1", "splits"] == (
-        "mortgage_interest -1000.00; mortgage_principal -199.10; pmi -50.00; property_tax -200.00; home_insurance -50.00"
-    )
-    assert out.loc["t1", "category"] == "mortgage_interest"
+    assert out.loc["t1", "splits"] == ("hobby -1000.00; misc -199.10; gifts -50.00; kids -200.00; media -50.00")
+    assert out.loc["t1", "category"] == "hobby"
     assert out.loc["t1", "decided_by"] == "rule, split by the loan schedule"
     march = dict(piece.rsplit(" ", 1) for piece in out.loc["t2", "splits"].split("; "))
-    assert [march["pmi"], march["property_tax"], march["home_insurance"]] == ["-49.00", "-196.00", "-49.00"]
+    assert [march["gifts"], march["kids"], march["media"]] == ["-49.00", "-196.00", "-49.00"]
     assert sum(float(v) for v in march.values()) == pytest.approx(-1493.10)
     assert out.loc["t3", "splits"] == ""
     # the payments still count toward the mortgage beside the schedule
@@ -203,18 +201,18 @@ def test_mortgage_insurance_ends_when_the_original_schedule_reaches_78_percent_o
 def test_a_payment_in_its_parts_the_escrow_by_the_split_and_the_insurance_stopping():
     loan = dict(LOAN, escrow="50")
     sched, _ = mortgage.amortize(loan, None, "2020-04")
-    splits = {"home": mortgage.split_parts("interest_c=interest, principal_c=principal, pmi=10, tax=30, cover=10")}
+    splits = {"home": mortgage.split_parts("interest_c=interest, principal_c=principal, gifts=10, tax=30, cover=10")}
     parts = mortgage.payment_parts(sched, splits, {"home": (10.0, "2020-03")})
     feb = parts[parts["month"] == "2020-02"].set_index("part")["amount"].to_dict()
-    assert feb == {"principal": 199.1, "interest": 1000.0, "pmi": 10.0, "tax": 30.0, "cover": 10.0}
+    assert feb == {"principal": 199.1, "interest": 1000.0, "gifts": 10.0, "tax": 30.0, "cover": 10.0}
     assert set(parts[parts["kind"] == "loan"]["part"]) == {"principal", "interest"}
     apr = parts[parts["month"] == "2020-04"].set_index("part")["amount"].to_dict()
-    assert apr["pmi"] == 0.0 and apr["tax"] == 30.0 and apr["cover"] == 10.0  # the insurance ended in March
+    assert apr["gifts"] == 0.0 and apr["tax"] == 30.0 and apr["cover"] == 10.0  # the insurance ended in March
     named = parts[parts["month"] == "2020-02"].set_index("part")["label"].to_dict()
     assert named == {
         "principal": "Principal",
         "interest": "Interest",
-        "pmi": "Mortgage insurance",
+        "gifts": "Mortgage insurance",
         "tax": "Tax",
         "cover": "Cover",
     }

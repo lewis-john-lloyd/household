@@ -1,7 +1,7 @@
 // The Budget page's words for a line item: its name, how its budget is set, its kind and its status, and the
 // small bar of how much of a budget is spent. Shared by the three views (budgettable.ts, budgetviews.ts).
 
-// A name to show for a ledger id: "food_and_dining" as "Food and dining", "subscription: netflix" as "Netflix".
+// A name to show for a ledger id: "hobby_and_gifts" as "Hobby and gifts", "subscription: acme" as "Acme".
 function pretty(id: string) {
   var s = String(id || "");
   if (s.indexOf(": ") >= 0) s = s.slice(s.lastIndexOf(": ") + 2);

@@ -105,7 +105,7 @@ function drawAccountsList(body: HTMLElement) {
       facts(panel, [
         ["Kind", unrunMark(kind, a.unrun)],
         ["With", a.institution || "Not said"],
-        ["Whose", a.owner || "Not said"],
+        ["Owner", a.owner || "Not said"],
         ["Taxed as", TAX_TREATMENT_WORDS[a.tax_treatment || ""] || a.tax_treatment],
         ["Opened", a.opened ? longDay(a.opened) : "Not said"],
         ["Closed", a.closed ? longDay(a.closed) : "Open"],
@@ -127,7 +127,22 @@ function accountForm(a: Row | null, done: () => void) {
     );
   var kind = field(form, "Kind", choice(ACCOUNT_TYPES, a ? a.type : "checking", ACCOUNT_TYPE_WORDS));
   var bank = field(form, "With", textInput(a ? a.institution : "", "wide", "the bank or broker"));
-  var whose = field(form, "Whose", textInput(a ? a.owner : "", "", "a person's id, or joint"));
+  var whose = field(form, "Owner", textInput(a ? a.owner : "", "", "a person's id, or joint"));
+  // the household's people are offered, and joint: an owner is the id a person has under Household
+  var known = document.createElement("datalist");
+  known.id = "account-owners";
+  peopleNow()
+    .map(function (p) {
+      return p.id;
+    })
+    .concat(["joint"])
+    .forEach(function (n) {
+      var o = document.createElement("option");
+      o.value = n;
+      known.appendChild(o);
+    });
+  form.appendChild(known);
+  whose.setAttribute("list", known.id);
   var taxed = field(form, "Taxed as", choice([""].concat(TAX_TREATMENTS), a ? a.tax_treatment || "" : "", TAX_TREATMENT_WORDS));
   var opened = field(form, "Opened", dateInput(a ? a.opened : ""));
   var closed = field(form, "Closed", dateInput(a ? a.closed : ""));

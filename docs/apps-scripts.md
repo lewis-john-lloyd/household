@@ -67,7 +67,7 @@ To set it up (`npm i -g @google/clasp`, logged in):
 2. In the script editor, Project Settings, Script properties: `REPORTS_ID`, the same id the views use
 3. Run `preview` once. It asks for its permissions, then logs each email it would send today and to whom
 4. Run `installTrigger` once to send it every Saturday at 7 in the morning
-5. In the views' Settings tab, set the links and the FSA settings; on Status, Alerts, add the people and choose who gets each alert
+5. In the views, under Setup, Settings, set the links and the FSA settings; on Status, Alerts, add the people and choose who gets each alert
 
 ### The county check
 

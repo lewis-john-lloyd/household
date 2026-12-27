@@ -204,7 +204,7 @@ def _split_rows(parameters):
 def split_settings(parameters, month=None):
     """{loan_id: [(category, part)]} from the household's loan_split:<loan_id> settings as they stand in a
     month (this month by default), where part is "interest", "principal", or an escrow amount:
-    "mortgage_interest=interest, mortgage_principal=principal, pmi=50, property_tax=200". A setting that
+    "misc=interest, household=principal, gifts=50, kids=200". A setting that
     doesn't read that way is left out (settings.check says why)."""
     month = month or date.today().isoformat()[:7]
     return {loan: parts_in(steps, month) for loan, steps in split_steps(parameters).items()}

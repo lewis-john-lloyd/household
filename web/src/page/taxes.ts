@@ -694,6 +694,17 @@ function drawForm8949(body: HTMLElement) {
   head.appendChild(el("h2", "Form 8949 for " + y.year));
   head.appendChild(pick);
   body.appendChild(head);
+  // the lots these sales came from, and the ones still held, are a part of Wealth's Investments
+  body.appendChild(
+    button(
+      "See the lots",
+      function () {
+        investView = "lots";
+        setView("investments");
+      },
+      "text",
+    ),
+  );
   body.appendChild(
     el(
       "p",

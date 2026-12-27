@@ -196,7 +196,7 @@ function lineList(lines: Txn[], redraw: () => void): HTMLElement {
 // ---- a setting where a number uses it ----
 
 // A household setting shown where it is used (an assumption, a target), with Change to edit it in place: the
-// same `parameter` edit as Status, Settings. `shown` is the value the page shows when nothing is staged; null
+// same `parameter` edit as Setup's Settings. `shown` is the value the page shows when nothing is staged; null
 // when the page doesn't have it, so the stored value shows once the editor's data is loaded.
 // after: called once the setting is staged or put back, for a page that previews with it (the Taxes plan)
 function settingControl(key: string, shown: string | null, after?: () => void): HTMLElement {

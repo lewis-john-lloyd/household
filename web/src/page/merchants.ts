@@ -152,7 +152,7 @@ function drawMerchants(body: HTMLElement) {
         ],
         ["Seen", m.first ? (m.first === m.last ? m.first : m.first + " to " + m.last) : ""],
         ["Mostly filed as", m.filed ? pretty(m.filed) + " (" + m.decided + ")" : ""],
-        ["For", m.owner ? pretty(m.owner) : ""],
+        ["Line item", m.owner ? pretty(m.owner) : ""],
         ["Seen as", m.example],
         ["Type", m.type ? pretty(m.type) : ""],
         ["Tax eligible", m.taxUse ? TAX_ELIGIBLE[m.taxEligible] || TAX_ELIGIBLE[""] : ""],
@@ -356,7 +356,7 @@ function merchantTaxForm(m: MerchantAfter, done: () => void) {
 // Who a merchant's lines of an owned type are for (the owner edit Review makes); blank asks again.
 function merchantOwnerForm(m: MerchantAfter, done: () => void) {
   var form = el("form", null, "edit");
-  var who = field(form, "For", ownerChoice(m.owner, "(ask in Review)"));
+  var who = field(form, "Line item", ownerChoice(m.owner, "(ask in Review)"));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
   var keep = el("button", "Keep", "filled");

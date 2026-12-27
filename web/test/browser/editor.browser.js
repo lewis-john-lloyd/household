@@ -5906,6 +5906,12 @@ test("setup: an account is closed and one added, and who can use the views is sh
   assert.equal(closed.closed, "2001-02-03");
   assert.deepEqual([closed.was.expected_docs, closed.was.max_gap_days, closed.was.closed], ["ofx", "45", ""]);
   assert.match(await page.textContent(".md-list"), /Closed/); // listed under Closed at once
+  // a new name for it is a setting, since the ledger's rows keep their id; the edit still names it as the ledger does
+  await page.click(".md-row:has-text('Checking')");
+  await page.fill("#edit-body form.edit label:has-text('Its name') input", "everyday");
+  await page.click("#edit-body form.edit button:text-is('Keep')");
+  assert.deepEqual((await edits(page))[1], { kind: "parameter", key: "account_renamed:checking", value: "everyday", was: null });
+  await page.click("#pending-list button:has-text('Undo') >> nth=-1").catch(() => {});
   // a new one: its id is checked like any edit, and one already there is refused
   await page.click("#edit-body button:has-text('Add an account')");
   await page.fill("#edit-body form.edit label:has-text('Its id') input", "checking");
@@ -5918,7 +5924,7 @@ test("setup: an account is closed and one added, and who can use the views is sh
   await page.selectOption("#edit-body form.edit label:has-text('Kind') select", "credit_card");
   await page.fill("#edit-body form.edit label:has-text('Last four digits') input", "0000");
   await page.click("#edit-body form.edit button:text-is('Add account')");
-  assert.deepEqual((await edits(page))[1], {
+  assert.deepEqual((await edits(page))[2], {
     kind: "account",
     account_id: "card",
     type: "credit_card",

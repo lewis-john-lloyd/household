@@ -59,7 +59,7 @@ from . import people as people_
 from .books import read_and_categorize
 from .clock import Clock
 from .kinds import Log, Session, Spreadsheet, StageResult
-from .ledgerio import LedgerReading, LedgerView, bootstrap, new_run_id, read_ledger, versions
+from .ledgerio import LedgerReading, LedgerView, bootstrap, new_run_id, read_ledger, renamed_accounts, versions
 from .runlog import record_stage, recording, say
 
 
@@ -655,8 +655,11 @@ def _editor(c: Compute, books, rules, planned, actuals):
     published = editor.publish(books, read_ledger(ledger, "review"), rules, planned, actuals, today[:7])
     # the records a form on a page changes, as the ledger has them: an edit carries the row it replaces
     events = mortgage.events_in_force(read_ledger(ledger, "loan_events"))
+    # an account renamed by a setting is shown under its new name; an edit names it as the ledger's rows do
+    was_named = {new: old for old, new in renamed_accounts(books["parameters"])[0].items()}
+    accounts = books["accounts"].assign(ledger_id=books["accounts"]["account_id"].map(lambda i: was_named.get(i, i)))
     published.update(
-        editor_accounts=editor.records(books["accounts"], "editor_accounts"),
+        editor_accounts=editor.records(accounts, "editor_accounts"),
         editor_loans=editor.records(read_ledger(ledger, "loans"), "editor_loans"),
         editor_loan_events=editor.records(events[events["kind"] != "payment"], "editor_loan_events"),
         editor_allocation=editor.allocation_targets(allocation.tree(read_ledger(ledger, "allocation_targets"), today)),

@@ -513,6 +513,7 @@ REPORTS = (
         "editor_accounts",
         (
             "account_id",
+            "ledger_id",
             "institution",
             "owner",
             "type",

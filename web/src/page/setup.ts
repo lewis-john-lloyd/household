@@ -26,6 +26,12 @@ var TAX_TREATMENT_WORDS: Record<string, string> = {
 };
 var ACCOUNT_FIELDS = ["institution", "owner", "type", "tax_treatment", "opened", "closed", "last4"];
 
+// The id an account's rows are written with: its own, or the one it had before a setting renamed it
+// (account_renamed:<that id>), which is the id an edit of it carries.
+function ledgerId(a: Row): string {
+  return a.ledger_id || a.account_id;
+}
+
 function accountTarget(id: string) {
   return editTarget({ kind: "account", account_id: id });
 }
@@ -34,7 +40,7 @@ function accountTarget(id: string) {
 // for a new one. What the views do not change (the files expected of it) rides along.
 function accountWas(id: string): Record<string, string> | null {
   var r = ((editor && editor.accounts) || []).filter(function (x) {
-    return x.account_id === id;
+    return ledgerId(x) === id;
   })[0];
   if (!r) return null;
   var was: Record<string, string> = {};
@@ -56,10 +62,10 @@ function accountsNow(): (Row & { unrun: Unrun })[] {
     var e = h.edit;
     if (e.kind !== "account") return;
     var at = rows.filter(function (r) {
-      return r.account_id === e.account_id;
+      return ledgerId(r) === e.account_id;
     })[0];
     if (!at) {
-      at = { account_id: e.account_id, unrun: "" as Unrun } as Row & { unrun: Unrun };
+      at = { account_id: e.account_id, ledger_id: e.account_id, unrun: "" as Unrun } as Row & { unrun: Unrun };
       rows.push(at);
     }
     ACCOUNT_FIELDS.forEach(function (f) {
@@ -88,7 +94,12 @@ function drawAccountsList(body: HTMLElement) {
       return a.closed && a.closed <= today() ? "Closed" : "Open";
     },
     staged: function (a) {
-      return changeNote(accountTarget(a.account_id));
+      return [
+        changeNote(accountTarget(ledgerId(a))),
+        changeNote(editTarget({ kind: "parameter", key: "account_renamed:" + ledgerId(a) })),
+      ]
+        .filter(Boolean)
+        .join(" ");
     },
     empty: "Choose an account to change what the ledger says of it, or add one.",
     none: "No accounts yet. Add each account whose statements or downloads the inbox will be given.",
@@ -120,11 +131,16 @@ function drawAccountsList(body: HTMLElement) {
 // books: it is closed from a day, after which no download is expected of it.
 function accountForm(a: Row | null, done: () => void) {
   var form = el("form", null, "edit");
-  var id = a ? null : field(form, "Its id", textInput("", "", "checking"));
-  if (id)
-    form.appendChild(
-      el("p", "Lower case letters, digits and _: the name its lines carry everywhere. It can't be changed later.", "support"),
-    );
+  var id = field(form, a ? "Its name" : "Its id", textInput(a ? a.account_id : "", "", "checking"));
+  form.appendChild(
+    el(
+      "p",
+      a
+        ? "Lower case letters, digits and _. A new name shows everywhere from the next run; the ledger's rows keep the id they were written with."
+        : "Lower case letters, digits and _: the name its lines carry everywhere.",
+      "support",
+    ),
+  );
   var kind = field(form, "Kind", choice(ACCOUNT_TYPES, a ? a.type : "checking", ACCOUNT_TYPE_WORDS));
   var bank = field(form, "With", textInput(a ? a.institution : "", "wide", "the bank or broker"));
   var whose = field(form, "Owner", textInput(a ? a.owner : "", "", "a person's id, or joint"));
@@ -159,7 +175,8 @@ function accountForm(a: Row | null, done: () => void) {
   actions.appendChild(keep);
   form.onsubmit = function (ev) {
     ev.preventDefault();
-    var key = a ? a.account_id : id!.value.trim();
+    var key = a ? ledgerId(a) : id.value.trim();
+    var named = id.value.trim();
     var edit: Edit = { kind: "account", account_id: key, type: kind.value, was: accountWas(key) };
     var given: Record<string, string> = {
       institution: bank.value.trim(),
@@ -172,13 +189,15 @@ function accountForm(a: Row | null, done: () => void) {
     Object.keys(given).forEach(function (f) {
       if (given[f]) edit[f] = given[f];
     });
-    if (
-      !a &&
-      accountsNow().some(function (x) {
-        return x.account_id === key;
-      })
-    ) {
+    var taken = accountsNow().some(function (x) {
+      return (!a || ledgerId(x) !== key) && (x.account_id === named || ledgerId(x) === named);
+    });
+    if (taken) {
       error.textContent = "There is already an account with that id.";
+      return;
+    }
+    if (a && !RECORD_ID.test(named)) {
+      error.textContent = "A name is lower case letters, digits and _, a letter first.";
       return;
     }
     var wrong = editProblems(edit);
@@ -190,14 +209,22 @@ function accountForm(a: Row | null, done: () => void) {
       error.textContent = "It can't be closed before it was opened.";
       return;
     }
-    if (
-      a &&
+    var same =
+      !!a &&
       a.type === kind.value &&
       ACCOUNT_FIELDS.every(function (f) {
         return f === "type" || (a[f] || "") === (given[f] || "");
-      })
-    ) {
+      });
+    var renamed = !!a && named !== a.account_id;
+    if (same && !renamed) {
       error.textContent = "Nothing changed.";
+      return;
+    }
+    // a new name is a setting of its own: the ledger's rows keep their id, and everything reads it under the name
+    if (a && renamed)
+      stageSetting("account_renamed:" + key, named === key ? "" : named, "account " + pretty(a.account_id) + ": named " + named);
+    if (same) {
+      done();
       return;
     }
     stage(
@@ -212,7 +239,7 @@ function accountForm(a: Row | null, done: () => void) {
     done();
   };
   if (a) {
-    var target = accountTarget(a.account_id);
+    var target = accountTarget(ledgerId(a));
     if (staged[target])
       actions.appendChild(
         button(

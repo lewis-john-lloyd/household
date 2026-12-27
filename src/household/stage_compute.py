@@ -200,7 +200,7 @@ def _investments_and_homes(c: Compute, books, sched):
     if homes and drive is not None:
         try:
             if not inbox.write_parcels(drive, homes):
-                say(log, "house: the county check has no parcels file yet; run its monthly function once, then compute")
+                say(log, "house: the county check has no parcels file yet; run its check function once, then compute")
         except Exception as e:  # the county check keeps the parcels it was last given
             say(log, f"house: could not write the county check's parcels file: {e}", "WARN")
     for line in more:

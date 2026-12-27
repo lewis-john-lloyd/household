@@ -71,11 +71,11 @@ To set it up (`npm i -g @google/clasp`, logged in):
 
 ### The county check
 
-`assessor/` is another small Apps Script (one file, `code.js`) that reads each home's parcel page on Dane County's AccessDane on the 3rd of each month and drops what is new into the inbox: each year's assessment and the county's estimate of fair market value (`property_values`), and each tax bill with its mill rate, credits and specials (`property_taxes`). Ingest reads them like any seed file; the Home page lists the estimates and the bills, and estimates the coming bill from the latest assessment at the last bill's mill rate. Compute writes the parcels (each home owned today with a `parcel` in `properties`, from the year it was bought) into the description of the script's own parcels file, so nothing about the household lives in the script. Its permissions are its own Drive files, the network limited by its manifest to AccessDane, and its own trigger. `assessor/test` runs its parser in CI on a made-up page.
+`assessor/` is another small Apps Script (one file, `code.js`) that reads each home's parcel page on Dane County's AccessDane every Monday and drops what is new into the inbox: each year's assessment and the county's estimate of fair market value (`property_values`), and each tax bill with its mill rate, credits and specials (`property_taxes`). Ingest reads them like any seed file; the Home page lists the estimates and the bills, and estimates the coming bill from the latest assessment at the last bill's mill rate. Compute writes the parcels (each home owned today with a `parcel` in `properties`, from the year it was bought) into the description of the script's own parcels file, so nothing about the household lives in the script. Its permissions are its own Drive files, the network limited by its manifest to AccessDane, and its own trigger. `assessor/test` runs its parser in CI on a made-up page.
 
 To set it up:
 
 1. `cd assessor && clasp create-script --type standalone --title "Household county check" --rootDir .`, then `git checkout -- appsscript.json`, then `clasp push`
-2. Run `monthly` once. It asks for its permissions and makes the `county_assessments` folder in My Drive, with its parcels file in it
+2. Run `check` once. It asks for its permissions and makes the `county_assessments` folder in My Drive, with its parcels file in it
 3. Move that folder into the household inbox folder, then run compute (it fills the parcels file)
-4. Run `monthly` again (it writes the first files), then `installTrigger` once
+4. Run `check` again (it writes the first files), then `installTrigger` once. A check set up when it ran monthly keeps running on the 3rd until `installTrigger` is run again

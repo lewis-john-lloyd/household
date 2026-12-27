@@ -1,5 +1,5 @@
 /**
- * The county check: once a month, reads each home's parcel page on Dane County's AccessDane and drops what
+ * The county check: once a week, reads each home's parcel page on Dane County's AccessDane and drops what
  * is new into the household inbox, for ingest: each year's assessment and the county's estimate of fair
  * market value (a property_values file), and each tax year's bill with its mill rate, credits and specials
  * (a property_taxes file). Ingest is still the only writer of the ledger; this script only adds files.
@@ -15,10 +15,13 @@
  * other file, and sends no mail.
  *
  * It keeps its own state in the script properties: FOLDER_ID (its folder), PARCELS_ID (its parcels file) and
- * SENT (the keys of rows already written, so a month with nothing new writes nothing).
+ * SENT (the keys of rows already written, so a week with nothing new writes nothing).
  *
- * Run monthly once by hand (it asks for permission and makes its folder and parcels file), move the folder
- * into the inbox, run compute (it fills the parcels file), run monthly again, then installTrigger once.
+ * It runs weekly because a tax bill is posted in mid December and the year's projection wants it then, not
+ * weeks later: the check is one page per home, so a week costs the county's site nothing.
+ *
+ * Run check once by hand (it asks for permission and makes its folder and parcels file), move the folder
+ * into the inbox, run compute (it fills the parcels file), run check again, then installTrigger once.
  */
 
 const SITE = "https://accessdane.danecounty.gov/";
@@ -179,12 +182,12 @@ function parcels_(props, folderId) {
                                     properties: { [PARCELS_PROPERTY]: "parcels" } },
                                   Utilities.newBlob("{}", "application/json"));
   props.setProperty("PARCELS_ID", made.id);
-  log_("made the parcels file: run compute, which fills it, then run monthly again");
+  log_("made the parcels file: run compute, which fills it, then run check again");
   return [];
 }
 
 /** The trigger's function: write what is new on each home's parcel page into the folder. */
-function monthly() {
+function check() {
   const props = PropertiesService.getScriptProperties();
   const folderId = folder_(props);
   const homes = parcels_(props, folderId);
@@ -215,11 +218,16 @@ function monthly() {
   if (!values.length && !taxes.length) log_("nothing new on " + homes.length + " parcel page(s)");
 }
 
-/** Run monthly on the 3rd of each month at 6 in the morning (the project's time zone); run once. */
+/** What the check was called when it ran once a month: a trigger installed then still finds it. */
+function monthly() {
+  check();
+}
+
+/** Run check every Monday at 6 in the morning (the project's time zone); run once. Replaces an older trigger. */
 function installTrigger() {
   for (const t of ScriptApp.getProjectTriggers()) {
-    if (t.getHandlerFunction() === "monthly") ScriptApp.deleteTrigger(t);
+    if (["check", "monthly"].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   }
-  ScriptApp.newTrigger("monthly").timeBased().onMonthDay(3).atHour(6).create();
-  log_("monthly runs on the 3rd of each month at 6");
+  ScriptApp.newTrigger("check").timeBased().everyWeeks(1).onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(6).create();
+  log_("check runs every Monday at 6");
 }

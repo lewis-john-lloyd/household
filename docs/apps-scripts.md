@@ -78,4 +78,4 @@ To set it up:
 1. `cd assessor && clasp create-script --type standalone --title "Household county check" --rootDir .`, then `git checkout -- appsscript.json`, then `clasp push`
 2. Run `check` once. It asks for its permissions and makes the `county_assessments` folder in My Drive, with its parcels file in it
 3. Move that folder into the household inbox folder, then run compute (it fills the parcels file)
-4. Run `check` again (it writes the first files), then `installTrigger` once. A check set up when it ran monthly keeps running on the 3rd until `installTrigger` is run again
+4. Run `check` again (it writes the first files), then `installTrigger` once. A check set up when it ran monthly keeps running on the 3rd until `installTrigger` is run again. Each run also keeps the parcel page as it was last read (`parcel page as last read, <home>.html` in its folder, marked the script's own so ingest skips it): the way to see what the county's page holds when it changes or when more of it is wanted

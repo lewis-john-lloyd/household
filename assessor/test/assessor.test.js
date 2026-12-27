@@ -73,3 +73,32 @@ test("the page's entities are read once: a decoded & never starts another one", 
     "A &lt;b&gt; &amp; <c> 'd' \"e\"",
   ]);
 });
+
+test("the page as last read is kept as one file a home, marked the script's own, and replaced the next time", () => {
+  const made = [], updated = [], stored = {};
+  const Drive = {
+    Files: {
+      create: (meta, blob) => (made.push([meta.name, meta.parents, meta.properties, blob]), { id: "f" + made.length }),
+      update: (meta, id, blob) => {
+        if (id === "gone") throw new Error("File not found");
+        updated.push([id, blob]);
+      },
+    },
+  };
+  const props = { getProperty: (k) => stored[k] || null, setProperty: (k, v) => (stored[k] = v) };
+  const Utilities = { newBlob: (text, type) => type + ":" + text };
+  const c = load({ Drive, Utilities });
+  const home = { property_id: "willow", parcel: "066/0101-011-0101-0" };
+  c.keepPage_(props, "folder", home, "<p>one</p>");
+  assert.deepEqual(JSON.parse(JSON.stringify(made)), [
+    ["parcel page as last read, willow.html", ["folder"], { household: "page" }, "text/html:<p>one</p>"],
+  ]);
+  assert.equal(stored.PAGE_willow, "f1");
+  c.keepPage_(props, "folder", home, "<p>two</p>");
+  assert.deepEqual(updated, [["f1", "text/html:<p>two</p>"]]);
+  assert.equal(made.length, 1);
+  stored.PAGE_willow = "gone"; // trashed by hand: it is made again
+  c.keepPage_(props, "folder", home, "<p>three</p>");
+  assert.equal(made.length, 2);
+  assert.equal(stored.PAGE_willow, "f2");
+});

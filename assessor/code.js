@@ -14,8 +14,9 @@
  * urlFetchWhitelist: the parcel numbers it sends there are public records. It reads no spreadsheet and no
  * other file, and sends no mail.
  *
- * It keeps its own state in the script properties: FOLDER_ID (its folder), PARCELS_ID (its parcels file) and
- * SENT (the keys of rows already written, so a week with nothing new writes nothing).
+ * It keeps its own state in the script properties: FOLDER_ID (its folder), PARCELS_ID (its parcels file),
+ * PAGE_<home> (the copy it keeps of each parcel page as last read, keepPage_) and SENT (the keys of rows
+ * already written, so a week with nothing new writes nothing).
  *
  * It runs weekly because a tax bill is posted in mid December and the year's projection wants it then, not
  * weeks later: the check is one page per home, so a week costs the county's site nothing.
@@ -186,6 +187,29 @@ function parcels_(props, folderId) {
   return [];
 }
 
+/**
+ * Keep a home's parcel page as it was last read, as a file in the folder that is marked this script's own, so
+ * ingest skips it. It is the way to see what the county's page holds when it changes, or when another part of it
+ * (its payment history) is wanted: the page is a public record, and the copy stays in the household's Drive.
+ * One file a home, replaced each run.
+ */
+function keepPage_(props, folderId, home, html) {
+  const key = "PAGE_" + home.property_id;
+  const blob = Utilities.newBlob(html, "text/html");
+  const id = props.getProperty(key);
+  if (id) {
+    try {
+      Drive.Files.update({}, id, blob);
+      return;
+    } catch (e) {
+      log_("the page copy for " + home.property_id + " is gone: making it again");
+    }
+  }
+  const made = Drive.Files.create({ name: "parcel page as last read, " + home.property_id + ".html", mimeType: "text/html",
+                                    parents: [folderId], properties: { [PARCELS_PROPERTY]: "page" } }, blob);
+  props.setProperty(key, made.id);
+}
+
 /** The trigger's function: write what is new on each home's parcel page into the folder. */
 function check() {
   const props = PropertiesService.getScriptProperties();
@@ -199,6 +223,7 @@ function check() {
     if (response.getResponseCode() !== 200) {
       throw new Error("AccessDane answered " + response.getResponseCode() + " for " + home.parcel);
     }
+    keepPage_(props, folderId, home, response.getContentText());
     const page = parsePage(response.getContentText());
     if (!Object.keys(page.assessments).length) throw new Error("No assessment table found for " + home.parcel + ": has the page changed?");
     const got = rowsFor(home, page);

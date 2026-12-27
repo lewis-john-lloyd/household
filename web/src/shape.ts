@@ -176,7 +176,7 @@ interface Txn {
   key: string; // the merchant it is answered under in review ("" in reports from before it)
   note: string; // the line's note in the ledger
   one_off: boolean; // marked one-off: left out of recurring charges and budget averages
-  type: string; // what was bought: the category itself unless the line is filed under who it was for
+  type: string; // what was bought: the category itself unless the line is asks which budget line
   ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
   event: string; // the id of the event it is tagged with, or ""
   eventName: string; // that event's name (its id when the events tab doesn't list it)
@@ -329,7 +329,7 @@ function budgetBook(
     }
   }
   if (typeValues.length > 1) {
-    // spending filed under who it was for, by what was bought (daily_types): absent before types
+    // spending asks which budget line, by what was bought (daily_types): absent before types
     const [date, category, kind, spend, once] = columnsAt(
       typeValues,
       ["date", "category", "type", "spend", "one_off"],
@@ -534,7 +534,7 @@ const RUN_NOTES_COLUMNS = ["run_id", "stage", "at", "n", "message"];
 // "view:<view>" or "view:<view>/<part of it>"
 const CHECKS: [string, string, string, string | RegExp, string][] = [
   ["review_open_lines", "line needs a category", "lines need a category", "categories since", "review"],
-  ["review_unowned_lines", "line needs an owner", "lines need an owner", "owners:", "review"],
+  ["review_unowned_lines", "line needs a budget line", "lines need a budget line", "owners:", "review"],
   ["downloads_due", "download due", "downloads due", "coverage:", ""],
   [
     "receipts_missing",
@@ -723,7 +723,7 @@ function reviewNote(review: unknown[][]): string {
   return (
     `${plural(rows.length, "question", "questions")}: ${plural(merchants, "merchant", "merchants")} answered once for all their lines, ` +
     `${plural(rows.length - merchants - whose, "single line", "single lines")}` +
-    (whose ? `, ${whose} asking who something was for` : "") +
+    (whose ? `, ${whose} asking which budget line` : "") +
     "."
   );
 }
@@ -967,6 +967,7 @@ interface Line {
   owner: string; // who a person said the line was for, "" when no one has
   ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
   event: string; // the id of the event it is tagged with, "" for none
+  typeBy: string; // how it got its type: you, merchant, category, asked, or "" when it is untyped (linetypes.py)
   taxUse: string; // the tax figure its type feeds when lines of it are asked whether they count ("care"), else ""
   taxEligible: string; // yes, no or "" (no one has said), the answer in force (taxuse.py)
   taxEligibleBy: string; // whose answer that is: you (this line's own) or merchant
@@ -1002,6 +1003,7 @@ function findLine(values: unknown[][], id: string): Line | null {
     owner,
     ownerBy: col("owner_by"),
     event: col("event"),
+    typeBy: col("type_by"),
     taxUse: col("tax_use") === "care" ? "care" : "",
     taxEligible: col("tax_eligible"),
     taxEligibleBy: col("tax_eligible_by"),
@@ -1404,7 +1406,7 @@ interface SearchLine {
   recurringCounts: boolean; // whether it counts toward that charge's price and cadence
   source: string; // how it was read (csv, ofx, pdf, hand)
   doc: string; // the file it came from, in the record store
-  type: string; // what was bought: the category unless the line is filed under who it was for
+  type: string; // what was bought: the category unless the line is asks which budget line
   typeSplit: string; // a split's parts by type, in the order of split
   ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
   needsOwner: boolean; // of an owned type with no owner yet: open in review, though what it is has been decided

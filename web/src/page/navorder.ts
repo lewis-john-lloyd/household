@@ -6,6 +6,7 @@
 
 var navOrder: Record<string, string[]> = {}; // "" is the pages; a page's key is its parts
 var NAV_CACHE = "household.navOrder";
+var navSaved: Record<string, string> = {}; // the settings as the engine last read them: what a change is a change from
 
 function navSetting(page: string) {
   return page ? "part_order:" + page : "page_order";
@@ -52,6 +53,17 @@ function redrawNav() {
   if (view === "flows") setFlowsTab(flowsTab);
 }
 
+// How many questions wait in Review, on the Books tab; nothing when there are none.
+function reviewMark(n: number) {
+  var tab = byId("view-books");
+  var old = tab.querySelector(".count");
+  if (old) tab.removeChild(old);
+  if (!n) return;
+  var mark = el("span", String(n), "count");
+  mark.setAttribute("aria-label", n + " to review");
+  tab.appendChild(mark);
+}
+
 function readNavOrder(values: Record<string, string>) {
   var out: Record<string, string[]> = {};
   Object.keys(values).forEach(function (key) {
@@ -73,7 +85,9 @@ function loadNavOrder() {
     "getNavOrder",
     [],
     function (values) {
+      navSaved = values || {};
       var saved = readNavOrder(values || {});
+      reviewMark(Number((values || {}).review) || 0);
       // an order dragged here and not yet read by the engine stands over the saved one
       Object.keys(staged).forEach(function (t) {
         var e = staged[t].edit as Record<string, string>;
@@ -107,14 +121,19 @@ function setNavOrder(page: string, keys: string[]) {
   navOrder[page] = keys;
   rememberNavOrder();
   var names = keys.map(function (k) {
-    if (!page) return (byId("view-" + k).textContent || k).trim();
+    if (!page) return ((byId("view-" + k).firstChild || { textContent: k }).textContent || k).trim();
     var part = PAGE_PARTS[page].filter(function (p) {
       return p[0] === k;
     })[0];
     return part ? part[1] : k;
   });
   stage(
-    { kind: "parameter", key: navSetting(page), value: keys.join(", "), was: null },
+    {
+      kind: "parameter",
+      key: navSetting(page),
+      value: keys.join(", "),
+      was: navSaved[navSetting(page)] ? { value: navSaved[navSetting(page)] } : null,
+    },
     (page ? PAGE_NAMES[page] + "'s parts" : "pages") + " in the order: " + names.join(", "),
   );
 }

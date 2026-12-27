@@ -23,7 +23,11 @@ def _spent(rows, names, year):
     if rows is None or not len(rows) or not names:
         return None
     what = rows["type"] if "type" in rows else rows["category"]
-    hit = rows[what.isin(set(names)) & (rows["date"].astype(str).str[:4] == str(year)) & (rows["era"] != "legacy")]
+    hit = rows[
+        (what.isin(set(names)) | rows["category"].isin(set(names)))
+        & (rows["date"].astype(str).str[:4] == str(year))
+        & (rows["era"] != "legacy")
+    ]
     return round(-float(pd.to_numeric(hit["amount"]).sum()), 2) if len(hit) else None
 
 

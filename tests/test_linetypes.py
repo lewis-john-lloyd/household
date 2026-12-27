@@ -1,0 +1,115 @@
+"""Types: where a line's type comes from, what stays untyped, a type counted as another, and the list."""
+
+import pandas as pd
+
+from household import categorize, compute, linetypes, settings
+from test_merchants import said
+
+HOUSEHOLD = {"owned_types": "hobby", "types": "media, petrol, gifts"}
+
+
+def line(i, category, key="WILLOW ST", **more):
+    return {
+        "txn_id": f"t{i}",
+        "date": "2025-09-01",
+        "amount": -10.0,
+        "payee_raw": key,
+        "category": category,
+        "type": category,
+        "key": key,
+        "era": "ledger",
+        "splits": "",
+        "type_splits": "",
+        "owner_by": "",
+        "own_type": "",
+    } | more
+
+
+def test_a_line_takes_its_type_from_itself_then_its_merchant_then_its_category_and_else_has_none():
+    lines = pd.DataFrame(
+        [
+            line(1, "household"),  # nothing says: untyped
+            line(2, "household", own_type="Gifts"),
+            line(3, "household", key="BLUE PUMP FUEL"),
+            line(4, "family"),  # its category's lines are usually media
+            line(5, "petrol"),  # its category is itself a type
+            line(6, "kids", type="hobby", owner_by="merchant", key="BLUE PUMP FUEL"),  # an asking type keeps its own
+            line(7, "family", own_type="food"),  # not a type on the list: passed over, so the category's
+            line(8, "household", splits="household -4.00; family -6.00", type_splits="household -4.00; family -6.00"),
+        ]
+    )
+    decided = said(
+        ("merchant_type", "BLUE PUMP", "petrol", "1"),
+        ("category_type", "family", "media", "1"),
+        ("category_type", "household", "books", "1"),  # not a type: unused, and said
+    )
+    got = linetypes.apply(lines, decided, HOUSEHOLD).set_index("txn_id")
+    assert "own_type" not in got
+    assert got[["type", "type_by"]].values.tolist() == [
+        ["household", ""],
+        ["gifts", "you"],
+        ["petrol", "merchant"],
+        ["media", "category"],
+        ["petrol", "category"],
+        ["hobby", "asked"],
+        ["media", "category"],
+        ["household", ""],
+    ]
+    assert got.loc["t8", "type_splits"] == "household -4.00; media -6.00"
+    assert linetypes.problems(decided, HOUSEHOLD, ["hobby", "household", "family"]) == [
+        "the category household is said to be books, which is not a type"
+    ]
+    assert linetypes.problems(None, {"owned_types": "hobby"}, ["food"]) == ["the asking type hobby is not a category"]
+
+
+def test_a_type_counted_as_another_is_read_as_it_wherever_it_was_named():
+    decided = said(
+        ("category_type", "family", "films", "1"),
+        ("type_merge", "films", "media", "2"),
+        ("type_merge", "gifts", "media", "2"),
+        ("type_merge", "gifts", None, "3"),  # on its own again
+    )
+    assert linetypes.merges(decided) == {"films": "media"}
+    got = linetypes.apply(pd.DataFrame([line(1, "family"), line(2, "food", own_type="films")]), decided, HOUSEHOLD)
+    assert got[["type", "type_by"]].values.tolist() == [["media", "category"], ["media", "you"]]
+
+
+def test_the_list_counts_what_is_of_each_type():
+    lines = pd.DataFrame(
+        [line(1, "family"), line(2, "petrol"), line(3, "household"), line(4, "kids", type="hobby", owner_by="you")]
+    )
+    decided = said(("category_type", "family", "media", "1"), ("merchant_type", "BLUE PUMP", "petrol", "1"))
+    typed = linetypes.apply(lines, decided, HOUSEHOLD).assign(status="decided", decided_by="you")
+    got = linetypes.table(typed, decided, HOUSEHOLD).set_index("type")
+    assert sorted(got.index) == ["gifts", "hobby", "media", "petrol"]
+    assert got.loc["media", ["asks", "lines", "total", "categories", "merchants"]].tolist() == ["", 1, -10.0, 1, 0]
+    assert got.loc["hobby", ["asks", "lines"]].tolist() == ["TRUE", 1]
+    assert got.loc["petrol", ["lines", "merchants"]].tolist() == [1, 1]
+    assert got.loc["gifts", "lines"] == 0
+    assert linetypes.table(typed.iloc[0:0], None, {}).columns.tolist() == linetypes.COLUMNS
+
+
+def test_a_lines_own_type_is_a_correction_and_a_renamed_category_is_followed():
+    txns = pd.DataFrame(
+        [{"txn_id": "t1", "date": "2025-09-01", "category": "", "payee_raw": "WILLOW ST", "amount": -10.0}]
+    )
+    corrections = pd.DataFrame([{"txn_id": "t1", "field": "type", "value": "media", "recorded_at": "1"}])
+    assert compute.effective_transactions(txns, corrections)["own_type"].tolist() == ["media"]
+    aliases = pd.DataFrame({"alias": ["films"], "category": ["media"]})
+    out = pd.DataFrame(
+        {
+            "category": ["films"],
+            "guess": [""],
+            "type": ["films"],
+            "splits": ["films -4.00; food -6.00"],
+            "type_splits": [""],
+        }
+    )
+    assert categorize.rename(out, aliases).iloc[0].tolist() == ["media", "", "media", "media -4.00; food -6.00", ""]
+    params = pd.DataFrame(
+        [
+            {"jurisdiction": "household", "key": "dcfsa_categories", "value": "kids, films, media"},
+            {"jurisdiction": "household", "key": "transfer_account", "value": "films"},
+        ]
+    )
+    assert settings.renamed(params, aliases)["value"].tolist() == ["kids, media", "films"]

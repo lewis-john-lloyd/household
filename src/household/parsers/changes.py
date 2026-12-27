@@ -17,6 +17,12 @@ row a person would otherwise have typed:
   owner            who a merchant's lines of an owned  -> proposal_decisions (kind owner)
                    type are for, until a line says
                    otherwise; blank takes it back
+  category_type    what a category's lines usually     -> proposal_decisions (kind
+                   are (a type), or blank for none        category_type)
+  merchant_type    what a merchant's lines are (a      -> proposal_decisions (kind
+                   type), or blank to take it back        merchant_type)
+  type_merge       a type counted as another           -> proposal_decisions (kind
+                   (same_as), or on its own again         type_merge)
   merchant         how a merchant's lines are          -> proposal_decisions (kinds category
                    decided: every line one category,      and merchant_ask; with sweep TRUE,
                    each line asked about, or none;        merchant_sweep)
@@ -123,7 +129,7 @@ import pandas as pd
 
 from .common import ParseError, Result
 from .. import allocation, budget_checks, categorize, compute, giving, hometests, medical, schema, settings, tax
-from .. import decisions, merchants, owners, people, taxuse
+from .. import decisions, linetypes, merchants, owners, people, taxuse
 
 NAME = "changes"
 FORMAT = "household_changes"
@@ -169,6 +175,9 @@ KINDS = {
     "merchant": ({"key", "answer"}, {"category", "sweep"}),
     "merchant_merge": ({"key", "same_as"}, set()),
     "tax_eligible": ({"key", "eligible"}, set()),
+    "category_type": ({"category", "type"}, set()),
+    "merchant_type": ({"key", "type"}, set()),
+    "type_merge": ({"type", "same_as"}, set()),
     "event": ({"event_id", "name", "date"}, {"note", "remove"}),
     "person": ({"person_id", "name", "role"}, {"birth_date", "line_items", "note", "remove"}),
     "recipient_merge": ({"key", "same_as"}, set()),
@@ -196,8 +205,9 @@ MERCHANT_KINDS = (
     "merchant",
     "merchant_merge",
     "tax_eligible",
+    "merchant_type",
 )
-LINE_FIELDS = ("category", "split", "note", "one_off", "void", "owner", "event", "tax_eligible")
+LINE_FIELDS = ("category", "split", "note", "one_off", "void", "owner", "event", "tax_eligible", "type")
 EVENT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,59}$")
 EVENT_NAME = 80  # an event's name, at most
 PERSON_ID = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -365,6 +375,15 @@ def _values(kind, e):
             out.append(f"looks_right {e['looks_right']!r} is not yes or no")
     if kind == "subscription" and e["subscription"] not in ("yes", "no"):
         out.append("subscription must be yes or no")
+    if kind in ("category_type", "merchant_type", "type_merge"):
+        named = [e["type"]] + ([e["same_as"]] if kind == "type_merge" else [])
+        for name in named:
+            if name and not NAME_RE.match(name):
+                out.append(f"type {name!r}: use lower case letters, digits and _")
+        if kind == "type_merge" and (not e["type"] or e["type"] == e["same_as"]):
+            out.append("a type is counted as another type, or as none")
+        if kind == "category_type" and not NAME_RE.match(e["category"]):
+            out.append(f"category {e['category']!r}: use lower case letters, digits and _")
     if kind == "tax_eligible" and e["eligible"] not in ("", *taxuse.ANSWERS):
         out.append("eligible must be yes, no or blank")
     if kind == "merchant":
@@ -608,6 +627,8 @@ def _target(e):
         "looks_right": "check",
         "security": "symbol",
         "budget_line_name": "line",
+        "category_type": "category",
+        "type_merge": "type",
     }[kind]
     extra = (e["jurisdiction"],) if kind == "explanation" else ()
     return (kind, e[key]) + extra
@@ -705,6 +726,12 @@ def _describe(e):
         return f"merchant {e['key']}: " + (
             "asked line by line" if e["answer"] == merchants.ASK else "no standing answer"
         )
+    if kind == "category_type":
+        return f"category {e['category']}: " + (f"its lines are usually {e['type']}" if e["type"] else "no usual type")
+    if kind == "merchant_type":
+        return f"merchant {e['key']}: " + (f"its lines are {e['type']}" if e["type"] else "no type of its own")
+    if kind == "type_merge":
+        return f"type {e['type']}: " + (f"counted as {e['same_as']}" if e["same_as"] else "on its own")
     if kind == "tax_eligible":
         said = {"yes": "tax eligible", "no": "not tax eligible"}.get(e["eligible"], "tax eligibility asked again")
         return f"merchant {e['key']}: {said}"
@@ -907,6 +934,12 @@ def _rows(edits, at):
                 )
         elif kind == "tax_eligible":
             add("proposal_decisions", taxuse.decision(_merge_key(e["key"]), e["eligible"], at))
+        elif kind == "category_type":
+            add("proposal_decisions", linetypes.decision(linetypes.CATEGORY_KIND, e["category"], e["type"], at))
+        elif kind == "merchant_type":
+            add("proposal_decisions", linetypes.decision(linetypes.MERCHANT_KIND, _merge_key(e["key"]), e["type"], at))
+        elif kind == "type_merge":
+            add("proposal_decisions", linetypes.decision(linetypes.MERGE_KIND, e["type"], e["same_as"], at))
         elif kind == "merchant_merge":
             into = _merge_key(e["same_as"]) if e["same_as"].strip() else ""
             add(
@@ -1221,6 +1254,10 @@ def check(edits, read):
     bought = read("order_items")
     item_ids = set(bought["item_id"].astype(str)) if len(bought) else set()
     may_own = owners.may_own(known, settings.household(read("parameters")))
+    kinds = set(linetypes.names(settings.household(read("parameters")))[0])
+    for e in edits:  # with the types this change set adds
+        if e["kind"] == "parameter" and e["key"] in (linetypes.TYPES, owners.OWNED_TYPES):
+            kinds |= set(owners.names(e["value"]))
     happenings = set(owners.events_in_force(read("events"))["event_id"])
     happenings |= {e["event_id"] for e in edits if e["kind"] == "event" and e.get("remove") != "TRUE"}
     joined = dict(decisions.approved_notes(read("proposal_decisions"), categorize.MERGE_KIND, upper=True))
@@ -1238,6 +1275,8 @@ def check(edits, read):
                 wrong.append("no such transaction")
             elif e["field"] == "owner" and e["value"] and e["value"].strip().lower() not in may_own:
                 wrong.append(f"not a line item to give it to: {e['value']}")
+            elif e["field"] == "type" and e["value"] and e["value"] not in kinds:
+                wrong.append(f"not a type: {e['value']}")
             elif e["field"] == "event" and e["value"] and e["value"] not in happenings:
                 wrong.append(f"no such event: {e['value']}")
             elif e["field"] == "category" and e["value"] and e["value"] not in known:
@@ -1286,6 +1325,12 @@ def check(edits, read):
             paid |= set(jobs["person"].astype(str)) if len(jobs) else set()
             if e["person"] not in paid:
                 wrong.append(f"no pay stubs or jobs for {e['person']}")
+        elif kind in ("category_type", "merchant_type") and e["type"] and e["type"] not in kinds:
+            wrong.append(f"not a type: {e['type']}")
+        elif kind == "category_type" and e["category"] not in known:
+            wrong.append(f"not a category: {e['category']}")
+        elif kind == "type_merge" and e["same_as"] and e["same_as"] not in kinds:
+            wrong.append(f"not a type: {e['same_as']}")
         elif kind == "merchant" and category and category not in known:
             wrong.append(f"not a category: {category}")
         elif kind == "merchant_merge" and e["same_as"].strip():

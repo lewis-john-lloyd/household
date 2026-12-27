@@ -45,8 +45,8 @@ function choice(options: string[], value: string | null | undefined, labels?: Re
   return s;
 }
 
-// How a category is used (editor_categories.use, owners.py): "owned" for a type filed under who it was for,
-// "retired" for one no longer used, "owner" for a line item offered first when asking who something was for.
+// How a category is used (editor_categories.use, owners.py): "owned" for a type asks which budget line,
+// "retired" for one no longer used, "owner" for a line item offered first when asking which budget line.
 function categoryUse(name: string): string {
   var row = (editor ? editor.categories : []).filter(function (c) {
     return c.category === name;

@@ -35,6 +35,7 @@ interface EditorData {
   subscriptions: Row[]; // yours, then recurring charges not marked, then the ones you said are not
   alerts: Row[]; // every alert the weekly emails can send (nudges.py): key, section, name, dates, who gets it
   events: Row[]; // each event with what it cost (owners.py): event_id, name, date, lines, total, by_type, by_line_item
+  types: Row[]; // the types the household keeps (linetypes.py): type, asks, lines, total, categories, merchants
   people: Row[]; // the household's people (people.py): person_id, name, role, birth_date, line_items
 }
 
@@ -82,6 +83,9 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
   ],
   merchant_merge: [["key", "same_as"], []],
   tax_eligible: [["key", "eligible"], []],
+  category_type: [["category", "type"], []],
+  merchant_type: [["key", "type"], []],
+  type_merge: [["type", "same_as"], []],
   event: [
     ["event_id", "name", "date"],
     ["note", "remove"],
@@ -186,6 +190,7 @@ function editorData(tabs: Record<string, unknown[][]>): EditorData {
     alerts: drop(tab("nudges")),
     events: drop(tab("events")),
     people: drop(tab("people")),
+    types: drop(tab("types")),
   };
 }
 
@@ -226,6 +231,14 @@ function editProblems(edit: Edit): string[] {
     if (!EVENT_ID.test(String(edit.event_id ?? ""))) out.push("event_id must be lower case letters, digits, - and _");
     if (!String(edit.name ?? "").trim()) out.push("name is empty");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(edit.date ?? ""))) out.push("date is not a date (YYYY-MM-DD)");
+  }
+  if (edit.kind === "category_type" || edit.kind === "merchant_type" || edit.kind === "type_merge") {
+    const named = [edit.type].concat(edit.kind === "type_merge" ? [edit.same_as] : []);
+    named.forEach((n) => {
+      if (n && !/^[a-z][a-z0-9_]*$/.test(String(n))) out.push(`type ${JSON.stringify(n)}: use lower case letters, digits and _`);
+    });
+    if (edit.kind === "type_merge" && (!edit.type || edit.type === edit.same_as))
+      out.push("a type is counted as another type, or as none");
   }
   if (edit.kind === "tax_eligible" && edit.eligible !== "" && edit.eligible !== "yes" && edit.eligible !== "no")
     out.push("eligible must be yes, no or blank");
@@ -305,6 +318,7 @@ const MERCHANT_KINDS = [
   "merchant",
   "merchant_merge",
   "tax_eligible",
+  "merchant_type",
 ];
 const YES_NO_FIELDS: Record<string, string> = {
   subscription: "subscription",
@@ -360,6 +374,12 @@ function editTarget(edit: Edit): string {
       return `merchant_merge|${f("key").toUpperCase()}`;
     case "tax_eligible":
       return `tax_eligible|${f("key").toUpperCase()}`;
+    case "merchant_type":
+      return `merchant_type|${f("key").toUpperCase()}`;
+    case "category_type":
+      return `category_type|${f("category")}`;
+    case "type_merge":
+      return `type_merge|${f("type")}`;
     case "event":
       return `event|${f("event_id")}`;
     case "person":

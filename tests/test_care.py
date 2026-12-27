@@ -106,8 +106,10 @@ def test_a_line_is_marked_by_its_own_answer_then_its_merchants_and_only_where_it
             line(1, "2013-06-01", "WILLOW ST", -100.0),
             line(2, "2013-06-02", "WILLOW ST", -50.0, eligible="no"),
             line(3, "2013-06-03", "QUILL & INK", -30.0),
-            line(4, "2013-06-04", "ACME GROCER", -20.0, eligible="yes") | {"type": "food"},
-            line(5, "2013-06-05", "BLUE PUMP FUEL", -10.0) | {"type": "petrol"},
+            line(4, "2013-06-04", "ACME GROCER", -20.0, category="food", eligible="yes") | {"type": "food"},
+            line(5, "2013-06-05", "BLUE PUMP FUEL", -10.0, category="petrol") | {"type": "petrol"},
+            line(6, "2013-06-06", "PAGE TURNER BOOKS", -5.0)
+            | {"type": "media"},  # care by its category, typed as media
         ]
     )
     said = decided(
@@ -124,6 +126,7 @@ def test_a_line_is_marked_by_its_own_answer_then_its_merchants_and_only_where_it
         ["care", "", ""],
         ["", "", ""],  # not a care line: no one is asked
         ["mortgage_interest", "", ""],
+        ["care", "", ""],
     ]
     assert taxuse.uses({"tax_care_categories": "Hobby, gifts", "dcfsa_categories": "kids"})["care"] == {
         "hobby",

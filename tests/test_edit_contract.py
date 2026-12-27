@@ -134,6 +134,21 @@ SAMPLES = {
         {"key": "acme grocer", "answer": "none"},
         {"key": "QUILL & INK", "answer": "ask", "category": "hobby"},
     ],
+    "category_type": [
+        {"category": "food", "type": "media"},
+        {"category": "food", "type": ""},
+        {"category": "kids", "type": "hobby"},
+    ],
+    "merchant_type": [
+        {"key": "ACME GROCER", "type": "media"},
+        {"key": "acme grocer", "type": ""},
+        {"key": "QUILL & INK", "type": "hobby"},
+    ],
+    "type_merge": [
+        {"type": "films", "same_as": "media"},
+        {"type": "films", "same_as": ""},
+        {"type": "games", "same_as": "hobby"},
+    ],
     "tax_eligible": [
         {"key": "ACME GROCER", "eligible": "yes"},
         {"key": "acme grocer", "eligible": ""},

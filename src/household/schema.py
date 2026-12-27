@@ -74,7 +74,7 @@ LEDGER = (
     Table(
         "txn_corrections",
         ("txn_id", "field", "value", "recorded_at", "reason", "source"),
-        {"field": ("category", "one_off", "note", "split", "void", "owner", "event", "tax_eligible")},
+        {"field": ("category", "one_off", "note", "split", "void", "owner", "event", "tax_eligible", "type")},
     ),
     Table("balances", ("as_of", "account_id", "balance", "doc_id")),
     # who a payment service says a payment went to or came from, for naming the bank or card
@@ -626,6 +626,8 @@ REPORTS = (
     Table("daily_types", ("date", "category", "type", "spend", "one_off", "run_id")),
     # each event with what it cost (owners.event_totals): by_type and by_line_item are JSON {name: amount}
     Table("events", ("event_id", "name", "date", "lines", "total", "by_type", "by_line_item", "run_id")),
+    # the types the household keeps, with what is of each (linetypes.table)
+    Table("types", ("type", "asks", "lines", "total", "categories", "merchants", "run_id")),
     # each merchant seen since review began, how its lines are decided and what was said of it (merchants.table)
     Table(
         "merchants",
@@ -648,6 +650,7 @@ REPORTS = (
             "swept",
             "tax_use",
             "tax_eligible",
+            "type",
             "run_id",
         ),
         {"answer": ("every", "ask", "")},
@@ -1156,6 +1159,7 @@ REPORTS = (
             "type_splits",
             "owner",
             "owner_by",
+            "type_by",
             "event",
             "tax_use",
             "tax_eligible",
@@ -1205,7 +1209,7 @@ REPORTS = (
     # each category in force; loan names the loan whose payment splits into it (its loan_split setting)
     # use: owned for a type that is filed under who it was for, retired for one no longer used (owners.py),
     # owner for a line item offered first when asking who something was for
-    Table("editor_categories", ("category", "group", "priority", "loan", "use", "run_id")),
+    Table("editor_categories", ("category", "group", "priority", "loan", "use", "type", "same_as", "run_id")),
     Table("editor_aliases", ("alias", "category", "note", "run_id")),
     Table("editor_parameters", ("key", "value", "source", "about", "run_id")),
     Table("editor_parameter_history", ("key", "n", "value", "source", "run_id")),

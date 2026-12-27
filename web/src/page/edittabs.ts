@@ -241,13 +241,13 @@ var REVIEW_FIELDS: ListField<Row>[] = [
   {
     key: "kind",
     label: "Kind",
-    hint: "a merchant, a single line, or who something was for",
+    hint: "a merchant, a single line, or which budget line something belongs to",
     kind: "choice",
     group: true,
     choices: [
       ["payee", "Merchant"],
       ["line", "Single line"],
-      ["owner", "Who it was for"],
+      ["owner", "Which budget line"],
     ],
     of: function (r) {
       return reviewWho(r) ? "owner" : r.kind === "line" ? "line" : "payee";
@@ -280,7 +280,7 @@ function drawReview(body: HTMLElement) {
       );
     },
     section: function (r) {
-      return reviewWho(r) ? "Who it was for" : r.kind === "line" ? "Single lines" : "Merchants";
+      return reviewWho(r) ? "Which budget line" : r.kind === "line" ? "Single lines" : "Merchants";
     },
     staged: function (r) {
       return changeNote(reviewTarget(r));
@@ -651,7 +651,7 @@ function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
   form.onsubmit = function (e) {
     e.preventDefault();
     if (!pick.value) {
-      error.textContent = "Choose who it was for.";
+      error.textContent = "Choose the budget line.";
       return;
     }
     var owner = pick.value;
@@ -756,7 +756,7 @@ function whoseLines(r: Row, panel: HTMLElement, done: () => void) {
       section(
         box,
         lines.length === 1 ? "1 line" : lines.length + " lines",
-        "Say who each line was for, and the event it was part of if any; a line left on (choose) stays a question.",
+        "Say which budget line each line belongs to, and the event it was part of if any; a line left on (choose) stays a question.",
       );
       var form = el("form", null, "edit");
       // each line its facts on one row and its two answers under them, so a phone shows both
@@ -771,7 +771,7 @@ function whoseLines(r: Row, panel: HTMLElement, done: () => void) {
         var answers = el("div", null, "whose-answers");
         var now = edited("line|" + l.id + "|owner");
         var pick = ownerChoice(now ? String(now.edit.value) : "");
-        pick.setAttribute("aria-label", "Who " + l.payee + " on " + l.date + " was for");
+        pick.setAttribute("aria-label", "Which budget line for " + l.payee + " on " + l.date);
         answers.appendChild(pick);
         var tag = edited("line|" + l.id + "|event");
         var event = eventChoice(l.date, tag ? String(tag.edit.value) : "");
@@ -792,7 +792,7 @@ function whoseLines(r: Row, panel: HTMLElement, done: () => void) {
               return p.pick.value;
             });
             if (!chosen.length) {
-              error.textContent = "Say who at least one line was for.";
+              error.textContent = "Say the budget line for at least one line.";
               return;
             }
             chosen.forEach(function (p) {
@@ -1059,73 +1059,6 @@ function drawRules(body: HTMLElement) {
         ["Status", r.status],
       ]);
       panel.appendChild(ruleForm(r, done));
-    },
-  });
-}
-
-function drawCategories(body: HTMLElement) {
-  var items = editor!.categories
-    .map(function (c) {
-      return { kind: "category", row: c };
-    })
-    .concat(
-      editor!.aliases.map(function (a) {
-        return { kind: "alias", row: a };
-      }),
-    );
-  masterDetail(body, {
-    items: items,
-    noun: "categories and old names",
-    key: function (i) {
-      return i.kind + "|" + (i.row.category && i.kind === "category" ? i.row.category : i.row.alias);
-    },
-    title: function (i) {
-      return i.kind === "category" ? i.row.category : i.row.alias;
-    },
-    sub: function (i) {
-      // how the owners settings use it (owned_types, owners, retired_categories)
-      var use = (
-        { owned: "filed under who it was for", owner: "a usual owner", retired: "no longer used" } as Record<string, string>
-      )[i.row.use || ""];
-      return i.kind === "category"
-        ? [i.row.group, i.row.priority, use].filter(Boolean).join(", ")
-        : "counts as " + i.row.category;
-    },
-    section: function (i) {
-      return i.kind === "category" ? "Categories" : "Old names";
-    },
-    staged: function (i) {
-      return changeNote(i.kind === "category" ? "category|" + i.row.category : "alias|" + i.row.alias);
-    },
-    empty: "Choose a category to regroup it, or an old name to point it elsewhere.",
-    add: [
-      {
-        label: "New category",
-        form: function (panel, done) {
-          panel.appendChild(categoryForm(null, done));
-        },
-      },
-      {
-        label: "New old name",
-        form: function (panel, done) {
-          panel.appendChild(aliasForm(null, done));
-        },
-      },
-    ],
-    detail: function (i, panel, done) {
-      if (i.kind === "category") {
-        facts(panel, [
-          ["Group", i.row.group],
-          ["Priority", i.row.priority],
-        ]);
-        panel.appendChild(categoryForm(i.row, done));
-      } else {
-        facts(panel, [
-          ["Counts as", i.row.category],
-          ["Note", i.row.note],
-        ]);
-        panel.appendChild(aliasForm(i.row, done));
-      }
     },
   });
 }

@@ -391,6 +391,24 @@ test("a merchant edit is checked as ingest checks it, and a merchant holds one a
   );
 });
 
+test("a type edit is checked as ingest checks it, and each thing holds one", () => {
+  assert.deepEqual(edits.editProblems({ kind: "category_type", category: "food", type: "media" }), []);
+  assert.deepEqual(edits.editProblems({ kind: "category_type", category: "food", type: "" }), []);
+  assert.deepEqual(edits.editProblems({ kind: "merchant_type", key: "ACME GROCER", type: "Books" }), [
+    'type "Books": use lower case letters, digits and _',
+  ]);
+  assert.deepEqual(edits.editProblems({ kind: "type_merge", type: "media", same_as: "media" }), [
+    "a type is counted as another type, or as none",
+  ]);
+  assert.deepEqual(edits.editProblems({ kind: "type_merge", type: "films", same_as: "" }), []);
+  assert.equal(
+    edits.editTarget({ kind: "merchant_type", key: "acme grocer", type: "media" }),
+    edits.editTarget({ kind: "merchant_type", key: "ACME GROCER", type: "" }),
+  );
+  assert.equal(edits.editTarget({ kind: "category_type", category: "food", type: "media" }), "category_type|food");
+  assert.equal(edits.editTarget({ kind: "type_merge", type: "films", same_as: "media" }), "type_merge|films");
+});
+
 test("a person edit is checked as ingest checks it, and a new person's id is their name", () => {
   const sam = { kind: "person", person_id: "sam", name: "Sam", role: "child", birth_date: "2001-02-03", line_items: "kids" };
   assert.deepEqual(edits.editProblems(sam), []);

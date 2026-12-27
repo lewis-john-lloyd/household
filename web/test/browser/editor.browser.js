@@ -1748,13 +1748,13 @@ test("tabs are dragged into an order that shows at once and is kept as a setting
       kind: "parameter",
       key: "part_order:books",
       value: "edit:review, edit:merchants, search, edit:events, edit:rules, edit:categories, edit:duplicates",
-      was: null,
+      was: { value: "edit:merchants, search, nonsense" }, // what the engine last read, so a stale change is caught
     },
     {
       kind: "parameter",
       key: "page_order",
       value: "taxes, budget, status, jobs, flows, books, home, investments, equity, retirement",
-      was: null,
+      was: { value: "taxes, status" },
     },
   ]);
   // on a touch screen: a tab held a moment and then dragged moves; a swipe without the hold is a scroll and moves nothing
@@ -5210,6 +5210,126 @@ test("taxes open on the overview: the year's figures as budgeted and booked, the
   await page.close();
 });
 
+test("categories, types and groups: a category renamed, typed, merged and ended; a type added, renamed and removed; a group renamed", async () => {
+  const page = await open(
+    "window.__location = { parameter: { view: 'edit', tab: 'categories' } };" +
+      "window.__answers.getNavOrder = { review: '7' };" +
+      "window.__answers.getEditor.categories = [" +
+      "{ category: 'family', group: 'home', priority: '', use: '', type: '', same_as: '' }," +
+      "{ category: 'food', group: 'living', priority: 'high', use: '', type: '', same_as: '' }," +
+      "{ category: 'hobby', group: 'fun', priority: '', use: 'owned', type: '', same_as: '' }," +
+      "{ category: 'household', group: 'living', priority: '', use: '', type: 'media', same_as: '' }," +
+      "{ category: 'misc', group: 'other', priority: '', use: '', type: '', same_as: 'household' }];" +
+      "window.__answers.getEditor.aliases = [{ alias: 'misc', category: 'household', note: 'merged' }];" +
+      "window.__answers.getEditor.types = [{ type: 'media', asks: '', lines: '4', total: '-40', categories: '1', merchants: '2' }];" +
+      "window.__answers.getEditor.parameters = [{ key: 'types', value: 'media, petrol', source: 'web' }," +
+      "{ key: 'owned_types', value: 'hobby', source: 'web' }, { key: 'owned_from', value: '2001-01-01', source: 'web' }];",
+  );
+  await page.waitForSelector("#edit:not([hidden]) .md-list .md-row");
+  // the questions waiting in Review are marked on the Books tab
+  await page.waitForSelector("#view-books .count");
+  assert.equal(await page.textContent("#view-books .count"), "7");
+  const rows = () => page.$$eval(".md-row", (r) => r.map((x) => x.textContent));
+  // by group; a category counted under another is not a budget line and is not listed
+  assert.deepEqual(await rows(), ["hobbyasks which budget line", "family", "foodhigh", "householdusually Media"]);
+  const line = "section.editor-section:has(> h3:text-is('The budget line'))";
+  // what its lines usually are, and its group
+  await page.click(".md-row:has-text('food')");
+  await page.selectOption(line + " label:has-text('Its lines are usually') select", "petrol");
+  await page.fill(line + " label:has-text('Group') input", "home");
+  await page.click(line + " button:text-is('Keep')");
+  assert.deepEqual(await staged(page), [
+    "category food: group home, priority high",
+    "category food: its lines are usually Petrol",
+  ]);
+  // a new name: the category under it, and the old name kept as one that counts as it
+  await page.fill(line + " label:has-text('Name') input", "family");
+  await page.click(line + " button:text-is('Keep')");
+  assert.match(await page.textContent(line + " .error"), /That category exists/);
+  await page.fill(line + " label:has-text('Name') input", "groceries");
+  await page.click(line + " button:text-is('Keep')");
+  const edits = () => page.evaluate(() => Object.values(window.staged).map((s) => s.edit));
+  assert.deepEqual((await edits()).slice(2), [
+    { kind: "category", category: "groceries", group: "home", priority: "high", was: null },
+    { kind: "alias", alias: "food", category: "groceries", note: "renamed", was: null },
+    { kind: "category_type", category: "groceries", type: "petrol" },
+  ]);
+  assert.ok((await rows()).some((r) => r.startsWith("groceries")) && !(await rows()).some((r) => r.startsWith("food"))); // at once
+  // counted under another, and ended from the household's cutover day
+  await page.click(".md-row:has-text('family')");
+  const merge = "section.editor-section:has(> h3:text-is('Count it under another'))";
+  await page.selectOption(merge + " select", "household");
+  await page.click(merge + " button:text-is('Merge')");
+  assert.deepEqual((await edits()).slice(-1), [
+    { kind: "alias", alias: "family", category: "household", note: "merged", was: null },
+  ]);
+  await page.click(".md-row:has-text('household')");
+  await page.click("section.editor-section:has(> h3:text-is('End it')) button:has-text('End it from 2001-01-01')");
+  assert.deepEqual((await edits()).slice(-1), [{ kind: "parameter", key: "retired_categories", value: "household", was: null }]);
+  assert.equal(await page.isVisible("section.editor-section:has(> h3:text-is('Ended'))"), true);
+  // types: the asking ones first, then the ones that only describe; one added, renamed, and one removed
+  await page.click(".segmented button[data-view=types]");
+  assert.deepEqual(await rows(), ["Hobbyasks which budget line", "Media4 lines, -$40.00", "Petrol"]); // leak-guard: allow (made up)
+  await page.click("button:has-text('New type')");
+  await page.fill(".md-detail label:has-text('Type') input", "gifts");
+  await page.click(".md-detail button:text-is('Add type')");
+  assert.deepEqual((await rows()).slice(-1), ["Gifts"]);
+  const change = "section.editor-section:has(> h3:text-is('Rename, merge or remove'))";
+  await page.click(".md-row:has-text('Petrol')");
+  await page.fill(change + " label:has-text('Name') input", "fuel");
+  await page.click(change + " button:text-is('Keep')");
+  await page.click(".md-row:has-text('Media')");
+  await page.click(change + " button:has-text('Remove type')");
+  const types = (await edits()).filter((e) => e.key === "types" || e.kind === "type_merge");
+  assert.deepEqual(types, [
+    { kind: "parameter", key: "types", value: "gifts, fuel", was: { value: "media, petrol" } },
+    { kind: "type_merge", type: "petrol", same_as: "fuel" },
+  ]);
+  // a type that asks must be a category
+  await page.click(".md-row:has-text('Gifts')");
+  const ask = "section.editor-section:has(> h3:text-is('Which budget line'))";
+  await page.check(ask + " input[type=checkbox]");
+  await page.click(ask + " button:text-is('Keep')");
+  assert.match(await page.textContent(ask + " .error"), /Add gifts as a category first/);
+  // groups: one renamed moves each of its categories
+  await page.click(".segmented button[data-view=groups]");
+  await page.click(".md-row:has-text('fun')");
+  await page.fill(".md-detail label:has-text('Name') input", "play");
+  await page.click(".md-detail button:text-is('Keep')");
+  assert.deepEqual((await edits()).slice(-1), [
+    { kind: "category", category: "hobby", group: "play", priority: "", was: { group: "fun", priority: "" } },
+  ]);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("a merchant is said to be of a type, one of those that only describe", async () => {
+  const page = await open(
+    "window.__location = { parameter: { view: 'edit', tab: 'merchants' } };" +
+      OWNERS +
+      "window.__answers.getEditor.parameters = [{ key: 'types', value: 'media, petrol', source: 'web' }," +
+      "{ key: 'owned_types', value: 'hobby', source: 'web' }];" +
+      "window.__answers.getMerchants = [" +
+      "{ key: 'BLUE PUMP FUEL', answer: 'every', category: 'household', filed: 'household', owner: '', lines: '4', total: '-80'," +
+      "  first: '2001-01-01', last: '2001-06-09', open: '0', by_hand: '0', by_answer: '4', decided: 'your decision', merged: ''," +
+      "  example: 'BLUE PUMP FUEL 44', swept: '', tax_use: '', tax_eligible: '', type: '' }];",
+  );
+  await page.waitForSelector("#edit:not([hidden]) .md-list .md-row");
+  await page.click(".md-row:has-text('BLUE PUMP FUEL')");
+  const what = "section.editor-section:has(> h3:text-is('What its lines are'))";
+  // the asking type is not offered: a merchant comes to be of it by how it is categorized
+  assert.deepEqual(await page.$$eval(what + " select option", (o) => o.map((x) => x.value)), ["", "media", "petrol"]);
+  await page.selectOption(what + " select", "petrol");
+  await page.click(what + " button:text-is('Keep')");
+  assert.deepEqual(await staged(page), ["merchant BLUE PUMP FUEL: its lines are Petrol"]);
+  assert.deepEqual(await page.evaluate(() => Object.values(window.staged).map((s) => s.edit)), [
+    { kind: "merchant_type", key: "BLUE PUMP FUEL", type: "petrol" },
+  ]);
+  assert.match(await page.textContent(".md-detail .facts"), /TypePetrol/); // shows at once
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test("household: the people listed, adults first; one added with a birth date and their own line items, changed and removed", async () => {
   const page = await open(
     "window.__location = { parameter: { view: 'edit', tab: 'people' } };" +
@@ -5253,7 +5373,7 @@ test("household: the people listed, adults first; one added with a birth date an
   await page.close();
 });
 
-// Owners and events (owners.py): hobby is a type filed under who it was for, kids and family the usual owners,
+// Owners and events (owners.py): hobby is a type asks which budget line, kids and family the usual owners,
 // misc a category no longer used.
 const OWNERS =
   "window.__answers.getEditor.categories = [" +
@@ -5282,7 +5402,7 @@ test("review asks who a line of an owned type was for: a tap for the merchant, i
       " { id: 't8', date: '2001-03-01', payee: 'QUILL & INK 7', account: 'card', amount: -30 }];",
   );
   await page.waitForSelector("#edit:not([hidden]) .md-list");
-  assert.deepEqual(await page.$$eval(".md-section", (s) => s.map((x) => x.textContent)), ["Merchants", "Who it was for"]);
+  assert.deepEqual(await page.$$eval(".md-section", (s) => s.map((x) => x.textContent)), ["Merchants", "Which budget line"]);
   assert.match(await page.textContent(".md-row:has-text('QUILL & INK')"), /QUILL & INK2 lines, -\$50\.00, Hobby/); // leak-guard: allow (made up)
   // what a line is: a category no longer used is not offered
   await page.click(".md-row:has-text('ACME GROCER')");
@@ -5393,7 +5513,7 @@ test("a line's page says who it was for and what it was part of, and a split par
   assert.equal(await row(0).locator(".pick-box").nth(1).isVisible(), true);
   assert.equal(await row(2).locator(".pick-box").nth(1).isVisible(), false);
   await row(1).locator("select").nth(1).selectOption("");
-  assert.match(await page.textContent("#edit-body .split-status"), /one part for each person it was for/);
+  assert.match(await page.textContent("#edit-body .split-status"), /one part for each budget line it belongs to/);
   await row(1).locator("select").nth(1).selectOption("family");
   await row(0).locator("input.amount").fill("25");
   await row(1).locator("input.amount").fill("15");
@@ -5404,7 +5524,7 @@ test("a line's page says who it was for and what it was part of, and a split par
   // the owner and the event: each its own change, only what changed
   await page.evaluate(() => openTransaction("t3"));
   await page.waitForSelector("#edit-body .owner-chips");
-  const whose = "#edit-body section.editor-section:has(> h3:text-is('Who it was for'))";
+  const whose = "#edit-body section.editor-section:has(> h3:text-is('Which budget line'))";
   assert.equal(await page.inputValue(`${whose} label:has-text('For') select`), "kids");
   assert.equal(await page.inputValue(`${whose} label:has-text('Part of an event') select`), "lake");
   await page.click(`${whose} button:text-is('Keep owner and event')`);
@@ -5423,7 +5543,7 @@ test("a line's page says who it was for and what it was part of, and a split par
     openTransaction("t3");
   });
   await page.click(`${whose} button:has-text("Stop filing PAGE TURNER BOOKS's lines under Kids")`);
-  assert.equal((await staged(page)).pop(), "every PAGE TURNER BOOKS line: asked who it was for again");
+  assert.equal((await staged(page)).pop(), "every PAGE TURNER BOOKS line: asked which budget line again");
   await page.click(`${whose} button:has-text("Keep PAGE TURNER BOOKS's standing answer")`);
   assert.equal((await staged(page)).length, 3);
   // for every line from the merchant: a standing answer
@@ -5570,7 +5690,7 @@ test("search finds lines by type and event, and gives the lines found an owner a
   await page.close();
 });
 
-test("cashflow and over time can be read by type: what was bought, whoever it was for", async () => {
+test("cashflow and over time can be read by type: what was bought, whatever budget line paid", async () => {
   const page = await open(
     "window.__location = { parameter: { view: 'flows' } };" +
       "window.__answers.getPeriods = ['2001-03'];" +
@@ -5591,7 +5711,7 @@ test("cashflow and over time can be read by type: what was bought, whoever it wa
     "#flow-summary button:has-text('Hobby'), #flow-summary [role='button']:has-text('Hobby'), #flow-summary tr:has-text('Hobby')",
   );
   await page.waitForSelector(".drawer h2");
-  assert.match(await page.textContent(".drawer"), /whoever it was for/);
+  assert.match(await page.textContent(".drawer"), /whatever budget line paid/);
   assert.deepEqual(await page.evaluate(() => window.__calls.filter((c) => c.name === "getLines").map((c) => c.args)), [
     ["2001-03-01", "2001-03-31", [], [], ["hobby"]],
   ]);
@@ -5600,7 +5720,10 @@ test("cashflow and over time can be read by type: what was bought, whoever it wa
   await page.click("#flows-tabs button[data-tab='overtime']");
   await page.waitForSelector("#flows-overtime .spend-chart");
   await page.click("#flows-overtime button:text-is('Types')");
-  assert.match(await page.textContent("#flows-overtime .spend-chart h3"), /by type \(what was bought, whoever it was for\)/);
+  assert.match(
+    await page.textContent("#flows-overtime .spend-chart h3"),
+    /by type \(what was bought, whatever budget line paid\)/,
+  );
   assert.deepEqual(await page.$$eval("#flows-overtime .over-picks button", (b) => b.map((x) => x.textContent).slice(-3)), [
     "Hobby$80", // leak-guard: allow (made up)
     "Food$50", // leak-guard: allow (made up)

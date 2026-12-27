@@ -64,6 +64,7 @@ interface MerchantAfter {
   swept: string; // the day its answer was given over its lines' own
   taxUse: string; // the use its lines are asked about for taxes ("care"), "" when none are
   taxEligible: string; // what was said of the merchant: yes, no or "" (not said)
+  type: string; // the type its lines are said to be, "" for none
   unrun: Unrun; // changed by an edit in hand
 }
 
@@ -94,6 +95,7 @@ function merchantsAfter(rows: Row[], edits: EditInHand[]): MerchantAfter[] {
     swept: "",
     taxUse: "",
     taxEligible: "",
+    type: "",
     unrun: "",
   });
   rows.forEach((r) => {
@@ -116,6 +118,7 @@ function merchantsAfter(rows: Row[], edits: EditInHand[]): MerchantAfter[] {
       swept: r.swept || "",
       taxUse: r.tax_use || "",
       taxEligible: r.tax_eligible || "",
+      type: r.type || "",
     };
   });
   const at = (key: string) => out[key] || (out[key] = blank(key));
@@ -133,6 +136,7 @@ function merchantsAfter(rows: Row[], edits: EditInHand[]): MerchantAfter[] {
       if (m.answer !== "ask") m.answer = "every";
     } else if (edit.kind === "owner") at(key).owner = (edit.owner || "").toLowerCase();
     else if (edit.kind === "tax_eligible") at(key).taxEligible = edit.eligible || "";
+    else if (edit.kind === "merchant_type") at(key).type = edit.type || "";
     else if (edit.kind === "merchant_merge") {
       const into = String(edit.same_as || "").toUpperCase();
       Object.keys(out).forEach((k) => {

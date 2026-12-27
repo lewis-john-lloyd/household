@@ -47,7 +47,7 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
     ["Called", t.payee !== t.payeeRaw ? t.payee : ""],
     ["Merchant key", t.key],
     ["Category", t.parts.length ? "split" : t.category],
-    // what was bought, where the line is filed under who it was for and not under what it is
+    // what was bought, where the line is asks which budget line and not under what it is
     ["Type", !t.parts.length && t.type && t.type !== t.category ? t.type : ""],
     ["Owner", OWNER_WORDS[t.ownerBy] || ""],
     ["Event", t.event ? eventName(t.event) : ""],
@@ -106,7 +106,7 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
   var one = section(
     panel,
     "One category",
-    ownedTypes().length ? "What the line is. Who it was for is asked below, for the kinds of spending filed that way." : "",
+    ownedTypes().length ? "What the line is. Which budget line it belongs to is asked below, for the types that ask." : "",
   );
   var oneForm = el("form", null, "edit");
   var category = field(oneForm, "Category", categoryChoice(t.parts.length ? "" : t.type || t.category));
@@ -152,6 +152,7 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
     splitter!.fromItems();
 
   whoseSection(panel, t, said, done);
+  if (typeNames().length && t.typeBy !== "asked") typeSection(panel, t, said, done);
   if (t.taxUse) taxSection(panel, t, said, done);
 
   var more = section(panel, "Note and flags");
@@ -219,6 +220,45 @@ var OWNER_WORDS: Record<string, string> = {
 // Who the line was for and the event it was part of: two facts beside what it is, each its own change. An
 // owner given here holds for this line whatever its type; one for the merchant stands for its lines of an owned
 // type from now on. Taking the answer back leaves the line to its merchant's answer, the default, or Review.
+// What the line was (linetypes.py): its own type, over its merchant's and its category's.
+function typeSection(panel: HTMLElement, t: Line, said: string, done: () => void) {
+  var from = (
+    { you: "said for this line", merchant: "from its merchant", category: "from its category" } as Record<string, string>
+  )[t.typeBy];
+  var box = section(
+    panel,
+    "What it is",
+    "A type describes the thing bought, whatever budget line paid. Now: " +
+      (from ? pretty(t.type) + " (" + from + ")" : "untyped") +
+      ".",
+  );
+  var form = el("form", null, "edit");
+  var mine = t.typeBy === "you" ? t.type : "";
+  var pick = field(form, "This line", typeChoice(mine, "(as its merchant or category says)"));
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  actions.appendChild(
+    button(
+      "Keep",
+      function () {
+        if (pick.value === mine) {
+          error.textContent = "Nothing changed.";
+          return;
+        }
+        stage(
+          { kind: "line", txn_id: t.id, field: "type", value: pick.value },
+          said + ": " + (pick.value ? "is " + pretty(pick.value) : "its type as its merchant or category says"),
+        );
+        done();
+      },
+      "filled",
+    ),
+  );
+  form.appendChild(actions);
+  form.appendChild(error);
+  box.appendChild(form);
+}
+
 // Whether a care line counts for taxes (taxuse.py): this line's own answer, over its merchant's.
 function taxSection(panel: HTMLElement, t: Line, said: string, done: () => void) {
   var from = t.taxEligibleBy === "merchant" ? " (from its merchant)" : t.taxEligibleBy === "you" ? " (said for this line)" : "";
@@ -267,7 +307,7 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
   var owned = ownedTypes();
   var box = section(
     panel,
-    "Who it was for",
+    "Which budget line",
     owned.length
       ? "The line item that pays for it. These kinds of spending are filed under who they were for: " +
           owned.map(pretty).join(", ") +
@@ -330,7 +370,7 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
         gone ? "Keep " + t.key + "'s standing answer" : "Stop filing " + t.key + "'s lines under " + pretty(t.category),
         function () {
           if (gone) unstage(standing);
-          else stage({ kind: "owner", key: t.key, owner: "" }, "every " + t.key + " line: asked who it was for again");
+          else stage({ kind: "owner", key: t.key, owner: "" }, "every " + t.key + " line: asked which budget line again");
           done();
         },
         "text",
@@ -373,7 +413,7 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
     much.setAttribute("aria-label", "Amount");
     // who this part was for, where its category is filed that way: blank takes the line's owner
     var whose = ownerChoice(named.split("@")[1] || "", "(the line's owner)");
-    whose.setAttribute("aria-label", "Who this part was for");
+    whose.setAttribute("aria-label", "Which budget line for this part");
     var showWhose = function () {
       var on = categoryUse(pick.value) === "owned";
       var holder = (whose.closest(".pick-box") || whose) as HTMLElement;
@@ -442,7 +482,7 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
         return names.indexOf(n) !== i;
       })
     )
-      wrong = "Each category can be one part only, or one part for each person it was for.";
+      wrong = "Each category can be one part only, or one part for each budget line it belongs to.";
     else if (
       p.some(function (x) {
         return isNaN(x.cents as number);

@@ -65,7 +65,7 @@ def apply(categorized, decided, household):
     out = categorized.copy()
     by_category = {c: use for use, names in uses(household).items() for c in names}
     what = out["type"] if "type" in out else out["category"]
-    out["tax_use"] = what.map(lambda c: by_category.get(str(c), ""))
+    out["tax_use"] = [by_category.get(str(t), "") or by_category.get(str(c), "") for t, c in zip(what, out["category"])]
     own = out["tax_eligible"].astype(str).str.strip().str.lower() if "tax_eligible" in out else ""
     out["tax_eligible"], out["tax_eligible_by"] = "", ""
     asked = out["tax_use"].isin(ASKED)

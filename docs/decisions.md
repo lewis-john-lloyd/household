@@ -285,3 +285,11 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 **Cost.** Early in a year the booked figures are small, so the projection understates the deductions and overstates the tax until the year fills in. The Budgeted column is the reminder; the projection does not blend the two.
 
 **Care is asked, not inferred.** Whether care counts turns on why it was bought, which no category or payee says, so a care line counts only when a person marked it tax eligible (`taxuse.py`). An unmarked line is listed as waiting and is not counted either way.
+
+## 20. Category, group and type are three things
+
+**Decision.** A category is the budget primitive: every line, or part of a split, sits in exactly one. A group is a set of categories. A type describes the thing bought and is independent of the category: a line has at most one, from itself, its merchant or its category (`linetypes.py`). The types are a short flat list the household keeps. A line nothing gives a type is untyped, and no one is asked.
+
+**Why.** Type was first drawn as a property of a category, which fails at once: a category for one child's activities holds lodging, clothing, fees and equipment. And a kind of thing like insurance is spread over categories in different groups, where no group can gather it without pulling it out of its budget. Asking for a type on every line would have made Review far longer for a view that is looked at now and then.
+
+**What stayed.** A type that asks which budget line each line belongs to is still a category as well (decision 17), since that is how a merchant comes to be of that type. Types are flat: nothing rolls up into a larger type, and what used to be a travel category is an event (`owners.py`).

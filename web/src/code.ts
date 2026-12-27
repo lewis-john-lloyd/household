@@ -222,6 +222,7 @@ function getBudgetBook(): {
     "target_inputs",
     "gift_lines",
     "daily_types",
+    "types",
   ]);
   if (!tabs.budget_vs_actual.length) throw new Error("The Reports budget_vs_actual tab is empty: run compute first.");
   const book = budgetBook(
@@ -235,6 +236,8 @@ function getBudgetBook(): {
     tabs.sinking_funds,
     tabs.daily_types,
   );
+  // the types the household keeps: a view by type shows what is none of them as untyped
+  book.typeNames = records(tabs.types || []).map((r) => r.type);
   console.log(`budget book: ${book.targets.length} targets, ${book.days.length} days, ${book.recurring.length} recurring months`);
   return {
     book,
@@ -450,6 +453,7 @@ function getEditor(): EditorData {
     "nudges",
     "events",
     "people",
+    "types",
   ];
   const data = editorData(readTabsIfAny_(names));
   console.log(`editor: run ${data.baseRun}, ${data.budgetLines.length} budget lines, ${data.review.length} review questions`);
@@ -733,13 +737,16 @@ function getReviewLines(key: string, who?: boolean): ReviewLine[] {
   return reviewLines(readTab_("categorized"), String(key || "").trim(), [], !!who);
 }
 
-/** The saved order of the pages and of each page's parts: the page_order and part_order:<page> settings. */
+/** The saved order of the pages and of each page's parts (the page_order and part_order:<page> settings), and how many questions wait in Review. */
 function getNavOrder(): Record<string, string> {
   allow_();
   const out: Record<string, string> = {};
-  records(readTabsIfAny_(["editor_parameters"]).editor_parameters || []).forEach((r) => {
+  const tabs = readTabsIfAny_(["editor_parameters", "editor_review"]);
+  records(tabs.editor_parameters || []).forEach((r) => {
     if ((r.key === "page_order" || r.key.indexOf("part_order:") === 0) && r.value) out[r.key] = r.value;
   });
+  // and how many questions wait in Review, for the mark on the Books tab
+  out.review = String(Math.max((tabs.editor_review || []).length - 1, 0));
   return out;
 }
 

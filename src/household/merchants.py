@@ -23,7 +23,7 @@ answer that has none.
 
 import pandas as pd
 
-from . import categorize, owners, taxuse
+from . import categorize, decisions, owners, taxuse
 
 EVERY, ASK = "every", "ask"
 ANSWERS = (EVERY, ASK, "none")
@@ -46,6 +46,7 @@ COLUMNS = [
     "swept",
     "tax_use",
     "tax_eligible",
+    "type",
 ]
 OWN = ("you", "you, split")  # decided_by for a line with an answer of its own
 STANDING = ("your decision", categorize.ASKS_EACH)  # and for one the merchant's standing answer decides or asks
@@ -57,12 +58,14 @@ def table(categorized, decided, review_from=categorize.REVIEW_FROM):
     an answer of their own, by_answer those the merchant's standing answer decides or asks about (a rule or
     an order history may decide the rest); filed is what most of its lines are and decided how most were decided; merged the
     keys counted under it; swept the day its answer was given over its lines; tax_use the use its lines are
-    asked about for taxes (care), and tax_eligible what was said of the merchant (taxuse.py)."""
+    asked about for taxes (care), and tax_eligible what was said of the merchant (taxuse.py); type what its lines are said to be
+    (linetypes.py)."""
     answered = categorize.payee_decisions(decided)
     asking = categorize.merchant_asks(decided)
     swept = categorize.merchant_sweeps(decided)
     whose = owners.answers(decided)
     eligible = taxuse.answers(decided)
+    kinds = {k: v.lower() for k, v in decisions.approved_notes(decided, "merchant_type", upper=True).items()}
     under = {}
     for key, root in categorize.merchant_merges(decided).items():
         under.setdefault(root, []).append(key)
@@ -78,6 +81,7 @@ def table(categorized, decided, review_from=categorize.REVIEW_FROM):
             "swept": swept.get(key, "")[:10],
             "tax_use": "",
             "tax_eligible": eligible.get(key, ""),
+            "type": kinds.get(key, ""),
             "filed": "",
             "lines": 0,
             "total": 0.0,

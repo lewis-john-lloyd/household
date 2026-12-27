@@ -900,6 +900,15 @@ def rename(categorized, aliases):
         return categorized
     names = dict(zip(aliases["alias"].astype(str).str.strip(), aliases["category"].astype(str).str.strip()))
     out = categorized.copy()
-    for column in ("category", "guess"):
-        out[column] = out[column].map(lambda c: names.get(c, c))
+    for column in ("category", "guess", "type"):
+        if column in out:
+            out[column] = out[column].map(lambda c: names.get(c, c))
+    for column in ("splits", "type_splits"):  # "category amount; category amount"
+
+        def parts(text):
+            pieces = [p.split(" ", 1) for p in str(text).split("; ")] if text else []
+            return "; ".join(" ".join([names.get(p[0], p[0])] + p[1:]) for p in pieces)
+
+        if column in out:
+            out[column] = out[column].map(parts)
     return out

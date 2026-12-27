@@ -1276,6 +1276,53 @@ def test_tax_eligible_for_a_merchant_and_for_a_line_become_their_rows():
     assert "eligible must be yes, no or blank" in why and "tax_eligible must be yes, no or blank" in why
 
 
+def test_a_type_said_of_a_category_a_merchant_or_a_line_is_checked_against_the_list():
+    kept = table("parameters", {"jurisdiction": "household", "key": "types", "value": "media, petrol"})
+    reader = ledger_reader(**(LEDGER | {"parameters": kept}))
+    result = changes.parse(
+        doc(
+            {"kind": "category_type", "category": "food", "type": "media"},
+            {"kind": "category_type", "category": "hobby", "type": ""},
+            {"kind": "merchant_type", "key": "blue  pump fuel", "type": "petrol"},
+            {"kind": "type_merge", "type": "films", "same_as": "media"},
+            {"kind": "line", "txn_id": "t1", "field": "type", "value": "petrol"},
+            {"kind": "parameter", "key": "types", "value": "media, petrol, gifts", "was": {"value": "media, petrol"}},
+            {"kind": "category_type", "category": "kids", "type": "gifts"},  # added by this change set
+        )
+    )
+    result.check(reader)
+    assert result.tables["proposal_decisions"][["proposal_key", "kind", "decision", "note"]].values.tolist() == [
+        ["category_type:food", "category_type", "approve", "media"],
+        ["category_type:hobby", "category_type", "reject", ""],
+        ["merchant_type:BLUE PUMP FUEL", "merchant_type", "approve", "petrol"],
+        ["type_merge:films", "type_merge", "approve", "media"],
+        ["category_type:kids", "category_type", "approve", "gifts"],
+    ]
+    assert result.tables["txn_corrections"][["txn_id", "field", "value"]].values.tolist() == [["t1", "type", "petrol"]]
+    assert "category food: its lines are usually media" in result.notes
+    shape = refused(
+        doc(
+            {"kind": "merchant_type", "key": "WILLOW ST", "type": "Books"},
+            {"kind": "type_merge", "type": "media", "same_as": "media"},
+        ),
+        reader,
+    )
+    assert "type 'Books': use lower case letters, digits and _" in shape
+    assert "a type is counted as another type, or as none" in shape
+    why = refused(
+        doc(
+            {"kind": "category_type", "category": "food", "type": "gifts"},
+            {"kind": "category_type", "category": "nowhere", "type": "media"},
+            {"kind": "type_merge", "type": "films", "same_as": "games"},
+            {"kind": "line", "txn_id": "t1", "field": "type", "value": "gifts"},
+        ),
+        reader,
+    )
+    for reason in ("not a type: gifts", "not a category: nowhere", "not a type: games"):
+        assert reason in why
+    assert why.count("not a type: gifts") == 2  # the category's and the line's
+
+
 def test_a_person_becomes_a_people_row_and_is_checked():
     result = changes.parse(
         doc(

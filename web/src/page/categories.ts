@@ -1,0 +1,676 @@
+// Books's Categories: the three things a line is filed by, each in its own view. A category is a budget line. A
+// group is a set of categories. A type describes the thing bought, whatever budget line paid (linetypes.py).
+// Here a category is renamed, regrouped, counted under another or ended, and told what its lines usually are;
+// a type is added, made to ask which budget line, counted as another or removed; and a group is renamed or
+// folded into another.
+
+var categoriesView = "categories";
+
+// ---- what stands now, with the edits in hand ----
+
+function listSetting(key: string): string[] {
+  return editor ? orderKeys(settingNow(key)) : [];
+}
+
+// Every type the household keeps: the asking ones first.
+function typeNames(): string[] {
+  return inSavedOrder(listSetting("owned_types").concat(listSetting("types")), []);
+}
+
+// A picker of the types that only describe: an asking type comes from how a line is categorized.
+function typeChoice(value: string, blank: string) {
+  var asking = listSetting("owned_types");
+  var names = typeNames().filter(function (t) {
+    return asking.indexOf(t) < 0 || t === value;
+  });
+  var labels: Record<string, string> = { "": blank };
+  names.forEach(function (n) {
+    labels[n] = pretty(n);
+  });
+  if (value && names.indexOf(value) < 0) {
+    names.push(value);
+    labels[value] = value + " (not a type)";
+  }
+  return choice([""].concat(names), value, labels);
+}
+
+// A category's group, priority and usual type as the edits in hand leave them.
+function categoryNow(c: Row) {
+  var e = edited(editTarget({ kind: "category", category: c.category }));
+  var t = edited(editTarget({ kind: "category_type", category: c.category }));
+  var row = e ? (e.edit as Row) : c;
+  return { group: row.group || "", priority: row.priority || "", type: t ? String((t.edit as Row).type) : c.type || "" };
+}
+
+// The categories that are budget lines now: one counted under another (renamed or merged) is not listed.
+function categoriesNow(): Row[] {
+  var merged: Record<string, boolean> = {};
+  Object.keys(staged)
+    .concat(Object.keys(savedEdits))
+    .forEach(function (t) {
+      if (t.indexOf("alias|") === 0) merged[t.slice(6)] = true;
+    });
+  var rows = editor!.categories.filter(function (c) {
+    return !c.same_as && !merged[c.category];
+  });
+  // one added by an edit in hand shows at once
+  Object.keys(staged).forEach(function (t) {
+    var e = staged[t].edit as Row;
+    if (
+      e.kind === "category" &&
+      !merged[e.category] &&
+      !rows.some(function (c) {
+        return c.category === e.category;
+      })
+    )
+      rows.push({ category: e.category, group: e.group || "", priority: e.priority || "", use: "", type: "", same_as: "" });
+  });
+  return rows;
+}
+
+function drawCategories(body: HTMLElement) {
+  var seg = el("span", null, "segmented");
+  seg.setAttribute("role", "group");
+  seg.setAttribute("aria-label", "Show");
+  [
+    ["categories", "Categories"],
+    ["types", "Types"],
+    ["groups", "Groups"],
+  ].forEach(function (v) {
+    var b = button(v[1], function () {
+      categoriesView = v[0];
+      selected[editTab] = null;
+      redrawEditor();
+    });
+    b.dataset.view = v[0];
+    b.setAttribute("aria-pressed", String(categoriesView === v[0]));
+    seg.appendChild(b);
+  });
+  body.appendChild(seg);
+  var box = el("div");
+  body.appendChild(box);
+  if (categoriesView === "types") drawTypes(box);
+  else if (categoriesView === "groups") drawGroups(box);
+  else drawCategoryList(box);
+}
+
+// ---- categories ----
+
+var CATEGORY_USE: Record<string, string> = { owned: "asks which budget line", owner: "offered first", retired: "ended" };
+
+function drawCategoryList(body: HTMLElement) {
+  var rank = function (c: Row) {
+    return (categoryNow(c).group || "~") + "|" + c.category; // by group, the ungrouped last, then by name
+  };
+  masterDetail(body, {
+    items: categoriesNow().sort(function (a, b) {
+      return rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0;
+    }),
+    noun: "categories",
+    unit: ["category", "categories"],
+    key: function (c) {
+      return c.category;
+    },
+    title: function (c) {
+      return c.category;
+    },
+    sub: function (c) {
+      var now = categoryNow(c);
+      var ended = listSetting("retired_categories").indexOf(c.category) >= 0;
+      return [
+        now.priority,
+        now.type ? "usually " + pretty(now.type) : "",
+        ended ? "ended" : CATEGORY_USE[c.use || ""] === "ended" ? "" : CATEGORY_USE[c.use || ""],
+      ]
+        .filter(Boolean)
+        .join(", ");
+    },
+    section: function (c) {
+      return categoryNow(c).group || "No group";
+    },
+    staged: function (c) {
+      return [changeNote("category|" + c.category), changeNote("category_type|" + c.category)].filter(Boolean).join(" ");
+    },
+    empty: "Choose a category to rename it, regroup it, say what its lines usually are, count it under another or end it.",
+    add: [
+      {
+        label: "New category",
+        form: function (panel, done) {
+          panel.appendChild(categoryForm(null, done));
+        },
+      },
+    ],
+    detail: function (c, panel, done) {
+      var now = categoryNow(c);
+      var old = editor!.aliases
+        .filter(function (a) {
+          return a.category === c.category;
+        })
+        .map(function (a) {
+          return a.alias;
+        });
+      facts(panel, [
+        ["Group", now.group],
+        ["Priority", now.priority],
+        ["Its lines are usually", now.type ? pretty(now.type) : "Many kinds of thing"],
+        ["Old names", old.join(", ")],
+      ]);
+      section(panel, "The budget line", "Renaming keeps every line, rule and budget: the old name stays understood.").appendChild(
+        categoryEditForm(c, done),
+      );
+      section(
+        panel,
+        "Count it under another",
+        "Its lines, rules and budget lines follow. Nothing is deleted: its name becomes an old name of the other.",
+      ).appendChild(categoryMergeForm(c, done));
+      categoryEnd(panel, c, done);
+      section(panel, "Old names", "A name the old books used, and the category it counts as now.").appendChild(
+        aliasForm(null, done),
+      );
+    },
+  });
+}
+
+// Name, group, priority and what its lines usually are. A new name adds the category under it and makes the old
+// one an old name of it, so everything said under the old name still lands here.
+function categoryEditForm(c: Row, done: () => void) {
+  var form = el("form", null, "edit");
+  var now = categoryNow(c);
+  var name = field(form, "Name", textInput(c.category, "", "lower_case"));
+  var group = field(form, "Group", textInput(now.group));
+  var groups = el("datalist");
+  groups.id = "category-groups";
+  groupsNow().forEach(function (g) {
+    var o = document.createElement("option");
+    o.value = g.name;
+    groups.appendChild(o);
+  });
+  form.appendChild(groups);
+  group.setAttribute("list", groups.id);
+  var priority = field(form, "Priority", choice(PRIORITIES, now.priority));
+  var kind = typeNames().length ? field(form, "Its lines are usually", typeChoice(now.type, "(many kinds of thing)")) : null;
+  if (kind)
+    form.appendChild(
+      el(
+        "p",
+        "Set a type only when everything filed here is one kind of thing. A line or its merchant can still say otherwise.",
+        "support",
+      ),
+    );
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var keep = el("button", "Keep", "filled");
+  keep.type = "submit";
+  actions.appendChild(keep);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    var to = name.value.trim(),
+      g = group.value.trim(),
+      t = kind ? kind.value : now.type;
+    if (!/^[a-z][a-z0-9_]*$/.test(to)) {
+      error.textContent = "Use lower case letters, digits and _ for the name.";
+      return;
+    }
+    var renamed = to !== c.category;
+    if (
+      renamed &&
+      editor!.categories.some(function (x) {
+        return x.category === to;
+      })
+    ) {
+      error.textContent = "That category exists. To fold this one into it, count it under it below.";
+      return;
+    }
+    if (!renamed && g === now.group && priority.value === now.priority && t === now.type) {
+      error.textContent = "Nothing changed.";
+      return;
+    }
+    if (renamed) {
+      stage(
+        { kind: "category", category: to, group: g, priority: priority.value, was: null },
+        "category " + to + ": new, in " + (g || "no group"),
+      );
+      stage(
+        { kind: "alias", alias: c.category, category: to, note: "renamed", was: null },
+        "category " + c.category + ": renamed " + to,
+      );
+      if (t) stage({ kind: "category_type", category: to, type: t }, "category " + to + ": its lines are usually " + pretty(t));
+      selected[editTab] = to;
+    } else {
+      if (g !== now.group || priority.value !== now.priority)
+        stage(
+          {
+            kind: "category",
+            category: c.category,
+            group: g,
+            priority: priority.value,
+            was: { group: c.group, priority: c.priority },
+          },
+          "category " + c.category + ": group " + (g || "(none)") + ", priority " + (priority.value || "(none)"),
+        );
+      if (t !== now.type)
+        stage(
+          { kind: "category_type", category: c.category, type: t },
+          "category " + c.category + ": " + (t ? "its lines are usually " + pretty(t) : "no usual type"),
+        );
+    }
+    done();
+  };
+  form.appendChild(actions);
+  form.appendChild(error);
+  return form;
+}
+
+function categoryMergeForm(c: Row, done: () => void) {
+  var form = el("form", null, "edit");
+  var into = field(form, "Count " + c.category + " under", categoryChoice("", "(choose a category)"));
+  Array.prototype.slice.call(into.options).forEach(function (o: HTMLOptionElement) {
+    if (o.value === c.category) into.removeChild(o);
+  });
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var merge = el("button", "Merge", "filled");
+  merge.type = "submit";
+  actions.appendChild(merge);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    if (!into.value) {
+      error.textContent = "Choose the category it counts under.";
+      return;
+    }
+    stage(
+      { kind: "alias", alias: c.category, category: into.value, note: "merged", was: null },
+      "category " + c.category + ": counted under " + into.value,
+    );
+    selected[editTab] = into.value;
+    done();
+  };
+  form.appendChild(actions);
+  form.appendChild(error);
+  return form;
+}
+
+// Ending a category: from the household's cutover day its lines are asked about again (owners.retire). The day
+// is one setting for the household, set here when it has none.
+function categoryEnd(panel: HTMLElement, c: Row, done: () => void) {
+  var ended = listSetting("retired_categories");
+  var from = editor ? settingNow("owned_from") : "";
+  var is = ended.indexOf(c.category) >= 0;
+  var box = section(
+    panel,
+    is ? "Ended" : "End it",
+    is
+      ? "No longer a budget line from " +
+          (from || "the cutover day") +
+          ": its lines from that day are asked about again in Review."
+      : "Stop using it as a budget line. Lines from the cutover day filed under it are asked about again in Review; earlier lines stay where they are.",
+  );
+  var form = el("form", null, "edit");
+  var day = !is && !from ? field(form, "The cutover day, for every ended category", dateInput("")) : null;
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  actions.appendChild(
+    button(
+      is ? "Bring it back" : from ? "End it from " + from : "End it",
+      function () {
+        if (day && !isDate(day.value)) {
+          error.textContent = "Give the day it ends.";
+          return;
+        }
+        if (day) stageSetting("owned_from", day.value, "categories ended and types that ask start on " + day.value);
+        var list = is
+          ? ended.filter(function (x) {
+              return x !== c.category;
+            })
+          : ended.concat([c.category]);
+        stageSetting(
+          "retired_categories",
+          list.join(", "),
+          "category " + c.category + ": " + (is ? "a budget line again" : "ended"),
+        );
+        done();
+      },
+      is ? "text" : "text danger",
+    ),
+  );
+  form.appendChild(actions);
+  form.appendChild(error);
+  box.appendChild(form);
+}
+
+// ---- types ----
+
+interface TypeRow {
+  name: string;
+  asks: boolean;
+  lines: number;
+  total: number;
+  categories: number;
+  merchants: number;
+}
+
+function typesNow(): TypeRow[] {
+  var asking = listSetting("owned_types");
+  var counted: Record<string, Row> = {};
+  ((editor && editor.types) || []).forEach(function (r) {
+    counted[r.type] = r;
+  });
+  return typeNames().map(function (name) {
+    var r = counted[name] || {};
+    return {
+      name: name,
+      asks: asking.indexOf(name) >= 0,
+      lines: Number(r.lines) || 0,
+      total: Number(r.total) || 0,
+      categories: Number(r.categories) || 0,
+      merchants: Number(r.merchants) || 0,
+    };
+  });
+}
+
+// Keep the two lists as given: the types that only describe, and the ones that ask.
+function setTypes(plain: string[], asking: string[], text: string) {
+  stageSetting("types", plain.join(", "), text);
+  stageSetting("owned_types", asking.join(", "), text);
+}
+
+function drawTypes(body: HTMLElement) {
+  body.appendChild(
+    el(
+      "p",
+      "A type describes the thing bought, whatever budget line paid. A line gets one from itself, its merchant or its category. A line nothing gives a type is untyped, and no one is asked.",
+      "support",
+    ),
+  );
+  var box = el("div");
+  body.appendChild(box);
+  masterDetail(box, {
+    items: typesNow(),
+    noun: "types",
+    unit: ["type", "types"],
+    key: function (t) {
+      return t.name;
+    },
+    title: function (t) {
+      return pretty(t.name);
+    },
+    sub: function (t) {
+      return [
+        t.asks ? "asks which budget line" : "",
+        t.lines ? (t.lines === 1 ? "1 line" : t.lines + " lines") + ", " + cents.format(t.total) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    },
+    empty:
+      "Choose a type to change it, or add one. Keep the list short: a type is worth having when you would compare it across budget lines.",
+    none: "No types yet. Add the first: a kind of thing you would like to see across budget lines, like insurance.",
+    add: [
+      {
+        label: "New type",
+        form: function (panel, done) {
+          panel.appendChild(typeAddForm(done));
+        },
+      },
+    ],
+    detail: function (t, panel, done) {
+      facts(panel, [
+        ["Lines since review began", t.lines ? t.lines + ", " + cents.format(t.total) : "None yet"],
+        ["Categories whose lines are usually it", t.categories ? String(t.categories) : ""],
+        ["Merchants said to be it", t.merchants ? String(t.merchants) : ""],
+      ]);
+      section(
+        panel,
+        "Which budget line",
+        "A type that asks is not a budget line itself: each line of it is asked which budget line it belongs to, once for a merchant that is always the same one, or line by line.",
+      ).appendChild(typeAskForm(t, done));
+      section(
+        panel,
+        "Rename, merge or remove",
+        t.asks
+          ? "A type that asks is also a category: rename or merge it in Categories, and the type follows."
+          : "Counted as another type, everything said to be this one is read as the other. Removed, its lines are untyped.",
+      ).appendChild(typeChangeForm(t, done));
+    },
+  });
+}
+
+function typeAddForm(done: () => void) {
+  var form = el("form", null, "edit");
+  var name = field(form, "Type", textInput("", "", "lower_case"));
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var add = el("button", "Add type", "filled");
+  add.type = "submit";
+  actions.appendChild(add);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    var n = name.value.trim();
+    if (!/^[a-z][a-z0-9_]*$/.test(n)) {
+      error.textContent = "Use lower case letters, digits and _.";
+      return;
+    }
+    if (typeNames().indexOf(n) >= 0) {
+      error.textContent = "That type exists.";
+      return;
+    }
+    setTypes(listSetting("types").concat([n]), listSetting("owned_types"), "type " + n + ": added");
+    selected[editTab] = n;
+    done();
+  };
+  form.appendChild(actions);
+  form.appendChild(error);
+  return form;
+}
+
+function typeAskForm(t: TypeRow, done: () => void) {
+  var form = el("form", null, "edit");
+  var ask = document.createElement("input");
+  ask.type = "checkbox";
+  ask.checked = t.asks;
+  field(form, "Ask which budget line each time", ask);
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var keep = el("button", "Keep", "filled");
+  keep.type = "submit";
+  actions.appendChild(keep);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    if (ask.checked === t.asks) {
+      error.textContent = "Nothing changed.";
+      return;
+    }
+    var isCategory = categoriesNow().some(function (c) {
+      return c.category === t.name;
+    });
+    if (ask.checked && !isCategory) {
+      error.textContent =
+        "Add " +
+        t.name +
+        " as a category first, under Categories: a merchant is given a type that asks the way it is given a category.";
+      return;
+    }
+    if (ask.checked && !settingNow("owned_from")) {
+      error.textContent = "Set the cutover day first: end a category under Categories, or set owned_from in Status, Settings.";
+      return;
+    }
+    var without = function (list: string[]) {
+      return list.filter(function (x) {
+        return x !== t.name;
+      });
+    };
+    if (ask.checked)
+      setTypes(
+        without(listSetting("types")),
+        listSetting("owned_types").concat([t.name]),
+        "type " + t.name + ": asks which budget line",
+      );
+    else
+      setTypes(listSetting("types").concat([t.name]), without(listSetting("owned_types")), "type " + t.name + ": only describes");
+    done();
+  };
+  form.appendChild(actions);
+  form.appendChild(error);
+  return form;
+}
+
+function typeChangeForm(t: TypeRow, done: () => void) {
+  var form = el("form", null, "edit");
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var without = function (list: string[]) {
+    return list.filter(function (x) {
+      return x !== t.name;
+    });
+  };
+  if (!t.asks) {
+    var name = field(form, "Name", textInput(t.name, "", "lower_case"));
+    var others = typeNames().filter(function (x) {
+      return x !== t.name;
+    });
+    var into = field(form, "Or count it as", choice([""].concat(others), "", { "": "(its own type)" }));
+    var keep = el("button", "Keep", "filled");
+    keep.type = "submit";
+    actions.appendChild(keep);
+    form.onsubmit = function (ev) {
+      ev.preventDefault();
+      var to = into.value || name.value.trim();
+      if (!/^[a-z][a-z0-9_]*$/.test(to)) {
+        error.textContent = "Use lower case letters, digits and _.";
+        return;
+      }
+      if (to === t.name) {
+        error.textContent = "Nothing changed.";
+        return;
+      }
+      if (!into.value && typeNames().indexOf(to) >= 0) {
+        error.textContent = "That type exists: choose it under Or count it as.";
+        return;
+      }
+      var plain = without(listSetting("types"));
+      setTypes(
+        into.value ? plain : plain.concat([to]),
+        listSetting("owned_types"),
+        "type " + t.name + ": " + (into.value ? "counted as " : "renamed ") + to,
+      );
+      stage({ kind: "type_merge", type: t.name, same_as: to }, "type " + t.name + ": counted as " + to);
+      selected[editTab] = to;
+      done();
+    };
+  }
+  actions.appendChild(
+    button(
+      "Remove type",
+      function () {
+        setTypes(without(listSetting("types")), without(listSetting("owned_types")), "type " + t.name + ": removed");
+        selected[editTab] = null;
+        done();
+      },
+      "text danger",
+    ),
+  );
+  form.appendChild(actions);
+  form.appendChild(error);
+  return form;
+}
+
+// ---- groups ----
+
+interface GroupRow {
+  name: string;
+  members: Row[];
+}
+
+function groupsNow(): GroupRow[] {
+  var by: Record<string, Row[]> = {};
+  categoriesNow().forEach(function (c) {
+    var g = categoryNow(c).group;
+    (by[g] = by[g] || []).push(c);
+  });
+  return Object.keys(by)
+    .sort()
+    .map(function (name) {
+      return { name: name, members: by[name] };
+    });
+}
+
+// Move every category of a group to another name: a rename when the name is new, a merge when it is a group.
+function regroup(g: GroupRow, to: string) {
+  g.members.forEach(function (c) {
+    var now = categoryNow(c);
+    stage(
+      {
+        kind: "category",
+        category: c.category,
+        group: to,
+        priority: now.priority,
+        was: { group: c.group, priority: c.priority },
+      },
+      "category " + c.category + ": group " + (to || "(none)") + ", priority " + (now.priority || "(none)"),
+    );
+  });
+}
+
+function drawGroups(body: HTMLElement) {
+  masterDetail(body, {
+    items: groupsNow(),
+    noun: "groups",
+    unit: ["group", "groups"],
+    key: function (g) {
+      return g.name;
+    },
+    title: function (g) {
+      return g.name || "No group";
+    },
+    sub: function (g) {
+      return g.members.length === 1 ? "1 category" : g.members.length + " categories";
+    },
+    empty:
+      "Choose a group to rename it or fold it into another. A group is the categories that name it: a category is moved between groups under Categories.",
+    detail: function (g, panel, done) {
+      facts(panel, [
+        [
+          "Categories",
+          g.members
+            .map(function (c) {
+              return c.category;
+            })
+            .join(", "),
+        ],
+      ]);
+      var form = el("form", null, "edit");
+      var name = field(form, "Name", textInput(g.name));
+      var others = groupsNow()
+        .map(function (x) {
+          return x.name;
+        })
+        .filter(function (x) {
+          return x && x !== g.name;
+        });
+      var into = field(form, "Or fold it into", choice([""].concat(others), "", { "": "(keep it a group)" }));
+      var error = el("div", "", "error");
+      var actions = el("div", null, "actions");
+      var keep = el("button", "Keep", "filled");
+      keep.type = "submit";
+      actions.appendChild(keep);
+      form.onsubmit = function (ev) {
+        ev.preventDefault();
+        var to = into.value || name.value.trim();
+        if (!to || to === g.name) {
+          error.textContent = "Nothing changed.";
+          return;
+        }
+        regroup(g, to);
+        selected[editTab] = to;
+        done();
+      };
+      form.appendChild(actions);
+      form.appendChild(error);
+      section(
+        panel,
+        "Rename or fold",
+        "Each of its categories moves to the new name. A name that is already a group folds this one into it.",
+      ).appendChild(form);
+    },
+  });
+}

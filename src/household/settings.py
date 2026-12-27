@@ -47,6 +47,8 @@ SETTINGS = {
     "category=principal, from the amortization schedule, and each escrow part as category=its monthly amount, "
     "sharing what the payment leaves after principal and interest (mortgage_interest=interest, "
     "mortgage_principal=principal, pmi=50, property_tax=200, home_insurance=50)",
+    "types": "The types that only describe what a line was, separated by commas (the asking ones are owned_types); "
+    "kept on Books, Categories, Types",
     "page_order": "The pages along the top of the views, in the order to show them, separated by commas; set by "
     "dragging a page's tab (default: as built)",
     "part_order": "A page's parts in the order to show them, separated by commas, as part_order:<page>; set by "
@@ -266,6 +268,43 @@ def receipt_searches(params):
 
 def household_values(latest):
     return dict(zip(latest["key"].astype(str), latest["value"].astype(str).str.strip()))
+
+
+# the settings whose value is a list of categories, so a category counted under another is read as that other
+CATEGORY_LISTS = (
+    "owned_types",
+    "owners",
+    "default_owner",
+    "retired_categories",
+    "dcfsa_categories",
+    "lpfsa_categories",
+    "medical_categories",
+    "tax_care_categories",
+    "tax_mortgage_interest_categories",
+    "tax_property_tax_categories",
+    "tax_interest_categories",
+)
+
+
+def renamed(params, aliases):
+    """The parameters with every category a list setting names read under the name it has now
+    (category_aliases), so a category renamed or merged is followed by the settings that named it."""
+    if params is None or params.empty or aliases is None or aliases.empty:
+        return params
+    names = dict(zip(aliases["alias"].astype(str).str.strip(), aliases["category"].astype(str).str.strip()))
+    out = params.copy()
+    lists = out["key"].astype(str).isin(CATEGORY_LISTS) & (out["jurisdiction"].astype(str) == "household")
+
+    def now(value):
+        seen = []
+        for name in (n.strip() for n in str(value).split(",")):
+            name = names.get(name, name)
+            if name and name not in seen:
+                seen.append(name)
+        return ", ".join(seen)
+
+    out.loc[lists, "value"] = out.loc[lists, "value"].map(now)
+    return out
 
 
 def household(params):

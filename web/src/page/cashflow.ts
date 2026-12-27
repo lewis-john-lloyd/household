@@ -282,7 +282,7 @@ function openFlowLines(name: string, amount: number) {
     pretty(name),
     (average ? "Each month of " + whole + " on average: " : periodName(whole) + ": ") +
       money.format(amount) +
-      (byGroup ? ", every category in the group." : byType ? ", whoever it was for." : ".") +
+      (byGroup ? ", every category in the group." : byType ? ", whatever budget line paid." : ".") +
       (average ? " These are the year's lines; the average is a twelfth of them." : ""),
   );
   var box = el("div", "Loading…", "drawer-section support");

@@ -27,6 +27,7 @@ from . import (
     legacy,
     logs,
     lots,
+    linetypes,
     medical,
     merchants,
     mortgage,
@@ -479,6 +480,16 @@ def _categories(c: Compute, books, categorized):
     sheets.replace_table(reports, schema.table(schema.REPORTS, "daily_types"), by_type.assign(run_id=run_id))
     happened = owners.event_totals(categorize.actual_rows(recent), read_ledger(c.ledger, "events"))
     sheets.replace_table(reports, schema.table(schema.REPORTS, "events"), happened.assign(run_id=run_id))
+    household = settings.household(books["parameters"])
+    kinds = linetypes.table(categorized, books["decisions"], household)
+    sheets.replace_table(reports, schema.table(schema.REPORTS, "types"), kinds.assign(run_id=run_id))
+    if len(kinds):
+        typed = int((recent["type_by"] != "").sum()) if "type_by" in recent else 0
+        say(
+            log, f"types: {len(kinds)} kept, {int((kinds['asks'] == 'TRUE').sum())} of them asking; {typed} lines typed"
+        )
+    for problem in linetypes.problems(books["decisions"], household, books["categories"]["category"]):
+        say(log, logs.warn(f"types: {problem}"))
     known = merchants.table(categorized, books["decisions"])
     sheets.replace_table(reports, schema.table(schema.REPORTS, "merchants"), known.assign(run_id=run_id))
     asked, same = int((known["answer"] == merchants.ASK).sum()), int((known["merged"] != "").sum())
@@ -571,6 +582,9 @@ def _budget(c: Compute, books, categorized, actuals):
     """Budget targets, budget against actual and the sinking funds (budget.py). Returns the rules and the targets."""
     ledger, reports, run_id, today, log = c.ledger, c.reports, c.run_id, c.today, c.log
     rules = decisions_.renamed_lines(read_ledger(ledger, "budget_rules"), books["decisions"])  # renames applied
+    if len(rules) and len(books["aliases"]):  # a budget line follows its category when that is renamed or merged
+        now = dict(zip(books["aliases"]["alias"].astype(str).str.strip(), books["aliases"]["category"].astype(str)))
+        rules = rules.assign(category=rules["category"].map(lambda c: now.get(str(c).strip(), c)))
     planned = pd.DataFrame(columns=budget.TARGET_COLUMNS)
     if not rules.empty:
         expected = recurring.monthly_expected(categorized, books["decisions"], today[:7], today)

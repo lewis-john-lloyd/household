@@ -128,7 +128,7 @@ function drawMerchants(body: HTMLElement) {
       return MERCHANT_ANSWERS[m.answer] || MERCHANT_ANSWERS[""];
     },
     staged: function (m) {
-      return ["merchant", "owner", "payee", "merchant_merge", "tax_eligible"]
+      return ["merchant", "owner", "payee", "merchant_merge", "tax_eligible", "merchant_type"]
         .map(function (kind) {
           return changeNote(kind + "|" + m.key);
         })
@@ -154,6 +154,7 @@ function drawMerchants(body: HTMLElement) {
         ["Mostly filed as", m.filed ? pretty(m.filed) + " (" + m.decided + ")" : ""],
         ["For", m.owner ? pretty(m.owner) : ""],
         ["Seen as", m.example],
+        ["Type", m.type ? pretty(m.type) : ""],
         ["Tax eligible", m.taxUse ? TAX_ELIGIBLE[m.taxEligible] || TAX_ELIGIBLE[""] : ""],
         ["Also counts", m.merged.join(", ")],
         ["Given over its lines' own answers", m.swept],
@@ -181,9 +182,15 @@ function drawMerchants(body: HTMLElement) {
       if (ownedTypes().length)
         section(
           panel,
-          "Who its lines are for",
-          "For its lines of a kind filed by who it was for, until a line says otherwise.",
+          "Which budget line its lines belong to",
+          "For its lines of a type that asks, until a line says otherwise.",
         ).appendChild(merchantOwnerForm(m, done));
+      if (typeNames().length)
+        section(
+          panel,
+          "What its lines are",
+          "A type describes the thing bought, whatever budget line paid. A line can say otherwise.",
+        ).appendChild(merchantTypeForm(m, done));
       if (m.taxUse)
         section(
           panel,
@@ -289,6 +296,32 @@ function merchantAnswerForm(m: MerchantAfter, done: () => void) {
   return form;
 }
 
+// What a merchant's lines are (linetypes.py): one of the household's types, or none of its own.
+function merchantTypeForm(m: MerchantAfter, done: () => void) {
+  var form = el("form", null, "edit");
+  var pick = field(form, "Its lines are", typeChoice(m.type, "(no type of its own)"));
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var keep = el("button", "Keep", "filled");
+  keep.type = "submit";
+  actions.appendChild(keep);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    if (pick.value === m.type) {
+      error.textContent = "Nothing changed.";
+      return;
+    }
+    stage(
+      { kind: "merchant_type", key: m.key, type: pick.value },
+      "merchant " + m.key + ": " + (pick.value ? "its lines are " + pretty(pick.value) : "no type of its own"),
+    );
+    done();
+  };
+  form.appendChild(actions);
+  form.appendChild(error);
+  return form;
+}
+
 var TAX_ELIGIBLE: Record<string, string> = { yes: "Yes", no: "No", "": "Not said yet" };
 
 // Whether a merchant's lines count for taxes where that is asked (taxuse.py): yes, no, or not said.
@@ -337,7 +370,7 @@ function merchantOwnerForm(m: MerchantAfter, done: () => void) {
     }
     stage(
       { kind: "owner", key: m.key, owner: who.value },
-      "every " + m.key + " line: " + (who.value ? "for " + pretty(who.value) : "who it was for is asked again"),
+      "every " + m.key + " line: " + (who.value ? "for " + pretty(who.value) : "its budget line is asked again"),
     );
     done();
   };

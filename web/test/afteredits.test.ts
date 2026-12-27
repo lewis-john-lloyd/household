@@ -245,6 +245,7 @@ test("merchants: an answer changed, a key merged or split off shows at once, mos
         { kind: "merchant_merge", key: "WILLOW ST", same_as: "QUILL & INK" },
         { kind: "merchant_merge", key: "QUILLINK ONLINE", same_as: "" },
         { kind: "payee", key: "PAGE TURNER BOOKS", category: "media" },
+        { kind: "merchant_type", key: "ACME GROCER", type: "food" },
       ],
       false,
     ),
@@ -258,6 +259,7 @@ test("merchants: an answer changed, a key merged or split off shows at once, mos
       ["QUILLINK ONLINE", "", "", "", 0, 0, "", "", "staged"],
     ],
   );
+  assert.equal(got[0].type, "food"); // what its lines are said to be
   const none = page.merchantsAfter(ran, inHand([{ kind: "merchant", key: "ACME GROCER", answer: "none" }], true))[0];
   assert.deepEqual([none.answer, none.category, none.unrun], ["", "", "saved"]);
 });

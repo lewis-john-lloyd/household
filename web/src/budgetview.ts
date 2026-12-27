@@ -23,6 +23,7 @@ interface BudgetBook {
   days: [string, string, number][]; // [date, category, spend]
   // [date, category, type, spend, one-off part]: spend filed under category that is of type (daily_types)
   types?: [string, string, string, number, number][];
+  typeNames?: string[]; // the types the household keeps (linetypes.py): absent or empty before types are kept
   oneOffs?: [string, string, number][]; // [date, category, the part of that spend from lines marked one-off]
   groups: Record<string, string>; // category -> group
   loans?: Record<string, string>; // category -> the loan whose payment splits into it (editor_categories)
@@ -536,17 +537,21 @@ interface SpendOverTime {
   below: Record<string, number[]>; // key -> what came back beyond what was spent, per month
 }
 
+var UNTYPED = "Untyped"; // a view by type: every line nothing gives a type
+
 function spendingOverTime(
   book: BudgetBook,
   by: "group" | "category" | "type",
   opts: { from?: string | undefined; to?: string | undefined; withoutOneOffs?: boolean; group?: string | undefined },
 ): SpendOverTime {
+  var kept = by === "type" && book.typeNames && book.typeNames.length ? book.typeNames : null;
   var keyOf = function (category: string): string | null {
     var g = book.groups[category] || "Ungrouped";
     if (opts.group && g !== opts.group) return null;
+    if (by === "type" && kept && kept.indexOf(category) < 0) return UNTYPED; // nothing says what it was
     return by === "group" ? g : category;
   };
-  // by type, a line filed under who it was for counts under what was bought: off the one, onto the other
+  // by type, a line asks which budget line counts under what was bought: off the one, onto the other
   var moved = by === "type" ? book.types || [] : [];
   var net: Record<string, Record<string, number>> = {}; // key -> month -> cents
   var everCents: Record<string, number> = {};
@@ -954,7 +959,7 @@ interface SearchBarField {
 var SEARCH_BAR_FIELDS: SearchBarField[] = [
   { key: "payee", label: "Payee", hint: "what the line is called", kind: "text", group: true },
   { key: "category", label: "Category", hint: "the budget line item; a split's parts count", kind: "text", group: true },
-  { key: "type", label: "Type", hint: "what was bought, whoever it was for", kind: "text", group: true },
+  { key: "type", label: "Type", hint: "what was bought, whatever budget line paid", kind: "text", group: true },
   { key: "event", label: "Event", hint: "what it was part of", kind: "text", group: true },
   { key: "ownerBy", label: "Owner from", hint: "you, merchant, default, or ask when no one has said", kind: "text", group: true },
   { key: "group", label: "Group", hint: "the category's group", kind: "text", group: true },

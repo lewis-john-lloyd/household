@@ -9,7 +9,7 @@ so these tables carry each row's fields exactly as the ledger holds them.
 
 import pandas as pd
 
-from . import budget, compute, mortgage, owners, schema, settings
+from . import budget, compute, decisions, mortgage, owners, schema, settings
 
 PER_WORDS = {
     "monthly": "a month",
@@ -125,7 +125,7 @@ def in_force(df, keys, name):
     return compute.latest(df, keys).reindex(columns=columns, fill_value="")
 
 
-def categories(cats, params):
+def categories(cats, params, decided=None, aliases=None):
     """Each category in force, with the loan whose payment splits into it (mortgage.split_settings), so the
     views can show a loan's parts together without reading the setting themselves."""
     out = in_force(cats, ["category"], "editor_categories")
@@ -138,7 +138,18 @@ def categories(cats, params):
     if not len(out):
         return out
     names = [str(c).strip() for c in out["category"]]
-    return out.assign(loan=[loan_of.get(c, "") for c in names], use=[use(c) for c in names])
+    kinds = {k.lower(): v.lower() for k, v in decisions.approved_notes(decided, "category_type").items()}
+    same = (
+        dict(zip(aliases["alias"].astype(str).str.strip(), aliases["category"].astype(str).str.strip()))
+        if aliases is not None and len(aliases)
+        else {}
+    )
+    return out.assign(
+        loan=[loan_of.get(c, "") for c in names],
+        use=[use(c) for c in names],
+        type=[kinds.get(c, "") for c in names],  # what its lines usually are (linetypes.py)
+        same_as=[same.get(c, "") for c in names],  # the category it counts under now, when renamed or merged
+    )
 
 
 def payee_rules(rules):
@@ -210,7 +221,9 @@ def publish(books, review, rules, targets, actuals, month):
         "editor_budget_lines": budget_lines(rules, targets, actuals, month),
         "editor_scheduled": scheduled(rules),
         "editor_payee_rules": payee_rules(books["rules"]),
-        "editor_categories": categories(books["categories"], books["parameters"]),
+        "editor_categories": categories(
+            books["categories"], books["parameters"], books.get("decisions"), books.get("aliases")
+        ),
         "editor_aliases": in_force(books["aliases"], ["alias"], "editor_aliases"),
         "editor_parameters": parameters(books["parameters"]),
         "editor_parameter_history": parameter_history(books["parameters"]),

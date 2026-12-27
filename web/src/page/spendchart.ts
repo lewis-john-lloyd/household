@@ -8,7 +8,7 @@ var SPEND_MAX = 8; // --series-1 to --series-8
 var SPEND_DEFAULT = 6;
 var spend = {
   percent: false,
-  by: "group" as "group" | "category" | "type", // type: what was bought, whoever it was for
+  by: "group" as "group" | "category" | "type", // type: what was bought, whatever budget line paid
   group: "", // with categories: the group they are drawn from, or all of them
   range: { unit: "years", years: 2, days: 0, end: "today" } as SearchRange, // the months drawn: two years to start
   withoutOneOffs: false,
@@ -118,7 +118,7 @@ function drawSpendOverTime() {
   cols.appendChild(main);
   var level =
     spend.by === "type"
-      ? "type (what was bought, whoever it was for)"
+      ? "type (what was bought, whatever budget line paid)"
       : spend.by === "group"
         ? "group"
         : spend.group
@@ -615,7 +615,7 @@ function openSpendLines(category: string, month: string, amount: number) {
       ": " +
       money.format(amount) +
       " spent" +
-      (byType ? ", whoever it was for" : "") +
+      (byType ? ", whatever budget line paid" : "") +
       (spend.withoutOneOffs ? ", one-offs left out." : "."),
   );
   if (!byType)

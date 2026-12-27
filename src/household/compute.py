@@ -15,7 +15,8 @@ def effective_transactions(transactions, corrections=None):
     each other, so whichever was recorded later stands, in the `split` column.
     An `owner` correction says who the line was for and an `event` correction tags it with an event
     (owners.py); a blank value takes either back. A `tax_eligible` correction (yes or no) says whether the
-    line counts for taxes (taxuse.py), and blank takes that back too.
+    line counts for taxes (taxuse.py), and blank takes that back too. A `type` correction says what the line
+    was (linetypes.py), kept in own_type until the types are settled.
     answered_at is when the category or split that stands was recorded ("" for a line no one answered), so
     an answer for the line's whole merchant given later can replace it (categorize.merchant_sweeps).
     A `void` correction with value TRUE removes the transaction, which is how a
@@ -23,7 +24,7 @@ def effective_transactions(transactions, corrections=None):
     `void` FALSE restores it.
     """
     df = transactions.copy()
-    for column in ("split", "owner", "event", "tax_eligible"):
+    for column in ("split", "owner", "event", "tax_eligible", "own_type"):
         if column not in df:
             df[column] = ""
     df["answered_at"] = ""
@@ -36,10 +37,10 @@ def effective_transactions(transactions, corrections=None):
         latest = pd.concat([latest[~either], later])
         said = later[later["value"].astype(str).str.strip() != ""].set_index("txn_id")["recorded_at"].astype(str)
         df["answered_at"] = df["txn_id"].map(said).fillna("")
-        for field in ("category", "split", "one_off", "note", "owner", "event", "tax_eligible"):
+        for field in ("category", "split", "one_off", "note", "owner", "event", "tax_eligible", "type"):
             patch = latest[latest["field"] == field].set_index("txn_id")["value"]
             mask = df["txn_id"].isin(patch.index)
-            df.loc[mask, field] = df.loc[mask, "txn_id"].map(patch)
+            df.loc[mask, "own_type" if field == "type" else field] = df.loc[mask, "txn_id"].map(patch)
         void = latest[(latest["field"] == "void") & (latest["value"].astype(str).str.upper() == "TRUE")]["txn_id"]
         df = df[~df["txn_id"].isin(set(void))]
     return df.reset_index(drop=True)

@@ -57,7 +57,8 @@ def lines(categorized, folks, care_categories, fsa_pattern=""):
     if rows is None or not care_categories:
         return pd.DataFrame(columns=LINE_COLUMNS)
     what = rows["type"] if "type" in rows else rows["category"]
-    rows = rows[what.isin(set(care_categories)) & (rows["era"] != "legacy")]
+    care = set(care_categories)
+    rows = rows[(what.isin(care) | rows["category"].isin(care)) & (rows["era"] != "legacy")]
     fsa = re.compile(fsa_pattern, re.IGNORECASE) if fsa_pattern else None
     whose = people.whose(folks)
     names = dict(zip(folks["person_id"], folks["name"]))

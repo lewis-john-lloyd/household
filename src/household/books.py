@@ -15,6 +15,7 @@ from . import (
     ingest,
     mortgage,
     owners,
+    linetypes,
     settings,
     sheets,
     taxuse,
@@ -101,6 +102,7 @@ def read_books(ledger: Spreadsheet) -> dict[str, Any]:
     effective = compute.mark_transfers(effective, transfers.paired_ids(paired))
     aliases = compute.latest(read_ledger(ledger, "category_aliases"), ["alias"])
     effective = compute.apply_aliases(effective, aliases)
+    parameters = settings.renamed(parameters, aliases)  # a setting that names a category follows its renaming
     return {
         "txns": txns,
         "effective": effective,
@@ -167,5 +169,9 @@ def categorize_books(books):
     # what each line is stays its type; who it was for becomes its line item (owners.py)
     household = settings.household(books["parameters"])
     out = owners.apply(out, books["decisions"], household, books["categories"]["category"])
+    # what each line was, where a person, its merchant or its category says (linetypes.py)
+    out = linetypes.apply(out, books["decisions"], household)
     # and what it is for, to the tax return, with whether a person marked it tax eligible (taxuse.py)
-    return taxuse.apply(out, books["decisions"], household)
+    out = taxuse.apply(out, books["decisions"], household)
+    # and a category counted under another since, wherever the steps above named it
+    return categorize.rename(out, books["aliases"])

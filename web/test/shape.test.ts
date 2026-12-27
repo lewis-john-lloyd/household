@@ -321,12 +321,12 @@ test("status counts a line with no owner yet as needing review, and says what th
     status.attention.map((a) => [a.label, a.count, a.action]),
     [
       ["line needs a category", 1, "review"],
-      ["lines need an owner", 7, "review"],
+      ["lines need a budget line", 7, "review"],
     ],
   );
   assert.equal(
     status.attention[0].note,
-    "3 questions: 0 merchants answered once for all their lines, 1 single line, 2 asking who something was for.",
+    "3 questions: 0 merchants answered once for all their lines, 1 single line, 2 asking which budget line.",
   );
   assert.match(status.attention[1].detail.join(" "), /7 lines of an owned type wait to be told who they were for \(7 hobby\)/);
 });
@@ -1764,7 +1764,7 @@ test("search sorts by any field, newest first among equals", () => {
   assert.deepEqual(by("oneOff", true)[0], "t2");
 });
 
-// hobby is a type filed under who it was for (owners.py): kids and family are who.
+// hobby is a type asks which budget line (owners.py): kids and family are who.
 const OWNED_LINES = [
   [
     "txn_id",
@@ -1829,7 +1829,7 @@ const HAPPENED = [
   ["fair", "Fair", "2026-08-01", 0, 0, "{}", "{}"],
 ];
 
-test("a line filed under who it was for carries what it is, how its owner was found and its event", () => {
+test("a line asks which budget line carries what it is, how its owner was found and its event", () => {
   const txns = shape.parseTransactions(OWNED_LINES, HAPPENED);
   const of = (id: string) => txns.filter((t) => t.id === id).map((t) => [t.category, t.type, t.amount, t.ownerBy, t.eventName]);
   assert.deepEqual(of("t1"), [["kids", "hobby", -30, "you", "The lake"]]);
@@ -1915,7 +1915,7 @@ test("search finds, groups and sorts by type and by event", () => {
   );
 });
 
-test("spending over time by type: what was filed under who it was for counts under what was bought", () => {
+test("spending over time by type: what was asks which budget line counts under what was bought", () => {
   const book = shape.budgetBook(
     [],
     [
@@ -1947,6 +1947,11 @@ test("spending over time by type: what was filed under who it was for counts und
   assert.deepEqual(by("category"), [["kids 90", "food 50", "hobby 20"], [160]]);
   assert.deepEqual(by("type"), [["hobby 80", "food 50", "kids 30"], [160]]); // the same total, cut another way
   assert.deepEqual(by("type", { withoutOneOffs: true }), [["food 50", "hobby 40", "kids 30"], [120]]);
+  // once the household keeps a list of types, what is none of them is untyped: one key, the same total
+  book.typeNames = ["hobby", "food"];
+  assert.deepEqual(by("type"), [["hobby 80", "food 50", "Untyped 30"], [160]]);
+  assert.deepEqual(by("category"), [["kids 90", "food 50", "hobby 20"], [160]]); // only the view by type changes
+  book.typeNames = [];
   // a book from before types has nothing to move
   const old = shape.budgetBook(
     [],

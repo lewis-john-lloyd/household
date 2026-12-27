@@ -272,7 +272,7 @@ def test_the_adults_and_birth_dates_come_from_the_households_people():
         {"person_id": "alex", "name": "Alex", "role": "adult", "birth_date": "", "recorded_at": "1"},
         {"person_id": "kit", "name": "Kit", "role": "child", "birth_date": "2001-02-03", "recorded_at": "1"},
     )
-    assert people.adults(folks) == ("sam", "alex")  # the dated first
+    assert people.adults(folks) == ("alex", "sam")
     assert people.birth_dates(folks) == {"sam": "1972-02-01", "kit": "2001-02-03"}
     assert people.adults(None) == () and people.birth_dates(None) == {}
 

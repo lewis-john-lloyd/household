@@ -48,9 +48,9 @@ def in_force(people):
 
 
 def adults(people):
-    """The ids of the adults who stand, lower case, in in_force's order."""
+    """The ids of the adults who stand, lower case, in name order (as the people on pay stubs are read)."""
     rows = in_force(people)
-    return tuple(rows.loc[rows["role"] == ADULT, "person_id"].str.lower())
+    return tuple(sorted(rows.loc[rows["role"] == ADULT, "person_id"].str.lower()))
 
 
 def birth_dates(people):

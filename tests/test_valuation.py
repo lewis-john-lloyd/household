@@ -146,7 +146,7 @@ def test_the_adults_are_the_households_people_else_the_people_on_pay_stubs():
             )
         ]
     )
-    assert v.adults(folks) == ("alex", "sam")  # the adults, the oldest first; a child is not one
+    assert v.adults(folks) == ("alex", "sam")  # the adults, by name; a child is not one
     assert v.adults(folks.iloc[0:0], pd.DataFrame([{"person": "sam"}, {"person": "alex"}])) == ("alex", "sam")
 
 

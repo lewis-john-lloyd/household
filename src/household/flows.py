@@ -84,6 +84,7 @@ SAVED = re.compile(r"401|403|457|\bhsa\b|\broth\b|retire|pension|\btsp\b|\bira\b
 PLANS = (("401", "401(k)"), ("403", "403(b)"), ("457", "457"), ("hsa", "HSA"))
 DETAIL = "detail"
 TYPE = "type"  # the category level with each line under what was bought, not who it was for
+UNTYPED = "untyped"  # the type level's node for every line nothing gives a type
 NO_STUB = "pay without a stub"
 GAINS, GAINS_KEPT = "capital gains", "capital gains (to savings)"
 LOSSES_FROM, LOSSES = f"{FROM_SAVINGS}: capital losses", "capital losses"
@@ -397,6 +398,10 @@ def build(paystubs, categorized, categories, equity_sales=None, kinds=None):
     kind = signed["type"].astype(str).str.strip() if "type" in signed else signed["category"]
     # the same spending by what was bought: a line filed under who it was for counts under its type (owners.py)
     by_type = signed.assign(category=kind.where(kind != "", signed["category"]))
+    # once the household keeps types, a line nothing gives a type is its own node there (linetypes.UNTYPED)
+    said = signed["type_by"].astype(str).str.strip() if "type_by" in signed else None
+    if said is not None and (said != "").any():
+        by_type = by_type.assign(category=by_type["category"].where(said != "", UNTYPED))
     by_type = by_type.groupby(["month", "category"], as_index=False)["amount"].sum()
     signed = signed.groupby(["month", "category"], as_index=False)["amount"].sum()
 

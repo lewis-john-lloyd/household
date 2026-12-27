@@ -1295,6 +1295,7 @@ test("lines between two days: these categories', both days in, the most spent fi
       note: "",
       one_off: false,
       type: "",
+      typeBy: "",
       ownerBy: "",
       event: "",
       eventName: "",
@@ -1859,6 +1860,10 @@ test("a line asks which budget line carries what it is, how its owner was found 
     "t3:kids",
   ]);
   assert.deepEqual(ids(shape.linesBetween(txns, "2026-03-01", "2026-03-31", ["kids"])), ["t1:kids", "t3:kids"]);
+  // "untyped" asks for the lines nothing gives a type, once any line has one
+  const said = txns.map((t) => ({ ...t, typeBy: t.type === "hobby" ? "merchant" : "" }));
+  assert.deepEqual(ids(shape.linesBetween(said, "2026-03-01", "2026-03-31", [], ["untyped"])), ["t3:household", "t4:food"]);
+  assert.deepEqual(ids(shape.linesBetween(old, "2026-03-01", "2026-03-31", [], ["untyped"])), []); // before types
 });
 
 test("the line page is given a split as it is written: by type, a part naming its own owner", () => {
@@ -1949,7 +1954,7 @@ test("spending over time by type: what was asks which budget line counts under w
   assert.deepEqual(by("type", { withoutOneOffs: true }), [["food 50", "hobby 40", "kids 30"], [120]]);
   // once the household keeps a list of types, what is none of them is untyped: one key, the same total
   book.typeNames = ["hobby", "food"];
-  assert.deepEqual(by("type"), [["hobby 80", "food 50", "Untyped 30"], [160]]);
+  assert.deepEqual(by("type"), [["hobby 80", "food 50", "untyped 30"], [160]]);
   assert.deepEqual(by("category"), [["kids 90", "food 50", "hobby 20"], [160]]); // only the view by type changes
   book.typeNames = [];
   // a book from before types has nothing to move

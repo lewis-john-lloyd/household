@@ -537,7 +537,7 @@ interface SpendOverTime {
   below: Record<string, number[]>; // key -> what came back beyond what was spent, per month
 }
 
-var UNTYPED = "Untyped"; // a view by type: every line nothing gives a type
+var UNTYPED = "untyped"; // a view by type: every line nothing gives a type (flows.UNTYPED in the engine)
 
 function spendingOverTime(
   book: BudgetBook,
@@ -678,8 +678,8 @@ function compileSearch(
         return [groups[line.category] || ""];
       case "recurring":
         return [line.recurringName, line.recurring];
-      case "type": // a split line answers to each of its parts' types too
-        return [line.type].concat(
+      case "type": // a split line answers to each of its parts' types too, and an untyped one to "untyped"
+        return [line.type].concat(line.typeBy ? [] : [UNTYPED]).concat(
           line.typeSplit
             ? line.typeSplit.split("; ").map(function (p) {
                 return p.slice(0, p.lastIndexOf(" "));

@@ -379,3 +379,20 @@ def test_a_share_sale_adds_only_its_gain_or_loss_and_the_proceeds_come_from_savi
     gains = flows.build(pd.DataFrame(), txns, cats, sales.assign(gain=["20", "5", "0", "0"]))
     assert edges(gains, "2026-06")[("capital gains", "capital gains (to savings)")] == 25.0
     assert edges(gains, "2026-06", "group")[("capital gains", "savings")] == 25.0
+
+
+def test_by_type_a_line_nothing_gives_a_type_is_untyped_once_any_line_has_one():
+    lines = [
+        txn(1, "2026-03-14", 2000.0, "pay", payee="ACME PAYROLL"),
+        txn(2, "2026-03-20", -60.0, "household"),
+        txn(3, "2026-03-21", -40.0, "food"),
+    ]
+    kept = frame(lines).assign(type=["pay", "restaurant", "food"], type_by=["", "merchant", ""])
+    spent = lambda df: {
+        t: a for (_, t), a in edges(df, "2026-03", "type").items() if t in ("restaurant", "untyped", "food")
+    }  # noqa: E731
+    assert spent(flows.build(pd.DataFrame(), kept, CATEGORIES)) == {"restaurant": 60.0, "untyped": 40.0}
+    # before the household keeps types, each line stands under its own name
+    before = kept.assign(type=["pay", "household", "food"], type_by="")
+    by_type = edges(flows.build(pd.DataFrame(), before, CATEGORIES), "2026-03", "type")
+    assert "untyped" not in {t for _, t in by_type} and {t for _, t in by_type} >= {"household", "food"}

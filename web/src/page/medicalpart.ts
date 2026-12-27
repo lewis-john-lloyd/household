@@ -874,6 +874,7 @@ function medicalEditor(d: MedicalPage, l: MedicalLine, before: MedicalLine, redr
           payee: l.payee,
           category: l.category.split(", ")[0],
           type: l.category.split(", ")[0],
+          typeBy: "",
           ownerBy: "",
           event: "",
           eventName: "",

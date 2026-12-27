@@ -177,6 +177,7 @@ interface Txn {
   note: string; // the line's note in the ledger
   one_off: boolean; // marked one-off: left out of recurring charges and budget averages
   type: string; // what was bought: the category itself unless the line is asks which budget line
+  typeBy: string; // how it got its type, "" when nothing gives it one (a split part: its line's, or its category)
   ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
   event: string; // the id of the event it is tagged with, or ""
   eventName: string; // that event's name (its id when the events tab doesn't list it)
@@ -256,6 +257,7 @@ function parseTransactions(values: unknown[][], happened: unknown[][] = []): Txn
       key: optional(v, "key"),
       note: optional(v, "note"),
       one_off: optional(v, "one_off").toUpperCase() === "TRUE",
+      typeBy: optional(v, "type_by"),
       ownerBy: optional(v, "owner_by"),
       event: optional(v, "event"),
       eventName: eventNames[optional(v, "event")] || optional(v, "event"),
@@ -268,7 +270,15 @@ function parseTransactions(values: unknown[][], happened: unknown[][] = []): Txn
         const part = piece.slice(0, cut);
         const kind = kinds[n] && kinds[n].lastIndexOf(" ") > 0 ? kinds[n].slice(0, kinds[n].lastIndexOf(" ")) : part;
         // an order's items are filed by what they are, so a part's items are its type's
-        out.push({ ...base, category: part, type: kind, amount: Number(piece.slice(cut + 1)) || 0, items: itemsIn(kind) });
+        const how = kind !== part ? "category" : base.typeBy;
+        out.push({
+          ...base,
+          category: part,
+          type: kind,
+          typeBy: how,
+          amount: Number(piece.slice(cut + 1)) || 0,
+          items: itemsIn(kind),
+        });
       });
     } else {
       out.push({ ...base, category, type: optional(v, "type") || category, amount: Number(amount) || 0, items: itemsIn(null) });
@@ -447,8 +457,10 @@ function transactionsFor(txns: Txn[], period: string, categories: string[], thro
 function linesBetween(txns: Txn[], from: string, to: string, categories: string[], types: string[] = []): Txn[] {
   const wanted = new Set(categories);
   const kinds = new Set(types); // lines by what was bought, whoever they are filed under
+  // "untyped" asks for the lines nothing gives a type, once any line has one (flows.UNTYPED)
+  const untyped = kinds.has("untyped") && txns.some((t) => t.typeBy);
   return txns
-    .filter((t) => (wanted.has(t.category) || kinds.has(t.type)) && t.date >= from && t.date <= to)
+    .filter((t) => (wanted.has(t.category) || kinds.has(t.type) || (untyped && !t.typeBy)) && t.date >= from && t.date <= to)
     .sort((a, b) => a.amount - b.amount || b.date.localeCompare(a.date));
 }
 
@@ -1408,6 +1420,7 @@ interface SearchLine {
   doc: string; // the file it came from, in the record store
   type: string; // what was bought: the category unless the line is asks which budget line
   typeSplit: string; // a split's parts by type, in the order of split
+  typeBy: string; // how it got its type: you, merchant, category, asked, or "" when it is untyped
   ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
   needsOwner: boolean; // of an owned type with no owner yet: open in review, though what it is has been decided
   event: string; // the name of the event it is tagged with, "" for none
@@ -1507,6 +1520,7 @@ function searchPage(
       doc: r.doc_id || "",
       type: r.type || r.category || "",
       typeSplit: r.type_splits || r.splits || "",
+      typeBy: r.type_by || "",
       ownerBy: r.owner_by || "",
       needsOwner: r.owner_by === "ask",
       event: r.event ? eventName[r.event] || r.event : "",

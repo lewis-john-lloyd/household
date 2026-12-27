@@ -5752,7 +5752,7 @@ test("cashflow and over time can be read by type: what was bought, whatever budg
     "window.__location = { parameter: { view: 'flows' } };" +
       "window.__answers.getPeriods = ['2001-03'];" +
       "window.__answers.getFlows = { rows: [], dropped: [], totals: [], summary: { income: [], other: [], taxes: [], benefits: []," +
-      " savings: [], deductions: [], went: [{ name: 'hobby', amount: 80 }], stock: [], through: [], earned: 0, stockTax: 0 } };" +
+      " savings: [], deductions: [], went: [{ name: 'hobby', amount: 80 }, { name: 'untyped', amount: 50 }], stock: [], through: [], earned: 0, stockTax: 0 } };" +
       "window.__answers.getLines = [];" +
       "window.__answers.getBudgetBook = { book: { targets: [], groups: { kids: 'family', food: 'living', hobby: 'fun' }, recurring: []," +
       " days: [['2001-03-01', 'kids', 90], ['2001-03-02', 'food', 50], ['2001-03-03', 'hobby', 20]], oneOffs: []," +
@@ -5773,6 +5773,16 @@ test("cashflow and over time can be read by type: what was bought, whatever budg
     ["2001-03-01", "2001-03-31", [], [], ["hobby"]],
   ]);
   assert.equal(await page.locator(".drawer button:has-text('Open its budget')").count(), 0); // a type has no budget of its own
+  await page.keyboard.press("Escape");
+  // what nothing gives a type is its own row, and opens its lines like any other
+  await page.evaluate(() => (window.__calls.length = 0));
+  await page.waitForSelector("#flow-summary :text-is('untyped')");
+  await page.click(
+    "#flow-summary button:has-text('untyped'), #flow-summary [role='button']:has-text('untyped'), #flow-summary tr:has-text('untyped')",
+  );
+  await page.waitForSelector(".drawer h2:text-is('Untyped')");
+  const asked = await page.evaluate(() => window.__calls.filter((c) => c.name === "getLines").map((c) => c.args[4]));
+  assert.deepEqual(asked, [["untyped"]]);
   await page.keyboard.press("Escape");
   await page.click("#flows-tabs button[data-tab='overtime']");
   await page.waitForSelector("#flows-overtime .spend-chart");

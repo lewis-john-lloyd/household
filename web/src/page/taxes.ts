@@ -1513,6 +1513,9 @@ var TAX_PART_NAMES: Record<string, string> = {
   "short-term": "Short-term",
   "long-term": "Long-term",
   estimate: "Your estimate",
+  books: "From the books",
+  "loan schedule": "The loan's schedule",
+  "tax bill": "The tax bill",
 };
 
 // What a projected line is made of: each part with whose it is and where it comes from, what they add up to, and
@@ -1681,12 +1684,8 @@ function addEstimate(year: string) {
   Object.keys((taxes && taxes.parts) || {}).forEach(function (k) {
     var at = k.indexOf("|");
     if (k.slice(0, at) !== year) return;
-    if (
-      taxes!.parts![k].some(function (p) {
-        return p.part === "estimate";
-      })
-    )
-      had[k.slice(at + 1)] = true;
+    // a figure with any part already has its source: an estimate, the books, a loan's schedule, a tax bill
+    if (taxes!.parts![k].length) had[k.slice(at + 1)] = true;
   });
   var open = TAX_ESTIMATES.filter(function (x) {
     return !had[x[0]];

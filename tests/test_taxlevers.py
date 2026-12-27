@@ -17,12 +17,12 @@ def named(rows, income):
 
 
 def year_of_stubs():
-    """Twenty paychecks, two vests, a bonus, and a stub paid two days after a vest that names neither."""
+    """Twenty paychecks, three vests, a bonus, and a taxable reimbursement."""
     extra = (
         vest_stub("2026-07-15", "v1")
         + vest_stub("2026-08-14", "v2")
         + named(vest_stub("2026-03-13", "b1", base=2_000.0), "Annual Bonus")
-        + named(vest_stub("2026-09-17", "v3", base=3_000.0), "Award")
+        + named(vest_stub("2026-09-17", "v3", base=3_000.0), "Stock Award")
         + named(vest_stub("2026-09-18", "s1", base=30.0), "Gym")
     )
     return pd.concat([stubs_through(20), pd.DataFrame(extra)], ignore_index=True)
@@ -37,30 +37,28 @@ def overview(facts=FACTS, sales=SALES, had=None):
     stubs = year_of_stubs()
     i, pos = projection.inputs_for(2026, stubs, sales, facts)
     flat, _ = projection.inputs_for(2026, stubs, sales, facts, {"stock_price": 0.0})
-    paid = taxlevers.one_off(2026, stubs, withholding.backtest(stubs), ["2026-09-15"])
+    paid = taxlevers.one_off(2026, stubs, withholding.backtest(stubs))
     plans = projection.elections(2026, stubs)
     table = taxlevers.table(2026, i, flat, None, pos, paid, had or {}, TARGETS, CATEGORIES, plans)
     return table.set_index("key"), i, flat, pos, paid
 
 
-def test_one_off_pay_is_a_vest_by_its_name_or_its_day_and_a_bonus_otherwise():
+def test_a_stub_says_which_one_off_pay_it_is_by_its_income_line():
     stubs = year_of_stubs()
-    paid = taxlevers.one_off(2026, stubs, withholding.backtest(stubs), ["2026-09-15"])
-    vests, bonus = paid[taxlevers.VESTS], paid[taxlevers.BONUS]
-    assert (vests["stubs"], vests["pay"], vests["wages"]) == (3, 13_000.0, 13_000.0)  # two named, one by its day
+    paid = taxlevers.one_off(2026, stubs, withholding.backtest(stubs))
+    vests, bonus, other = paid[taxlevers.VESTS], paid[taxlevers.BONUS], paid[taxlevers.OTHER]
+    assert (vests["stubs"], vests["pay"], vests["wages"]) == (3, 13_000.0, 13_000.0)
     assert vests["federal"] == 13_000 * 0.22 and vests["days"] == {"2026-07-15", "2026-08-14", "2026-09-17"}
-    assert (bonus["stubs"], bonus["pay"], bonus["by_person"]) == (
-        2,
-        2_030.0,
-        {"alex": 2_030.0},
-    )  # too small to be a vest
+    assert (bonus["stubs"], bonus["pay"], bonus["by_person"]) == (1, 2_000.0, {"alex": 2_000.0})
+    assert (other["stubs"], other["pay"]) == (1, 30.0)  # neither stock nor a bonus
     assert taxlevers.one_off(2025, stubs, withholding.backtest(stubs))[taxlevers.VESTS]["stubs"] == 0
 
 
 def test_what_one_off_pay_did_is_the_returns_worked_again_without_it():
     table, i, flat, pos, paid = overview()
-    assert table.index.tolist() == ["vests", "bonus", "capital_gains", "charity", "pre_tax"]
-    assert table["section"].tolist() == ["moved", "moved", "decide", "decide", "decide"]
+    assert table.index.tolist() == ["vests", "bonus", "other_pay", "capital_gains", "charity", "pre_tax"]
+    assert table["section"].tolist() == ["moved", "moved", "moved", "decide", "decide", "decide"]
+    assert table["label"].tolist()[:3] == ["Vests", "Bonus", "Other one-off pay"]
     base = taxlevers.owed(i, 2026)[0]
     to_come = sum(v["vest_wages_left"] for v in pos.values())
     assert to_come > 0 and table.loc["vests", "amount"] == round(13_000 + to_come)
@@ -68,12 +66,12 @@ def test_what_one_off_pay_did_is_the_returns_worked_again_without_it():
     assert without["wages"] == i["wages"] - 13_000 - to_come
     assert table.loc["vests", "effect"] == base - taxlevers.owed(without, 2026)[0]
     assert "on 3 vest days so far" in table.loc["vests", "note"] and "to come in" in table.loc["vests", "note"]
-    assert table.loc["bonus", "amount"] == 2_030
+    assert (table.loc["bonus", "amount"], table.loc["other_pay", "amount"]) == (2_000, 30)
     assert table.loc["bonus", "effect"] == base - taxlevers.owed(taxlevers.without(i, paid[taxlevers.BONUS]), 2026)[0]
     # the tax a bonus adds, less what was withheld on it, is what it moved
-    adds = table.loc["bonus", "effect"] + round(2_030 * 0.22)
+    adds = table.loc["bonus", "effect"] + round(2_000 * 0.22)
     assert (
-        f"It adds about {adds:,.0f} of tax, and {2_030 * 0.22:,.0f} was withheld on it." in table.loc["bonus", "note"]
+        f"It adds about {adds:,.0f} of tax, and {2_000 * 0.22:,.0f} was withheld on it." in table.loc["bonus", "note"]
     )
 
 

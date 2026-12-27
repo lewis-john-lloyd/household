@@ -5,7 +5,7 @@ Three kinds of figure reach a return, and only two of them belong on a page that
   fixed or capped     mortgage interest (the loan's schedule says it in January), property tax and state tax
                       (pinned by the cap), the deduction they add up to. They are lines of the return, and the
                       Return part shows them. Nothing here.
-  happens to you      pay that is no regular paycheck: a vest, a bonus. Its amount is not the household's to
+  happens to you      pay that is no regular paycheck: a vest, a bonus, a reimbursement. Its amount is not the household's to
                       choose, it is withheld at a flat rate that is seldom the rate it is taxed at, and so it is
                       most of why a year ends owing or owed. Section MOVED.
   yours to decide     what is sold (capital gains), what is given, what is put away before tax. Each says
@@ -17,12 +17,11 @@ What a thing does to the bottom line is never a rate looked up: both returns are
 with 1,000 more of it, and the difference in what is owed is the answer (owed). So a cap, a floor, a phase-out
 or a credit that turns on income is counted as the returns count it.
 
-one_off() finds the year's pay that is no regular paycheck on the stubs: a stub the withholding backtest calls
-supplemental, a vest when one of its income lines is named for stock (projection.VEST_PAY) or it was paid
-within a week of a vest (equity_vests) and names no bonus, otherwise a bonus or other one-off pay.
+one_off() finds the year's pay that is no regular paycheck on the stubs, and the stub says which it is: a stub
+the withholding backtest calls supplemental is a vest when it carries an income line named for stock
+(projection.VEST_PAY), a bonus when it carries one named a bonus (projection.BONUS_PAY), and other one-off pay
+(a taxable reimbursement, a gross-up, a prize) when it carries neither.
 """
-
-from datetime import date
 
 import pandas as pd
 
@@ -30,11 +29,9 @@ from . import giving, projection, tax, taxbook, taxdata, wisconsin
 
 COLUMNS = ["order", "section", "key", "label", "amount_label", "amount", "effect_label", "effect", "note"]
 MOVED, DECIDE, ALSO = "moved", "decide", "also"
-VESTS, BONUS = "vests", "bonus"
+VESTS, BONUS, OTHER = "vests", "bonus", "other_pay"
 STEP = 1000  # what "another" of a thing is
 PRICE_STEP = 10  # dollars a share, for what the share price does to the vests to come
-NEAR_A_VEST = 7  # days after a vest its pay stub may be dated
-BIG = 1000  # a stub paid near a vest is the vest's only when it is at least this much
 PRE_TAX_PLANS = (
     projection.ELECTIVE_PLAN,
     projection.HSA_PLAN,
@@ -60,11 +57,12 @@ def _blank():
     }
 
 
-def one_off(year, paystubs, backtest, vest_days=()):
-    """{VESTS: sums, BONUS: sums} of the year's pay that is no regular paycheck. Each: pay (its income lines),
-    wages (what of it is taxed), the federal, Wisconsin, state and Medicare tax withheld on it, its Medicare
-    wages, the stubs and pay days it came on, and its wages by person."""
-    out = {VESTS: _blank(), BONUS: _blank()}
+def one_off(year, paystubs, backtest):
+    """{VESTS: sums, BONUS: sums, OTHER: sums} of the year's pay that is no regular paycheck, each stub by the
+    income lines it carries. Each: pay (its income lines), wages (what of it is taxed), the federal, Wisconsin,
+    state and Medicare tax withheld on it, its Medicare wages, the stubs and pay days it came on, and its wages
+    by person."""
+    out = {VESTS: _blank(), BONUS: _blank(), OTHER: _blank()}
     if backtest is None or backtest.empty or paystubs is None or paystubs.empty:
         return out
     bt = backtest[(backtest["pay_date"].astype(str).str[:4] == str(year)) & (backtest["kind"] == "supplemental")]
@@ -72,16 +70,13 @@ def one_off(year, paystubs, backtest, vest_days=()):
         return out
     ids = paystubs["stub_id"].astype(str)
     by_stub = {k: g for k, g in paystubs[ids.isin(set(bt["stub_id"].astype(str)))].groupby(ids)}
-    vested = [date.fromisoformat(str(d)[:10]) for d in vest_days if str(d)[:4].isdigit()]
     for s in bt.to_dict("records"):
         stub = by_stub.get(str(s["stub_id"]))
         if stub is None:
             continue
-        paid = date.fromisoformat(str(s["pay_date"])[:10])
         stock = projection._current(stub, "income", contains=projection.VEST_PAY)
         bonus = projection._current(stub, "income", contains=projection.BONUS_PAY)
-        near = any(0 <= (paid - d).days <= NEAR_A_VEST for d in vested)
-        part = out[VESTS if stock > 0 or (not bonus and near and float(s["base"]) >= BIG) else BONUS]
+        part = out[VESTS if stock > 0 else BONUS if bonus > 0 else OTHER]
         part["pay"] += projection._current(stub, "income") or float(s["base"])
         part["wages"] += float(s["base"])
         part["federal"] += float(s["withheld"])
@@ -90,7 +85,7 @@ def one_off(year, paystubs, backtest, vest_days=()):
         part["medicare"] += projection._current(stub, "tax", contains=projection.MEDICARE)
         part["medicare_wages"] += projection._current(stub, "memo", ["Gross"]) or float(s["base"])
         part["stubs"] += 1
-        part["days"].add(paid.isoformat())
+        part["days"].add(str(s["pay_date"])[:10])
         who = str(s["person"])
         part["by_person"][who] = part["by_person"].get(who, 0.0) + float(s["base"])
     return out
@@ -166,7 +161,7 @@ def table(year, i, flat, up, pos, paid, had, targets, categories, plans, vests=N
             }
         )
 
-    # what happened: vests, then a bonus and other one-off pay
+    # what happened: vests, a bonus, and other one-off pay
     done = paid[VESTS]
     to_come = sum(v.get("vest_wages_left", 0.0) for v in pos.values())
     left = sum(v.get("vests_left", 0) for v in pos.values())
@@ -186,22 +181,15 @@ def table(year, i, flat, up, pos, paid, had, targets, categories, plans, vests=N
         if up is not None:
             note += f" Each {PRICE_STEP} a share on the vests to come {_does(owed(up, year)[0] - base)}."
         add(MOVED, VESTS, "Vests", "Pay this year", done["pay"] + to_come, "Moved the bottom line", effect, note)
-    extra = paid[BONUS]
-    if extra["wages"]:
+    for key, label in ((BONUS, "Bonus"), (OTHER, "Other one-off pay")):
+        extra = paid[key]
+        if not extra["wages"]:
+            continue
         effect = base - owed(without(i, extra), year)[0]
         note = f"On {extra['stubs']} pay stub{'' if extra['stubs'] == 1 else 's'}. " + _moved_note(
             effect, extra["federal"] + extra["wi"]
         )
-        add(
-            MOVED,
-            BONUS,
-            "Bonus and other one-off pay",
-            "Pay this year",
-            extra["pay"],
-            "Moved the bottom line",
-            effect,
-            note,
-        )
+        add(MOVED, key, label, "Pay this year", extra["pay"], "Moved the bottom line", effect, note)
 
     # what is still decided: sales, giving, what is put away before tax
     short = float(i.get("capital_gain_short", 0) or 0)

@@ -20,6 +20,9 @@ SETTINGS = {
     "target_refund": "The federal and Wisconsin refund to aim withholding at, in dollars (default 2000)",
     "planned_supplemental_rate": "The federal rate vests and bonuses are withheld at from now on (default 0.35)",
     "after_tax_401k_converts_to_roth": "TRUE when the 401(k) plan converts after-tax money to Roth on its own",
+    "property_tax_paid_next_year": "TRUE when a property tax bill is paid in the January after it is billed, so it "
+    "counts on the next year's return. Otherwise it counts in the year it is billed, as when a loan's escrow pays "
+    "it in December",
     "withholding_tolerance": "How far, in dollars, a projected refund may miss target_refund before the weekly "
     "email says so (default 500)",
     "views_url": "The views' web app link, for links in the weekly email",
@@ -56,9 +59,9 @@ SETTINGS = {
     "tax_care_categories": "The categories that are care for a child, separated by commas: their lines marked tax "
     "eligible count toward the dependent care credit (default: dcfsa_categories)",
     "tax_mortgage_interest_categories": "The categories that are mortgage interest paid, separated by commas, for "
-    "the year's tax figures as booked",
-    "tax_property_tax_categories": "The categories that are property tax paid, separated by commas, for the year's "
-    "tax figures as booked",
+    "a home with no loan schedule: a loan in loans gives the year's interest itself",
+    "tax_property_tax_categories": "The categories that are property tax paid, separated by commas, for a home "
+    "with no tax bill in property_taxes: a bill gives the year's tax itself",
     "tax_interest_categories": "The categories that are bank interest received, separated by commas, for the "
     "year's tax figures as booked",
     "owned_types": "The categories that say what was bought and not who it was for, separated by commas "

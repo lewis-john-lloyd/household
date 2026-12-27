@@ -7,11 +7,14 @@ projection uses a booked figure in place of a typed estimate wherever the books 
 figure the books have nothing for yet falls back to the estimate.
 
 budgeted() is the budget's side of one of them. The Taxes page's overview is taxlevers.py.
+
+home() is what the homes' own records say ahead of both: the loan schedule's interest for the whole year, and the
+tax bill. Neither waits on a category setting or a typed estimate, and neither runs behind the year.
 """
 
 import pandas as pd
 
-from . import care, categorize, giving, medical, settings, taxuse
+from . import care, categorize, giving, house, medical, mortgage, settings, taxuse
 
 TAXABLE = "taxable"
 
@@ -43,27 +46,76 @@ def _investment_income(activity, accounts, year):
     )
 
 
-def booked(year, categorized, params, decided, categories, activity, accounts, folks):
+BOOKS, LOAN, BILL = "books", "loan schedule", "tax bill"  # where a figure comes from (projection.working)
+
+
+def home(year, loans, events, properties, values, bills, params, today):
+    """{key: (amount, part, detail)}: what the homes' own records say of the year, ahead of the books' lines and
+    of any typed estimate. mortgage_interest is the loan schedule's interest for the year's payments on the
+    loans a home names, within the debt limit (mortgage.interest_paid): the whole year's, known in January.
+    real_estate_tax is the tax bill counted in the year (house.tax_paid), estimated from the assessment until
+    it is billed, in the year billed unless property_tax_paid_next_year is set."""
+    out = {}
+    if properties is None or properties.empty:
+        return out
+    ids = {i for prop in properties.to_dict("records") for i in house.loan_ids(prop)}
+    if ids and loans is not None and not loans.empty:
+        sched, _ = mortgage.schedule(loans, events, None, f"{year}-12")
+        known = mortgage.interest_paid(sched, loans, ids, year)
+        if known and known[1]:
+            counts, paid, payments, balance, limit = known
+            detail = f"the loan's schedule: the interest in the year's {payments} payment{'' if payments == 1 else 's'}"
+            if counts < paid:
+                detail += (
+                    f". {counts:,.0f} of {paid:,.0f} counts: the balance averages {balance:,.0f}, "
+                    f"and interest counts on the first {limit:,}"
+                )
+            out["mortgage_interest"] = (counts, LOAN, detail)
+    later = settings.value(params, "property_tax_paid_next_year").upper() == "TRUE"
+    known = house.tax_paid(house.taxes(properties, values, bills, today), year, later)
+    if known and known[0]:
+        amount, bill, basis = known
+        how = "as billed" if basis == "billed" else "estimated from the assessment until it is billed"
+        out["real_estate_tax"] = (
+            amount,
+            BILL,
+            f"the {bill} tax bill, {how}, less its special charges; it counts in {year}, "
+            + ("paid by the January due date" if later else "the year it is billed"),
+        )
+    return out
+
+
+def booked(year, categorized, params, decided, categories, activity, accounts, folks, homes=None):
     """{key: amount} for the year, only the keys the books have something for: charity, mortgage_interest,
     real_estate_tax, taxable_interest, ordinary_dividends and medical, and for dependent care care_paid,
-    care_expenses (what counts), care_unmarked and care_persons. Also "care_lines", the lines behind them."""
+    care_expenses (what counts), care_unmarked and care_persons. Also "care_lines", the lines behind them, and
+    "sources": {key: (part, detail)}, where each of the first five came from. homes: home(), whose figures
+    stand ahead of the books' lines."""
     household = settings.household(params)
     uses = taxuse.uses(household)
     rows = categorize.actual_rows(categorized) if categorized is not None and len(categorized) else None
-    out = {}
+    out, sources = {}, {}
     given = giving.deductible_total(giving.by_recipient(categorized, categories, decided), year)
     if given:
         out["charity"] = given
+        sources["charity"] = (BOOKS, "gifts in the books to recipients marked deductible")
     for key, use in (("mortgage_interest", taxuse.MORTGAGE_INTEREST), ("real_estate_tax", taxuse.REAL_ESTATE_TAX)):
-        spent = _spent(rows, uses[use], year)
-        if spent:
+        known = (homes or {}).get(key)
+        spent = None if known else _spent(rows, uses[use], year)
+        if known:
+            out[key], sources[key] = known[0], known[1:]
+        elif spent:
             out[key] = spent
+            sources[key] = (BOOKS, "the year's lines so far in " + ", ".join(sorted(uses[use])))
     interest, dividends = _investment_income(activity, accounts, year)
     interest = round(interest - (_spent(rows, uses[taxuse.INTEREST], year) or 0.0), 2)  # received, so money in
     if interest > 0:
         out["taxable_interest"] = interest
+        sources["taxable_interest"] = (BOOKS, "bank interest in the books and interest in taxable investment accounts")
     if dividends > 0:
         out["ordinary_dividends"] = dividends
+        sources["ordinary_dividends"] = (BOOKS, "dividends in taxable investment accounts")
+    out["sources"] = sources
     paid = _spent(rows, medical.categories(params), year)
     if paid:
         out["medical"] = paid

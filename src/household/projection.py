@@ -295,11 +295,16 @@ def _parts(out, part, detail, before):
             out["parts"].append({"key": key, "part": part, "amount": round(float(amount), 2), "detail": detail})
 
 
-def working(year, pos, sales, facts):
+def working(year, pos, sales, facts, booked=None):
     """Each projected line's parts (WORKING_COLUMNS): every person's and employer's wages and withholding so far
-    and still to come (employer_position), the year's capital gains by term, and the estimates the return uses
-    from return_facts, each with where it comes from."""
+    and still to come (employer_position), the year's capital gains by term, each figure the books or a home's
+    records gave (booked: taxbook.booked, its "sources"), and the estimates the return uses from return_facts,
+    each with where it comes from. An estimate a booked figure stands in for is not a part: it is not used."""
     out = []
+    used = {k: v for k, v in ((booked or {}).get("sources") or {}).items() if k in BOOKED and k in booked}
+    for key, (part, detail) in used.items():
+        row = {"key": key, "person": "", "employer": "", "part": part, "amount": round(float(booked[key]), 2)}
+        out.append({**row, "detail": detail})
     for (person, employer), p in pos.items():
         for part in p.get("parts", []):
             out.append({"person": person, "employer": employer, **part})
@@ -322,6 +327,8 @@ def working(year, pos, sales, facts):
         settled = tax.estimates_in_force(facts)
         est = settled[(settled["year"].astype(str) == str(year)) & (settled["kind"] == "estimate")]
         for r in est.to_dict("records"):
+            if str(r["key"]) in used:
+                continue
             doc, note = str(r.get("source_doc", "") or "").strip(), str(r.get("note", "") or "").strip()
             where = note if doc in ("", tax.FROM_VIEWS) else doc
             out.append(
@@ -546,7 +553,7 @@ def project(year, paystubs, sales, facts, comp_events=None, vests=None, booked=N
         if name == "as is":
             notes = [f"{p}/{e}: {n}" for (p, e), v in pos.items() for n in v["notes"]]
             notes += _wisconsin_notes(year)
-            parts = working(year, pos, sales, facts)
+            parts = working(year, pos, sales, facts, booked)
         if name == "as is":  # the forms show the year as it stands; scenarios differ only in their totals
             for order, row in enumerate(return_lines(i, r, w, year)):
                 detail.append({"scenario": name, "order": order, **row, "filed": filed.get(row["key"])})

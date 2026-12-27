@@ -142,6 +142,32 @@ def amortize(loan, events=None, through_month=None):
     return pd.DataFrame(rows, columns=COLUMNS), []
 
 
+# The most a home's loans can owe and still have all of their interest count on a joint return (IRC 163(h)(3)(F)):
+# 750,000 of debt taken on after December 15, 2017, and 1,000,000 where all of it is older.
+DEBT_LIMIT_FROM = "2017-12-16"
+DEBT_LIMIT = 750_000
+DEBT_LIMIT_OLDER = 1_000_000
+
+
+def interest_paid(sched, loans, loan_ids, year):
+    """(the interest that counts, the interest paid, the payments, the average balance, the limit) for the year
+    on the loans named, a home's own. The interest is the schedule's for the payments made in the year: all of
+    it counts while the loans' average balance over those months is within the limit, and the limit's share of
+    it otherwise (Publication 936's average balance method). None when the schedule has no payment that year."""
+    if sched is None or sched.empty:
+        return None
+    ids = {str(x) for x in loan_ids}
+    mine = sched[(sched["month"].astype(str).str[:4] == str(year)) & sched["loan_id"].astype(str).isin(ids)]
+    if mine.empty:
+        return None
+    paid = float(mine["interest"].sum())
+    balance = float(mine.groupby("loan_id")["balance"].mean().sum())
+    began = loans[loans["loan_id"].astype(str).isin(set(mine["loan_id"].astype(str)))]["originated"].astype(str)
+    limit = DEBT_LIMIT if (began.str[:10] >= DEBT_LIMIT_FROM).any() else DEBT_LIMIT_OLDER
+    share = min(1.0, limit / balance) if balance > 0 else 1.0
+    return round(paid * share, 2), round(paid, 2), len(mine), round(balance, 2), limit
+
+
 SPLIT_PREFIX = "loan_split:"  # loan_split:<loan_id> = the categories its payment splits into (split_payments)
 SPLIT_BY = "split by the loan schedule"  # what decided_by gains on a payment split_payments split
 

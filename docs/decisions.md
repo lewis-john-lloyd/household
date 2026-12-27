@@ -286,6 +286,8 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 
 **Care is asked, not inferred.** Whether care counts turns on why it was bought, which no category or payee says, so a care line counts only when a person marked it tax eligible (`taxuse.py`). An unmarked line is listed as waiting and is not counted either way.
 
+**A home's records come first.** Mortgage interest and property tax are not waited for in the books at all: the loan's schedule gives the whole year's interest in January, and the tax bill gives the tax (`taxbook.home`). They stand ahead of the books' lines and of a typed estimate, so neither a category setting nor an estimate is needed for a home whose loan and bill are in the ledger. A home loan with no row in `loans` adds nothing: the way to count it is to give it one.
+
 ## 20. Category, group and type are three things
 
 **Decision.** A category is the budget primitive: every line, or part of a split, sits in exactly one. A group is a set of categories. A type describes the thing bought and is independent of the category: a line has at most one, from itself, its merchant or its category (`linetypes.py`). The types are a short flat list the household keeps. A line nothing gives a type is untyped, and no one is asked.
@@ -302,4 +304,4 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 
 **How an effect is found.** Both returns are worked again without the pay, or with 1,000 more of the thing, and the difference in what is owed is the answer (`taxlevers.owed`). No marginal rate is looked up, so a floor, a cap, a phase-out and the loss limit count as the returns count them, and an effect of nothing is said as nothing.
 
-**Cost.** One-off pay is found by what a stub's income line is called and by the day it was paid (`taxlevers.one_off`), so a vest an employer names some other way, paid more than a week after it vested, reads as a bonus. Each effect is measured against the whole year as it stands, so the effects of two things do not add up exactly to the effect of both.
+**Cost.** Which one-off pay a stub is, the stub says: its income line is named for stock, or a bonus, or neither (`taxlevers.one_off`). The words that mean stock are a short list in `projection.VEST_PAY`, so an employer that calls a vest something else needs its word added. Each effect is measured against the whole year as it stands, so the effects of two things do not add up exactly to the effect of both.

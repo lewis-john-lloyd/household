@@ -3173,7 +3173,13 @@ test("a tax line's estimate is changed where it shows, as the whole figure in pl
   const page = await open(
     "window.__answers.getTaxes = " +
       JSON.stringify({
-        years: [{ year: "2001", filed: false, forms: { "Form 1040": [line("charity", "Gifts to charity", 50)] } }],
+        years: [
+          {
+            year: "2001",
+            filed: false,
+            forms: { "Form 1040": [line("charity", "Gifts to charity", 50), line("mortgage_interest", "mortgage interest", 70)] },
+          },
+        ],
         plan: [],
         accounts: [],
         notes: [],
@@ -3185,6 +3191,9 @@ test("a tax line's estimate is changed where it shows, as the whole figure in pl
           "2001|charity": [
             part("", "estimate", 30, "your estimate in return_facts: a"),
             part("", "estimate", 20, "your estimate in return_facts: b"),
+          ],
+          "2001|mortgage_interest": [
+            part("", "loan schedule", 70, "the loan's schedule: the interest in the year's 12 payments"),
           ],
         },
       }) +
@@ -3212,6 +3221,14 @@ test("a tax line's estimate is changed where it shows, as the whole figure in pl
   // a figure the year has no estimate for yet is added below the return; one it has is changed on its line
   const offered = await page.$$eval("#taxes-body .add-estimate select option", (os) => os.map((o) => o.value));
   assert.ok(offered.includes("taxable_interest") && !offered.includes("charity"));
+  // nor is one a loan's schedule already gives: its line says where it comes from, and has no estimate to change
+  assert.ok(!offered.includes("mortgage_interest") && offered.includes("real_estate_tax"));
+  await page.click("#taxes-body button.line-why:has-text('mortgage interest')");
+  const fromLoan = "#taxes-body tr.line-parts:has-text('loan')";
+  const loanRow = await page.textContent(fromLoan);
+  assert.match(loanRow, /The loan's schedule\$70\.00the loan's schedule: the interest/); // leak-guard: allow (made up)
+  assert.equal(await page.locator(fromLoan + " .estimate-control").count(), 0);
+  await page.click("#taxes-body button.line-why:has-text('mortgage interest')");
   await page.selectOption("#taxes-body .add-estimate select", "taxable_interest");
   await page.fill("#taxes-body .add-estimate input", "25");
   await page.click("#taxes-body .add-estimate button:has-text('Add it')");

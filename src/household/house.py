@@ -472,6 +472,23 @@ def taxes(properties, values, bills, today):
     return pd.DataFrame(rows, columns=TAX_COLUMNS)
 
 
+def tax_paid(taxed, year, next_year=False):
+    """(the property tax that counts as paid in the year, the tax year of the bill, "billed" or "estimated"),
+    from taxes(). A bill is issued in December for its own year: it counts in that year when it is paid then,
+    as a loan's escrow pays it, and in the next when it is paid by the January due date (next_year). What counts
+    is what was due less the bill's special charges, which are not tax. None when no home has that bill."""
+    if taxed is None or taxed.empty:
+        return None
+    bill = str(int(year) - 1 if next_year else int(year))
+    mine = taxed[taxed["tax_year"].astype(str) == bill]
+    if mine.empty:
+        return None
+    due = pd.to_numeric(mine["amount_due"], errors="coerce").fillna(0.0)
+    specials = pd.to_numeric(mine["specials"], errors="coerce").fillna(0.0)
+    amount = round(float((due - specials).clip(lower=0).sum()), 2)
+    return amount, bill, "estimated" if (mine["basis"] == "estimated").any() else "billed"
+
+
 def parcels(properties, values, today):
     """[{property_id, parcel, since}] for the homes owned today that have a parcel number: what the county
     check (assessor/code.js) looks up, from the year each was bought."""

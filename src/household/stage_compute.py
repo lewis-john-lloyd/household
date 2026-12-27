@@ -957,7 +957,13 @@ def _withholding_backtests(c: Compute, result, stubs, decisions):
 
 @timed
 def _booked(c: Compute, year, books, categorized):
-    """The year's tax figures as the books have them (taxbook.booked)."""
+    """The year's tax figures as the homes' records and the books have them (taxbook.home, taxbook.booked)."""
+    tables = {n: read_ledger(c.ledger, n) for n in ("properties", "property_values", "loans")}
+    props, pvals, _, loans, _ = house.frames(tables)
+    bills = read_ledger(c.ledger, "property_taxes")
+    homes = taxbook.home(year, loans, books.get("loan_events"), props, pvals, bills, books["parameters"], c.today)
+    for key, (amount, part, detail) in homes.items():
+        say(c.log, f"taxes {year}: {key} {amount:,.2f} from the {part} ({detail})")
     return taxbook.booked(
         year,
         categorized,
@@ -967,6 +973,7 @@ def _booked(c: Compute, year, books, categorized):
         read_ledger(c.ledger, "investment_activity"),
         books["accounts"],
         people.in_force(read_ledger(c.ledger, "people")),
+        homes,
     )
 
 
@@ -979,8 +986,7 @@ def _tax_overview(c: Compute, year, books, had, stubs, sales, facts, jobs, vests
         if vests and vests.get("price"):
             step = (vests["price"] + taxlevers.PRICE_STEP) / vests["price"]
             up, _ = projection.inputs_for(year, stubs, sales, facts, {"stock_price": step}, jobs, vests, had)
-    vested = read_ledger(c.ledger, "equity_vests")
-    paid = taxlevers.one_off(year, stubs, withholding.backtest(stubs), list(vested["vest_date"].astype(str)))
+    paid = taxlevers.one_off(year, stubs, withholding.backtest(stubs))
     table = taxlevers.table(year, i, flat, up, pos, paid, had, targets, books["categories"], plans, vests)
     sheets.replace_table(
         c.reports, schema.table(schema.REPORTS, "tax_overview"), table.assign(year=year, run_id=c.run_id)
@@ -1004,7 +1010,7 @@ def _tax_overview(c: Compute, year, books, had, stubs, sales, facts, jobs, vests
     by_key = table.set_index("key")
     moved = "; ".join(
         f"{k} {by_key.at[k, 'amount']:,.0f} moved the bottom line {by_key.at[k, 'effect']:+,.0f}"
-        for k in (taxlevers.VESTS, taxlevers.BONUS)
+        for k in (taxlevers.VESTS, taxlevers.BONUS, taxlevers.OTHER)
         if k in by_key.index
     )
     each = ", ".join(
@@ -1012,7 +1018,8 @@ def _tax_overview(c: Compute, year, books, had, stubs, sales, facts, jobs, vests
     )
     say(
         c.log,
-        f"tax overview {year}: {paid[taxlevers.VESTS]['stubs']} vest and {paid[taxlevers.BONUS]['stubs']} other one-off "
+        f"tax overview {year}: {paid[taxlevers.VESTS]['stubs']} vest, {paid[taxlevers.BONUS]['stubs']} bonus and "
+        f"{paid[taxlevers.OTHER]['stubs']} other one-off "
         f"pay stubs; {moved or 'no one-off pay'}; each {taxlevers.STEP:,} more: {each}",
     )
 

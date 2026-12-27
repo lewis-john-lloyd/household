@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from household import projection, schema, tax, taxbook, wisconsin
+from household import mortgage, projection, schema, tax, taxbook, wisconsin
 from test_care import HOUSE, line
 from test_projection import stubs_through
 
@@ -53,6 +53,12 @@ NONE = pd.DataFrame(columns=["proposal_key", "kind", "decided_at", "decision", "
 def test_booked_is_what_the_books_can_say_and_leaves_out_what_they_cannot():
     had = taxbook.booked(2013, LINES, PARAMS, NONE, CATEGORIES, ACTIVITY, ACCOUNTS, HOUSE)
     lines = had.pop("care_lines")
+    assert had.pop("sources") == {
+        "mortgage_interest": ("books", "the year's lines so far in household"),
+        "real_estate_tax": ("books", "the year's lines so far in misc"),
+        "taxable_interest": ("books", "bank interest in the books and interest in taxable investment accounts"),
+        "ordinary_dividends": ("books", "dividends in taxable investment accounts"),
+    }
     assert had == {
         "mortgage_interest": 900.0,
         "real_estate_tax": 300.0,
@@ -66,6 +72,7 @@ def test_booked_is_what_the_books_can_say_and_leaves_out_what_they_cannot():
     }  # no charity: no recipient is marked deductible
     assert lines["txn_id"].tolist() == ["t5", "t6"]
     assert set(taxbook.booked(2011, LINES, PARAMS, NONE, CATEGORIES, ACTIVITY, ACCOUNTS, HOUSE)) == {
+        "sources",
         "care_lines",
         "care_paid",
         "care_expenses",
@@ -99,3 +106,74 @@ def test_a_booked_figure_stands_in_for_the_estimate_and_care_earns_both_credits(
     without = wisconsin.wisconsin_return({**i, "wi_care_credit": 0, "federal_agi": federal["11a"]}, 2026)
     assert state["wi_care_credit"] == credit["wi"]
     assert without["wi_net_tax"] - state["wi_net_tax"] == credit["wi"]
+
+
+LOANS = pd.DataFrame(
+    [
+        {"loan_id": "home", "originated": "2012-06-15", "principal": "200000", "rate": "6", "term_months": "360"},
+        {"loan_id": "car", "originated": "2012-06-15", "principal": "20000", "rate": "6", "term_months": "60"},
+    ]
+).assign(lender="", escrow="")
+HOMES = pd.DataFrame([{"property_id": "willow", "purchased": "2012-06-15", "loan_ids": "home", "sold": ""}])
+VALUES = pd.DataFrame(columns=["as_of", "property_id", "source", "value", "note", "doc_id"])
+BILL = {"property_id": "willow", "assessed": "", "mill_rate": "", "total_taxes": "", "lottery_credit": ""}
+BILLS = pd.DataFrame(
+    [
+        BILL | {"tax_year": "2012", "specials": "20", "amount_due": "3020"},
+        BILL | {"tax_year": "2013", "specials": "30", "amount_due": "4030"},
+    ]
+).assign(first_dollar_credit="", school_levy_credit="", net_taxes="", doc_id="")
+
+
+def test_a_homes_own_records_say_the_years_interest_and_tax_ahead_of_the_books_and_an_estimate():
+    homes = taxbook.home(2013, LOANS, None, HOMES, VALUES, BILLS, PARAMS, "2013-03-01")
+    sched, _ = mortgage.schedule(LOANS[LOANS["loan_id"] == "home"], None, None, "2013-12")
+    interest = round(float(sched[sched["month"].str[:4] == "2013"]["interest"].sum()), 2)
+    # the whole year's interest on the home's loan, not the car's, known from the schedule in March
+    assert homes["mortgage_interest"] == (
+        interest,
+        "loan schedule",
+        "the loan's schedule: the interest in the year's 12 payments",
+    )
+    assert 11_000 < interest < 12_000
+    # the bill for the year, less its special charges, in the year it is billed
+    assert homes["real_estate_tax"][:2] == (4_000.0, "tax bill")
+    assert "the 2013 tax bill, as billed, less its special charges; it counts in 2013" in homes["real_estate_tax"][2]
+    later = pd.concat([PARAMS, PARAMS.iloc[:1].assign(key="property_tax_paid_next_year", value="TRUE")])
+    paid_in_january = taxbook.home(2013, LOANS, None, HOMES, VALUES, BILLS, later, "2013-03-01")["real_estate_tax"]
+    assert paid_in_january[0] == 3_000.0 and "the 2012 tax bill" in paid_in_january[2]
+    assert taxbook.home(2013, LOANS, None, HOMES.iloc[:0], VALUES, BILLS, PARAMS, "2013-03-01") == {}
+
+    # they stand ahead of the books' lines, and the return's working names them and drops the estimate
+    had = taxbook.booked(2013, LINES, PARAMS, NONE, CATEGORIES, ACTIVITY, ACCOUNTS, HOUSE, homes)
+    assert (had["mortgage_interest"], had["real_estate_tax"]) == (interest, 4_000.0)
+    assert (
+        had["sources"]["mortgage_interest"][0] == "loan schedule" and had["sources"]["ordinary_dividends"][0] == "books"
+    )
+    facts = pd.DataFrame(
+        [
+            {"year": "2013", "kind": "estimate", "key": "mortgage_interest", "person": "", "value": "5"},
+            {"year": "2013", "kind": "estimate", "key": "other_income", "person": "", "value": "7"},
+        ]
+    ).assign(source_doc="", note="")
+    parts = projection.working(2013, {}, None, facts, had)
+    said = {(r["key"], r["part"]): r["amount"] for r in parts.to_dict("records")}
+    assert said[("mortgage_interest", "loan schedule")] == interest and said[("real_estate_tax", "tax bill")] == 4_000
+    assert ("mortgage_interest", "estimate") not in said and said[("other_income", "estimate")] == 7
+    sales = pd.DataFrame(columns=["sale_date", "gain", "term"])
+    i, _ = projection.inputs_for(2026, stubs_through(2), sales, facts.assign(year="2026"), None, None, None, had)
+    assert (i["mortgage_interest"], i["real_estate_tax"]) == (interest, 4_000.0)
+
+
+def test_interest_counts_up_to_the_debt_limit_by_the_average_balance():
+    big = LOANS.iloc[:1].assign(principal="1000000")
+    sched, _ = mortgage.schedule(big, None, None, "2013-12")
+    counts, paid, payments, balance, limit = mortgage.interest_paid(sched, big, ["home"], 2013)
+    assert (payments, limit) == (12, 1_000_000) and counts == paid  # older debt: within the higher limit
+    newer = big.assign(originated="2018-06-15")
+    sched, _ = mortgage.schedule(newer, None, None, "2019-12")
+    counts, paid, payments, balance, limit = mortgage.interest_paid(sched, newer, ["home"], 2019)
+    assert limit == 750_000 and balance > limit and counts == round(paid * limit / balance, 2)
+    assert mortgage.interest_paid(sched, newer, ["home"], 2017) is None  # no payment that year
+    detail = taxbook.home(2019, newer, None, HOMES, VALUES, BILLS.iloc[:0], PARAMS, "2019-03-01")["mortgage_interest"]
+    assert f"{counts:,.0f} of {paid:,.0f} counts" in detail[2] and "counts on the first 750,000" in detail[2]

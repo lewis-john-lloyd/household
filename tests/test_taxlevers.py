@@ -3,7 +3,7 @@ of each thing still decided would do."""
 
 import pandas as pd
 
-from household import projection, taxlevers, withholding
+from household import care, projection, taxlevers, withholding
 from test_projection import stubs_through, vest_stub
 
 FACTS = pd.DataFrame(columns=["year", "kind", "key", "person", "value", "source_doc"])
@@ -105,21 +105,35 @@ def test_giving_counts_once_the_year_itemizes_and_a_loss_past_the_limit_saves_no
     assert booked.loc["care", "section"] == "also" and "600 of 800 paid counts as care" in booked.loc["care", "note"]
 
 
-def test_status_counts_the_years_care_lines_no_one_has_marked():
+def test_status_counts_the_years_care_lines_no_one_has_marked_and_lists_their_merchants():
     from types import SimpleNamespace
 
     from household import stage_compute
 
+    def line(txn, day, payee, key, amount, eligible=""):
+        return {"txn_id": txn, "date": day, "payee": payee, "key": key, "amount": amount, "eligible": eligible}
+
     lines = pd.DataFrame(
         [
-            {"txn_id": "t1", "date": "2026-03-01", "payee": "PAGE TURNER BOOKS", "amount": 60.0, "eligible": ""},
-            {"txn_id": "t2", "date": "2026-04-01", "payee": "PAGE TURNER BOOKS", "amount": 30.0, "eligible": ""},
-            {"txn_id": "t3", "date": "2026-04-02", "payee": "QUILL & INK", "amount": 50.0, "eligible": "yes"},
-            {"txn_id": "t4", "date": "2026-04-03", "payee": "QUILL & INK", "amount": -20.0, "eligible": ""},  # a refund
-            {"txn_id": "t5", "date": "2025-04-03", "payee": "QUILL & INK", "amount": 40.0, "eligible": ""},  # last year
+            # a bank's text that differs line by line is one merchant, by its key
+            line("t1", "2026-03-01", "PAGE TURNER BOOKS 0001", "PAGE TURNER", 60.0),
+            line("t2", "2026-04-01", "PAGE TURNER BOOKS 0002", "PAGE TURNER", 30.0),
+            line("t3", "2026-04-02", "QUILL & INK", "QUILL & INK", 50.0, "yes"),
+            line("t4", "2026-04-03", "QUILL & INK", "QUILL & INK", -20.0),  # a refund
+            line("t5", "2025-04-03", "QUILL & INK", "QUILL & INK", 40.0),  # last year
+            line("t6", "2026-05-01", "WILLOW ST", "", 10.0),  # no merchant: the line itself
         ]
     )
-    c = SimpleNamespace(log=[])
-    assert stage_compute._care_waiting(c, 2026, {"care_lines": lines}) == 2
+    said: list[str] = []
+    c = SimpleNamespace(log=lambda line: said.append(str(line)), things={})
+    assert stage_compute._care_waiting(c, 2026, {"care_lines": lines}) == 3
+    assert c.things["care_unmarked_lines"] == [
+        {"title": "PAGE TURNER", "detail": "2 lines, " + "$" + "90", "link": "merchant:PAGE TURNER"},
+        {"title": "WILLOW ST", "detail": "$" + "10", "link": "txn:t6", "date": "2026-05-01"},
+    ]
+    assert "3 of 2026's care lines" in said[-1] and "at 1 merchant: PAGE TURNER (2, 90)" in said[-1]
     assert stage_compute._care_waiting(c, 2026, {"care_lines": lines.iloc[2:3]}) == 0
     assert stage_compute._care_waiting(c, 2026, {}) == 0
+    # the lines that wait are the same ones wherever they are asked for
+    assert care.waiting(lines, 2026)["txn_id"].tolist() == ["t1", "t2", "t6"]
+    assert care.waiting(None, 2026).empty

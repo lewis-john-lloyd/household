@@ -64,6 +64,7 @@ interface MerchantAfter {
   swept: string; // the day its answer was given over its lines' own
   taxUse: string; // the use its lines are asked about for taxes ("care"), "" when none are
   taxEligible: string; // what was said of the merchant: yes, no or "" (not said)
+  taxWaiting: number; // the tax year's lines of its that wait to be marked, as of the last run
   type: string; // the type its lines are said to be, "" for none
   unrun: Unrun; // changed by an edit in hand
 }
@@ -95,6 +96,7 @@ function merchantsAfter(rows: Row[], edits: EditInHand[]): MerchantAfter[] {
     swept: "",
     taxUse: "",
     taxEligible: "",
+    taxWaiting: 0,
     type: "",
     unrun: "",
   });
@@ -118,6 +120,7 @@ function merchantsAfter(rows: Row[], edits: EditInHand[]): MerchantAfter[] {
       swept: r.swept || "",
       taxUse: r.tax_use || "",
       taxEligible: r.tax_eligible || "",
+      taxWaiting: Number(r.tax_waiting) || 0,
       type: r.type || "",
     };
   });

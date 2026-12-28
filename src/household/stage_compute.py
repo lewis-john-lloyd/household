@@ -12,6 +12,7 @@ from . import (
     allocation,
     budget,
     budget_checks,
+    care,
     categorize,
     checks,
     compute,
@@ -47,6 +48,7 @@ from . import (
     tax,
     taxbook,
     taxlevers,
+    taxuse,
     taxhistory,
     taxsources,
     transfers,
@@ -450,6 +452,15 @@ def _transfers(c: Compute, books):
         ]
     )
     waiting = lonely[~lonely["txn_id"].isin(answered)]  # a person's category or split answers one
+    c.things["transfers_unmatched"] = [  # each opens on its own page, where a category or a split answers it
+        {
+            "title": str(r["payee_raw"]),
+            "detail": f"{r['account_id']}, {logs.dollars(float(r['amount']), cents=True)}",
+            "link": f"txn:{r['txn_id']}",
+            "date": str(r["date"])[:10],
+        }
+        for r in waiting.to_dict("records")
+    ]
     say(
         log,
         f"transfers: {len(paired) - assumed} pairs between your accounts, {len(lonely)} transfer lines "
@@ -495,7 +506,10 @@ def _categories(c: Compute, books, categorized):
         )
     for problem in linetypes.problems(books["decisions"], household, books["categories"]["category"]):
         say(log, logs.warn(f"types: {problem}"))
-    known = merchants.table(categorized, books["decisions"])
+    folks = people.in_force(read_ledger(c.ledger, "people"))
+    known = merchants.table(
+        categorized, books["decisions"], tax_waiting=_care_lines_waiting(c, books, categorized, folks)
+    )
     sheets.replace_table(reports, schema.table(schema.REPORTS, "merchants"), known.assign(run_id=run_id))
     asked, same = int((known["answer"] == merchants.ASK).sum()), int((known["merged"] != "").sum())
     say(
@@ -503,7 +517,6 @@ def _categories(c: Compute, books, categorized):
         f"merchants: {len(known)} since {categorize.REVIEW_FROM}, {int((known['answer'] == merchants.EVERY).sum())} "
         f"with one answer for every line, {asked} asked line by line, {same} with other keys counted under them",
     )
-    folks = people.in_force(read_ledger(c.ledger, "people"))
     sheets.replace_table(reports, schema.table(schema.REPORTS, "people"), folks.assign(run_id=run_id))
     if len(folks):
         grown = int((folks["role"] == people.ADULT).sum())
@@ -1022,23 +1035,57 @@ def _vest_rates(c: Compute, year, books, stubs, vests):
     return len(off)
 
 
-def _care_waiting(c: Compute, year, had):
+def _tax_year(c: Compute):
+    """The year the taxes are worked for: the latest pay stub's, or this one before any stub."""
+    stubs = read_ledger(c.ledger, "paystubs")
+    paid = stubs["pay_date"].astype(str).max() if len(stubs) else ""
+    return int(paid[:4]) if paid[:4].isdigit() else int(c.today[:4])
+
+
+def _care_lines_waiting(c: Compute, books, categorized, folks):
+    """The tax year's care lines that wait to be marked (care.waiting), for the merchants' report: the same
+    lines the taxes count and Status asks about."""
+    household = settings.household(books["parameters"])
+    lines = care.lines(
+        categorized,
+        folks,
+        taxuse.uses(household)[taxuse.CARE],
+        settings.value(books["parameters"], "fsa_payee_pattern"),
+    )
+    return care.waiting(lines, _tax_year(c))
+
+
+def _care_waiting(c: Compute, year, had, decided=None):
     """How many of the year's care lines no one has marked tax eligible or not: each counts toward nothing until
-    it is, so Status asks (the count is in the run's summary), and the log says which merchants they are."""
-    lines = had.get("care_lines")
-    if lines is None or lines.empty:
-        return 0
-    paid = pd.to_numeric(lines["amount"], errors="coerce").fillna(0.0)
-    waiting = lines[(lines["date"].astype(str).str[:4] == str(year)) & (lines["eligible"] == "") & (paid > 0)]
+    it is, so Status asks (the count is in the run's summary) and lists the merchants they are at, each opening
+    in Books, Merchants, where one answer marks all its lines; a line with no merchant opens on its own page."""
+    waiting = care.waiting(had.get("care_lines"), year)
     if waiting.empty:
         return 0
-    by = paid[waiting.index].groupby(waiting["payee"].astype(str)).agg(["size", "sum"])
-    by = by.sort_values("sum", ascending=False, kind="stable")
-    said = ", ".join(f"{payee} ({int(n)}, {total:,.0f})" for payee, (n, total) in by.head(8).iterrows())
+    paid = pd.to_numeric(waiting["amount"], errors="coerce").fillna(0.0)
+    root = merchants.roots(decided)
+    keys = waiting["key"].astype(str) if "key" in waiting else pd.Series("", index=waiting.index)
+    at = keys.map(lambda k: root(k) if k else "")
+    by = paid.groupby(at).agg(["size", "sum"]).sort_values("sum", ascending=False, kind="stable")
+    c.things["care_unmarked_lines"] = [
+        {"title": key, "detail": f"{logs.counted(int(n), 'line')}, {logs.dollars(total)}", "link": f"merchant:{key}"}
+        for key, (n, total) in by.iterrows()
+        if key
+    ] + [
+        {
+            "title": str(r["payee"]),
+            "detail": logs.dollars(float(r["amount"])),
+            "link": f"txn:{r['txn_id']}",
+            "date": str(r["date"]),
+        }
+        for r in waiting[at == ""].to_dict("records")
+    ]
+    named = int((by.index != "").sum())
+    said = ", ".join(f"{key or 'no merchant'} ({int(n)}, {total:,.0f})" for key, (n, total) in by.head(8).iterrows())
     say(
         c.log,
-        f"care: {len(waiting)} of {year}'s care lines are not marked tax eligible or not, {paid[waiting.index].sum():,.0f} "
-        f"paid, at {len(by)} merchant{'' if len(by) == 1 else 's'}: {said}{', and more' if len(by) > 8 else ''}. "
+        f"care: {len(waiting)} of {year}'s care lines are not marked tax eligible or not, {paid.sum():,.0f} "
+        f"paid, at {logs.counted(named, 'merchant')}: {said}{', and more' if len(by) > 8 else ''}. "
         "Mark a merchant on Books, Merchants, or a line on its own page",
     )
     return len(waiting)
@@ -1122,7 +1169,7 @@ def _projection(c: Compute, result, books, stubs, jobs, facts, form_8949, catego
     plans = _elections(c, result, year, books, stubs, jobs)
     tax_elections = plans if year == int(c.today[:4]) else None
     _tax_overview(c, year, books, had, stubs, sales, facts, jobs, vests, targets, plans)
-    result["care_unmarked_lines"] = _care_waiting(c, year, had)
+    result["care_unmarked_lines"] = _care_waiting(c, year, had, books["decisions"])
     result["projection"] = dict(zip(lines["scenario"], lines["owe_or_refund"]))
     result["projection_year"] = year
     return tax_plan, tax_elections

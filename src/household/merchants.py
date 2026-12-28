@@ -46,20 +46,29 @@ COLUMNS = [
     "swept",
     "tax_use",
     "tax_eligible",
+    "tax_waiting",
     "type",
 ]
 OWN = ("you", "you, split")  # decided_by for a line with an answer of its own
 STANDING = ("your decision", categorize.ASKS_EACH)  # and for one the merchant's standing answer decides or asks
 
 
-def table(categorized, decided, review_from=categorize.REVIEW_FROM):
+def roots(decided):
+    """A function from a line's key to the merchant it is counted under (itself, unless a standing answer or a
+    merge names a merchant its key begins with), as table lists them."""
+    index = categorize._by_first_word(set(categorize.payee_decisions(decided)) | categorize.merchant_asks(decided))
+    return lambda key: categorize._longest_prefix(str(key), index) or str(key)
+
+
+def table(categorized, decided, review_from=categorize.REVIEW_FROM, tax_waiting=None):
     """The merchants, most lines first: COLUMNS for each. lines, total, first and last are its lines since
     review_from (transfers and the old books left out); open are those waiting in review, by_hand those with
     an answer of their own, by_answer those the merchant's standing answer decides or asks about (a rule or
     an order history may decide the rest); filed is what most of its lines are and decided how most were decided; merged the
     keys counted under it; swept the day its answer was given over its lines; tax_use the use its lines are
-    asked about for taxes (care), and tax_eligible what was said of the merchant (taxuse.py); type what its lines are said to be
-    (linetypes.py)."""
+    asked about for taxes (care), and tax_eligible what was said of the merchant (taxuse.py); tax_waiting how many
+    of the tax year's lines still wait to be marked (tax_waiting: those lines, care.waiting, each with its key);
+    type what its lines are said to be (linetypes.py)."""
     answered = categorize.payee_decisions(decided)
     asking = categorize.merchant_asks(decided)
     swept = categorize.merchant_sweeps(decided)
@@ -70,6 +79,11 @@ def table(categorized, decided, review_from=categorize.REVIEW_FROM):
     for key, root in categorize.merchant_merges(decided).items():
         under.setdefault(root, []).append(key)
     index = categorize._by_first_word(set(answered) | asking)
+    waits: dict[str, int] = {}
+    if tax_waiting is not None and len(tax_waiting):
+        for k in tax_waiting["key"].astype(str):
+            root = categorize._longest_prefix(k, index) or k
+            waits[root] = waits.get(root, 0) + 1
 
     def row(key, lines=None):
         out = {
@@ -81,6 +95,7 @@ def table(categorized, decided, review_from=categorize.REVIEW_FROM):
             "swept": swept.get(key, "")[:10],
             "tax_use": "",
             "tax_eligible": eligible.get(key, ""),
+            "tax_waiting": waits.get(key, 0),
             "type": kinds.get(key, ""),
             "filed": "",
             "lines": 0,

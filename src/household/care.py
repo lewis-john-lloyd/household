@@ -37,7 +37,7 @@ from . import categorize, people
 UNDER = 13
 LIMITS = (3_000, 6_000)  # one qualifying person, two or more
 WI_LIMITS = (10_000, 20_000)
-LINE_COLUMNS = ["txn_id", "date", "payee", "amount", "line_item", "person", "age", "eligible", "counts", "why"]
+LINE_COLUMNS = ["txn_id", "date", "payee", "key", "amount", "line_item", "person", "age", "eligible", "counts", "why"]
 
 
 def rate(agi, year):
@@ -94,6 +94,7 @@ def lines(categorized, folks, care_categories, fsa_pattern=""):
                 "txn_id": r["txn_id"],
                 "date": str(r["date"])[:10],
                 "payee": r["payee_raw"],
+                "key": str(r.get("key", "") or ""),  # its merchant, as Books, Merchants knows it
                 "amount": round(-amount, 2),
                 "line_item": r["category"],
                 "person": person,
@@ -104,6 +105,17 @@ def lines(categorized, folks, care_categories, fsa_pattern=""):
             }
         )
     return pd.DataFrame(out, columns=LINE_COLUMNS)
+
+
+def waiting(care_lines, year):
+    """The year's care lines no one has marked tax eligible or not, money paid out (a refund asks nothing): each
+    counts toward no credit until it is marked, itself or its merchant."""
+    if care_lines is None or care_lines.empty:
+        return pd.DataFrame(columns=LINE_COLUMNS)
+    paid = pd.to_numeric(care_lines["amount"], errors="coerce").fillna(0.0)
+    return care_lines[
+        (care_lines["date"].astype(str).str[:4] == str(year)) & (care_lines["eligible"] == "") & (paid > 0)
+    ]
 
 
 def year_facts(care_lines, folks, year):

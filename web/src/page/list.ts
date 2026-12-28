@@ -101,6 +101,75 @@ function listMatches<T>(item: T, filters: ListFilter[], fields: ListField<T>[]):
   });
 }
 
+// the fields of each part a card or a link can open already found
+function foundFields(tab: string): ListField<never>[] | null {
+  return tab === "review"
+    ? (REVIEW_FIELDS as ListField<never>[])
+    : tab === "merchants"
+      ? (MERCHANT_FIELDS as ListField<never>[])
+      : null;
+}
+
+/** "tab?field=value&field=value" as the part and what to find in it (a card's action, a link's find). */
+function foundPicks(where: string): { tab: string; picks: [string, string][] } {
+  var at = where.indexOf("?");
+  var picks: [string, string][] = [];
+  if (at >= 0)
+    where
+      .slice(at + 1)
+      .split("&")
+      .forEach(function (pair) {
+        var eq = pair.indexOf("=");
+        if (eq > 0) picks.push([decodeURIComponent(pair.slice(0, eq)), decodeURIComponent(pair.slice(eq + 1))]);
+      });
+  return { tab: at >= 0 ? where.slice(0, at) : where, picks: picks };
+}
+
+/**
+ * Set a part's bar to find just what is asked for: each pick a field of the part and a value (a choice's key, or
+ * words its text must hold). Whatever the bar held before goes, so the list is the things named and no others;
+ * a pick that names no field of the part, or no choice of the field, is left out.
+ */
+function listFind(tab: string, picks: [string, string][]) {
+  var fields = foundFields(tab);
+  if (!fields) return;
+  var filters: ListFilter[] = [];
+  picks.forEach(function (p) {
+    var f = listField(fields!, p[0]);
+    if (!f) return;
+    if (f.kind === "choice") {
+      var choice = (f.choices || []).filter(function (c) {
+        return c[0] === p[1];
+      })[0];
+      if (choice) filters.push({ field: f.key, kind: "choice", value: p[1], text: f.label, shown: choice[1] });
+    } else if (f.kind === "text") {
+      filters.push({ field: f.key, kind: "value", value: p[1], text: f.label, shown: p[1] });
+    }
+  });
+  listQueries[tab] = { filters: filters, groupBy: "", draft: "", typed: "" };
+}
+
+/**
+ * Open a part on what a card counts: "merchants?waiting=yes" is Books, Merchants with only the merchants whose
+ * lines wait, and choose names the one of them to open beside the list. A part that holds its own choice (Alerts)
+ * takes it from the same words; a part with nothing to find opens as it is.
+ */
+function openFound(where: string, choose?: string) {
+  var found = foundPicks(where);
+  findIn(found.tab, found.picks);
+  if (choose) selected[found.tab] = choose;
+  openEdit(found.tab);
+}
+
+/** What to find in a part, set before it is drawn: its bar's filters, or the choice a part keeps for itself. */
+function findIn(tab: string, picks: [string, string][]) {
+  if (picks.length) listFind(tab, picks);
+  if (tab === "alerts")
+    alertsUnchosenOnly = picks.some(function (p) {
+      return p[0] === "unchosen" && p[1] === "yes";
+    });
+}
+
 /** A list's field by its key. */
 function listField<T>(fields: ListField<T>[], key: string): ListField<T> | null {
   return (

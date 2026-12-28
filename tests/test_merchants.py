@@ -137,3 +137,13 @@ def test_the_list_says_how_each_merchant_is_decided_and_what_was_said_of_it():
     assert got.loc["BLUE PUMP", ["answer", "lines"]].tolist() == ["ask", 0]
     assert got.loc["PAGE TURNER", ["answer", "category", "lines"]].tolist() == ["every", "media", 0]
     assert merchants.table(out.iloc[0:0], None).columns.tolist() == merchants.COLUMNS
+    # the tax year's lines that wait to be marked are counted under the merchant each is listed with: a key that
+    # begins with a merchant's standing answer is that merchant's
+    assert got["tax_waiting"].tolist() == [0, 0, 0, 0]
+    waiting = pd.DataFrame({"key": ["QUILL & INK", "QUILL & INK 12", "ACME GROCER", "PAGE TURNER BOOKS", "WILLOW ST"]})
+    counted = merchants.table(out, decided, tax_waiting=waiting).set_index("key")["tax_waiting"]
+    assert counted.to_dict() == {"QUILL & INK": 2, "ACME GROCER": 1, "BLUE PUMP": 0, "PAGE TURNER": 1}
+    assert (
+        merchants.roots(decided)("PAGE TURNER BOOKS") == "PAGE TURNER"
+        and merchants.roots(None)("WILLOW ST") == "WILLOW ST"
+    )

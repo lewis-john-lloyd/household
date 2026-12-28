@@ -5264,10 +5264,10 @@ test("taxes open on the overview: the pay that moved the bottom line and what is
       "window.__answers.getMerchants = [" +
       "{ key: 'WILLOW ST', answer: 'every', category: 'kids', filed: 'kids', owner: '', lines: '4', total: '-600', first: '2001-01-01'," +
       "  last: '2001-06-09', open: '0', by_hand: '0', by_answer: '4', decided: 'your decision', merged: '', example: 'WILLOW ST CAMP', swept: ''," +
-      "  tax_use: 'care', tax_eligible: '' }," +
+      "  tax_use: 'care', tax_eligible: '', tax_waiting: '3' }," +
       "{ key: 'ACME GROCER', answer: 'every', category: 'food', filed: 'food', owner: '', lines: '9', total: '-90', first: '2001-01-01'," +
       "  last: '2001-06-09', open: '0', by_hand: '0', by_answer: '9', decided: 'your decision', merged: '', example: 'ACME GROCER 12', swept: ''," +
-      "  tax_use: '', tax_eligible: '' }];",
+      "  tax_use: '', tax_eligible: '', tax_waiting: '0' }];",
   );
   await page.click("#view-taxes");
   await page.waitForSelector("#taxes-body .tax-figure");
@@ -5293,9 +5293,17 @@ test("taxes open on the overview: the pay that moved the bottom line and what is
   await page.click("#taxes-body .subtabs button:text-is('Return')");
   assert.match(await page.textContent("#taxes-body"), /Federal, Form 1040/);
   await page.click("#taxes-body .subtabs button:text-is('Overview')");
-  // from the care row to the merchants, where one whose lines are care is marked; a grocer is not asked
+  // from the care row to the merchants whose care lines wait, not to every merchant; a grocer is not asked
   await page.click("#taxes-body button:has-text('Mark care merchants tax eligible')");
-  await page.waitForSelector("#edit:not([hidden]) .md-list .md-row");
+  await page.waitForSelector("#edit:not([hidden]) .md-list li:not([hidden]) .md-row");
+  const listed = () => page.$$eval(".md-list .md-row", (r) => r.filter((x) => x.offsetParent).map((x) => x.textContent));
+  assert.deepEqual(await page.$$eval(".md-head .search-chips .fchip", (c) => c.map((x) => x.textContent)), [
+    "Lines waitingTo mark for taxes",
+  ]);
+  assert.equal((await listed()).length, 1);
+  assert.match((await listed())[0], /^WILLOW ST.*3 lines to mark for taxes/);
+  await page.click(".md-head .search-chips .fchip button.x"); // every merchant again
+  assert.equal((await listed()).length, 2);
   await page.click(".md-row:has-text('ACME GROCER')");
   assert.equal(await page.$$eval(".md-detail h3", (h) => h.map((x) => x.textContent).includes("Tax eligible")), false);
   await page.click(".md-row:has-text('WILLOW ST')");
@@ -6294,5 +6302,125 @@ test("speed: every call is timed, the record and this visit's calls show under S
   await page.waitForSelector("#status-speed p:has-text('Nothing timed yet')");
   assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.name === "forgetSpeed").length), 1);
   assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("status: a card's button opens the things it counts, not the whole list they are in", async () => {
+  const merchant = (key, waiting, eligible) =>
+    `{ key: '${key}', answer: 'every', category: 'kids', filed: 'kids', owner: '', lines: '4', total: '-40', first: '2001-01-01', ` +
+    `last: '2001-06-09', open: '0', by_hand: '0', by_answer: '4', decided: 'your decision', merged: '', example: '${key} 12', swept: '', ` +
+    `tax_use: 'care', tax_eligible: '${eligible}', tax_waiting: '${waiting}' }`;
+  const question = (key, kind, example) =>
+    `{ key: '${key}', kind: '${kind}', lines: '1', total: '-10', first: '2001-03-01', last: '2001-03-01', accounts: 'card', ` +
+    `example: '${example}', guess: 'food', confidence: '0.4', answer: '', note: '', txn_ids: '${key}' }`;
+  const card = (key, label, count, action, items) =>
+    `{ key: '${key}', label: '${label}', count: ${count}, note: '', action: '${action}', flags: [], detail: [], items: ${items || "[]"} }`;
+  const page = await open(
+    OWNERS +
+      "window.__answers.getStatus.attention = [" +
+      card("review_open_lines", "lines need a category", 2, "review?asks=category") +
+      "," +
+      card("review_unowned_lines", "line needs a line item", 1, "review?asks=owner") +
+      "," +
+      card(
+        "care_unmarked_lines",
+        "care lines are not marked tax eligible or not",
+        5,
+        "merchants?waiting=yes",
+        "[{ title: 'WILLOW ST', detail: '3 lines, 30', link: 'merchant:WILLOW ST' }, { title: 'QUILL & INK', detail: '2 lines, 20', link: 'merchant:QUILL & INK' }]",
+      ) +
+      "," +
+      card("alerts_unassigned", "alert has no one to email", 1, "alerts?unchosen=yes") +
+      "];" +
+      "window.__answers.getMerchants = [" +
+      [
+        merchant("WILLOW ST", 3, ""),
+        merchant("QUILL & INK", 2, ""),
+        merchant("PAGE TURNER BOOKS", 0, ""),
+        merchant("BLUE PUMP FUEL", 4, "no"),
+      ].join(",") +
+      "];" +
+      "window.__answers.getEditor.review = [" +
+      [
+        question("ACME GROCER", "payee", "ACME GROCER 12"),
+        question("t7", "line", "BLUE PUMP FUEL"),
+        question("who:QUILL & INK", "owner", "QUILL & INK"),
+      ].join(",") +
+      "];" +
+      "window.__answers.getEditor.alerts = [" +
+      "{ key: 'review', section: 'Books upkeep', name: 'Review questions', title: '', detail: 'none waiting', link: '', show_from: '', show_until: '' }," +
+      "{ key: 'inbox', section: 'Books upkeep', name: 'Files in the inbox', title: '', detail: 'none waiting', link: '', show_from: '', show_until: '' }];" +
+      "window.__answers.getEditor.parameters = [{ key: 'alert_recipient:alex', value: 'alex@example.test', source: 'web' }," +
+      "{ key: 'alert_to:review', value: 'alex', source: 'web' }];",
+  );
+  await page.waitForSelector("#status-attention .attention");
+  const cardOf = (label) => `#status-attention .attention:has-text('${label}')`;
+  const listed = () =>
+    page.$$eval(".md-list .md-row", (r) =>
+      r.filter((x) => x.offsetParent).map((x) => x.querySelector("strong, .md-title")?.textContent || x.textContent),
+    );
+  const chips = () => page.$$eval(".md-head .search-chips .fchip", (c) => c.map((x) => x.textContent));
+  const back = () => page.click("#view-status");
+  // the lines that need a category: Review on the questions that ask for one
+  await page.click(cardOf("lines need a category") + " button:text-is('Answer these in Review')");
+  await page.waitForSelector("#edit:not([hidden]) .md-list li:not([hidden]) .md-row");
+  assert.deepEqual(await chips(), ["Asks forA category"]);
+  assert.equal((await listed()).length, 2);
+  await back();
+  // the line that needs a line item: the one question that asks which
+  await page.click(cardOf("line needs a line item") + " button:text-is('Answer these in Review')");
+  assert.deepEqual(await chips(), ["Asks forA line item"]);
+  assert.equal((await listed()).length, 1);
+  await back();
+  // the care lines: Merchants on the merchants whose lines wait; one already marked is not among them
+  await page.click(cardOf("care lines are not marked") + " button:text-is('Mark these merchants')");
+  await page.waitForSelector("#edit:not([hidden]) .md-list li:not([hidden]) .md-row");
+  assert.deepEqual(await chips(), ["Lines waitingTo mark for taxes"]);
+  assert.deepEqual((await listed()).map((t) => t.replace(/ ?(Every|Mostly).*/, "")).sort(), ["QUILL & INK", "WILLOW ST"]);
+  await back();
+  // a merchant named on the card opens beside those, ready to mark; marked, it leaves the list and stays open
+  await page.click(cardOf("care lines are not marked") + " ul.things button:has-text('QUILL & INK')");
+  await page.waitForSelector(".md-detail h2:text-is('QUILL & INK')");
+  assert.deepEqual(await chips(), ["Lines waitingTo mark for taxes"]);
+  const tax = "section.editor-section:has(> h3:text-is('Tax eligible'))";
+  await page.selectOption(tax + " select", "yes");
+  await page.click(tax + " button:text-is('Keep')");
+  assert.equal((await listed()).length, 1);
+  assert.match(await page.textContent(".md-detail .facts"), /Tax eligibleYes/);
+  await back();
+  // the alert with no one chosen: Alerts showing it alone, and every alert again when asked
+  await page.click(cardOf("alert has no one to email") + " button:text-is('Choose who gets them')");
+  await page.waitForSelector(".alert-row");
+  assert.deepEqual(await page.$$eval(".alert-row:not(.person) strong", (s) => s.map((x) => x.textContent)), [
+    "Files in the inbox",
+  ]);
+  assert.match(await page.textContent(".alerts-only"), /Showing only the 1 alert that had no one chosen/);
+  await page.click(".alerts-only button:text-is('Show every alert')");
+  assert.equal(await page.$$eval(".alert-row:not(.person)", (r) => r.length), 2);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("a link can say what to find in the part it opens", async () => {
+  const page = await open(
+    "window.__location = { parameter: { view: 'edit', tab: 'review', find: 'asks:owner' } };" +
+      OWNERS +
+      "window.__answers.getEditor.review = [" +
+      "{ key: 'ACME GROCER', kind: 'payee', lines: '1', total: '-10', first: '2001-03-01', last: '2001-03-01', accounts: 'card', example: 'ACME GROCER 12', guess: 'food', confidence: '0.4', answer: '', note: '', txn_ids: 't1' }," +
+      "{ key: 'who:QUILL & INK', kind: 'owner', lines: '1', total: '-10', first: '2001-03-01', last: '2001-03-01', accounts: 'card', example: 'QUILL & INK', guess: 'hobby', confidence: '', answer: '', note: '', txn_ids: 't2' }];",
+  );
+  await page.waitForSelector("#edit:not([hidden]) .md-list li:not([hidden]) .md-row");
+  assert.deepEqual(await page.$$eval(".md-head .search-chips .fchip", (c) => c.map((x) => x.textContent)), [
+    "Asks forA line item",
+  ]);
+  assert.equal(await page.$$eval(".md-list .md-row", (r) => r.filter((x) => x.offsetParent).length), 1);
+  // a field the part does not have finds nothing in particular: the whole list, no error
+  const other = await open(
+    "window.__location = { parameter: { view: 'edit', tab: 'review', find: 'colour:blue,asks:nobody' } };",
+  );
+  await other.waitForSelector("#edit:not([hidden])");
+  assert.deepEqual(other.errors, []);
+  assert.deepEqual(page.errors, []);
+  await other.close();
   await page.close();
 });

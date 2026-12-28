@@ -573,7 +573,7 @@ function drawTaxOverview(body: HTMLElement, year: TaxYear, figures: TaxFigure[])
         button(
           "Mark care merchants tax eligible",
           function () {
-            openEdit("merchants");
+            openFound("merchants?waiting=yes"); // the merchants whose care lines wait, not every merchant
           },
           "text",
         ),

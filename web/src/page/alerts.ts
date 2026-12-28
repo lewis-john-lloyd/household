@@ -141,6 +141,11 @@ function alertState(rows: Row[], now: string): { words: string; due: boolean } {
   return { due: false, words: "Nothing to do: " + first.detail };
 }
 
+// Opened from the card that counts them, the page shows only the alerts no one is chosen for: the ones it found
+// then, so that one stays in view while its people are chosen.
+var alertsUnchosenOnly = false;
+var alertsShown: string[] | null = null;
+
 function drawAlerts(body: HTMLElement) {
   var rows = editor!.alerts || [];
   var page = el("div", null, "alerts");
@@ -191,6 +196,30 @@ function drawAlerts(body: HTMLElement) {
         "note warn alerts-unchosen",
       ),
     );
+  if (alertsUnchosenOnly && !alertsShown) alertsShown = unchosen.slice();
+  if (!alertsUnchosenOnly) alertsShown = null;
+  if (alertsShown) {
+    var only = el("p", null, "support alerts-only");
+    only.appendChild(
+      document.createTextNode(
+        "Showing only the " +
+          alertsShown.length +
+          (alertsShown.length === 1 ? " alert" : " alerts") +
+          " that had no one chosen. ",
+      ),
+    );
+    only.appendChild(
+      button(
+        "Show every alert",
+        function () {
+          alertsUnchosenOnly = false;
+          redrawEditor();
+        },
+        "text",
+      ),
+    );
+    page.appendChild(only);
+  }
   ALERT_SECTIONS.concat(
     keys
       .map(function (k) {
@@ -201,7 +230,7 @@ function drawAlerts(body: HTMLElement) {
       }),
   ).forEach(function (section) {
     var mine = keys.filter(function (k) {
-      return byKey[k][0].section === section;
+      return byKey[k][0].section === section && (!alertsShown || alertsShown.indexOf(k) >= 0);
     });
     if (!mine.length) return;
     var box = el("section", null, "card alert-section");

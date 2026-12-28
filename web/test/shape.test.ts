@@ -320,8 +320,9 @@ test("status counts a line with no owner yet as needing review, and says what th
   assert.deepEqual(
     status.attention.map((a) => [a.label, a.count, a.action]),
     [
-      ["line needs a category", 1, "review"],
-      ["lines need a line item", 7, "review"],
+      // each opens Review on the questions it counts, not on all of them
+      ["line needs a category", 1, "review?asks=category"],
+      ["lines need a line item", 7, "review?asks=owner"],
     ],
   );
   assert.equal(
@@ -331,10 +332,16 @@ test("status counts a line with no owner yet as needing review, and says what th
   assert.match(status.attention[1].detail.join(" "), /7 lines of an owned type wait to be told who they were for \(7 hobby\)/);
 });
 
-test("status asks about care lines no one has marked tax eligible or not, and opens Merchants", () => {
+test("status asks about care lines no one has marked, lists their merchants, and opens Merchants on those", () => {
+  const things = {
+    care_unmarked_lines: [
+      { title: "PAGE TURNER", detail: "2 lines, 60", link: "merchant:PAGE TURNER" },
+      { title: "WILLOW ST", detail: "30", link: "txn:t9", date: "2001-02-03" },
+    ],
+  };
   const log: unknown[][] = [
     RUN_LOG[0],
-    ["r2", "2001-03-02T07:00:00+00:00", "compute", JSON.stringify({ care_unmarked_lines: 3 })],
+    ["r2", "2001-03-02T07:00:00+00:00", "compute", JSON.stringify({ care_unmarked_lines: 3, things })],
   ];
   const said =
     "care: 3 of 2001's care lines are not marked tax eligible or not, 90 paid, at 1 merchant: PAGE TURNER BOOKS (3, 90).";
@@ -342,9 +349,24 @@ test("status asks about care lines no one has marked tax eligible or not, and op
   const status = shape.parseStatus(log, notes, [], []);
   assert.deepEqual(
     status.attention.map((a) => [a.label, a.count, a.action]),
-    [["care lines are not marked tax eligible or not", 3, "merchants"]],
+    [["care lines are not marked tax eligible or not", 3, "merchants?waiting=yes"]],
   );
-  assert.match(status.attention[0].detail.join(" "), /PAGE TURNER BOOKS \(3, 90\)/);
+  // each merchant opens in Books, Merchants; a line with no merchant opens on its own page
+  assert.deepEqual(
+    status.attention[0].items.map((i) => [i.title, i.detail, i.link]),
+    [
+      ["PAGE TURNER", "2 lines, 60", "merchant:PAGE TURNER"],
+      ["WILLOW ST", "30", "txn:t9"],
+    ],
+  );
+  // a run from before the merchants were listed still says its sentence
+  const older = shape.parseStatus(
+    [RUN_LOG[0], ["r2", "2001-03-02T07:00:00+00:00", "compute", JSON.stringify({ care_unmarked_lines: 3 })]],
+    notes,
+    [],
+    [],
+  );
+  assert.match(older.attention[0].detail.join(" "), /PAGE TURNER BOOKS \(3, 90\)/);
 });
 
 test("status says when the receipt exporter last ran, and makes a card when it stopped or receipts did", () => {
@@ -405,9 +427,9 @@ test("the status page shows each stage's latest run, its lines in order, and wha
     status.attention.map((a) => [a.label, a.count, a.action]),
     [
       ["inbox file was not read", 1, ""],
-      ["lines need a category", 4, "review"],
+      ["lines need a category", 4, "review?asks=category"],
       ["download due", 1, ""],
-      ["transfers have no partner", 2, "review"],
+      ["transfers have no partner", 2, "review"], // Review, until a run lists the lines themselves on the card
     ],
   );
   const [unread, review, downloads, transfers] = status.attention;

@@ -239,6 +239,20 @@ var REVIEW_FIELDS: ListField<Row>[] = [
     },
   },
   {
+    key: "asks",
+    label: "Asks for",
+    hint: "a category, or which line item",
+    kind: "choice",
+    group: true,
+    choices: [
+      ["category", "A category"],
+      ["owner", "A line item"],
+    ],
+    of: function (r) {
+      return reviewWho(r) ? "owner" : "category";
+    },
+  },
+  {
     key: "kind",
     label: "Kind",
     hint: "a merchant, a single line, or which line item something belongs to",

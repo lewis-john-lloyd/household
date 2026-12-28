@@ -672,6 +672,7 @@ REPORTS = (
             "swept",
             "tax_use",
             "tax_eligible",
+            "tax_waiting",
             "type",
             "run_id",
         ),
@@ -697,7 +698,20 @@ REPORTS = (
     # every dependent care line and whether it counts (care.lines)
     Table(
         "care_lines",
-        ("txn_id", "date", "payee", "amount", "line_item", "person", "age", "eligible", "counts", "why", "run_id"),
+        (
+            "txn_id",
+            "date",
+            "payee",
+            "key",
+            "amount",
+            "line_item",
+            "person",
+            "age",
+            "eligible",
+            "counts",
+            "why",
+            "run_id",
+        ),
     ),
     # the household's people as they stand (people.in_force), adults first
     Table("people", ("person_id", "name", "role", "birth_date", "line_items", "run_id")),

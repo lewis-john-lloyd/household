@@ -241,6 +241,20 @@ function openFrom(location: PageLocation | null) {
   if (!p.view && (p.tab === "log" || p.tab === "speed")) setStatusTab(p.tab);
   // an editor part opens where it lives now: ?view=edit&tab=settings opens Setup's Settings
   if (p.tab && EDIT_HOME[p.tab] && p.tab !== "transaction" && (!p.view || p.view === "edit" || p.view === EDIT_HOME[p.tab])) {
+    // and on what the link says to find, as a card's button does: &find=waiting:yes, or kind:line,asks:category
+    if (p.find)
+      findIn(
+        p.tab,
+        p.find
+          .split(",")
+          .map(function (pair): [string, string] {
+            var at = pair.indexOf(":");
+            return [pair.slice(0, Math.max(at, 0)), pair.slice(at + 1)];
+          })
+          .filter(function (pick) {
+            return !!pick[0];
+          }),
+      );
     editTab = p.tab;
     setView("edit");
     return;

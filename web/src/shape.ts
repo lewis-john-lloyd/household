@@ -545,15 +545,17 @@ const RUN_NOTES_COLUMNS = ["run_id", "stage", "at", "n", "message"];
 // the lines that say more (what they start with, or a pattern), and what answers it: an Edit tab, or
 // "view:<view>" or "view:<view>/<part of it>"
 const CHECKS: [string, string, string, string | RegExp, string][] = [
-  ["review_open_lines", "line needs a category", "lines need a category", "categories since", "review"],
-  ["review_unowned_lines", "line needs a line item", "lines need a line item", "owners:", "review"],
+  // a card's action names where it is answered and, after "?", what to find there: the things the card counts,
+  // not the whole list (list.ts listFound)
+  ["review_open_lines", "line needs a category", "lines need a category", "categories since", "review?asks=category"],
+  ["review_unowned_lines", "line needs a line item", "lines need a line item", "owners:", "review?asks=owner"],
   // a vest withheld at another rate than the election in force that day (projection.vest_rate_checks)
   [
     "vest_rate_mismatches",
     "vest was withheld at another rate than elected",
     "vests were withheld at another rate than elected",
     "vest rate:",
-    "view:taxes",
+    "view:equity",
   ],
   // a care line counts toward no credit until someone says whether it was so a parent could work (taxuse.py)
   [
@@ -561,7 +563,7 @@ const CHECKS: [string, string, string, string | RegExp, string][] = [
     "care line is not marked tax eligible or not",
     "care lines are not marked tax eligible or not",
     "care:",
-    "merchants",
+    "merchants?waiting=yes",
   ],
   ["downloads_due", "download due", "downloads due", "coverage:", ""],
   [
@@ -630,7 +632,7 @@ const CHECKS: [string, string, string, string | RegExp, string][] = [
   ["mismatches", "legacy month disagrees", "legacy months disagree", "legacy check", ""],
   ["legacy_uncategorized", "legacy line has no category", "legacy lines have no category", "legacy check", ""],
   ["transfers_unmatched", "transfer has no partner", "transfers have no partner", "transfers:", "review"],
-  ["alerts_unassigned", "alert has no one to email", "alerts have no one to email", "alerts:", "alerts"],
+  ["alerts_unassigned", "alert has no one to email", "alerts have no one to email", "alerts:", "alerts?unchosen=yes"],
 ];
 const UNREAD = ["error", "unrecognized", "failed"]; // inbox file statuses that leave a file in the inbox
 // who decided a line (categorize.py's decided_by), in the breakdown's words; any other is an order history
@@ -932,7 +934,8 @@ function parseStatus(
         count,
         note,
         items,
-        action,
+        // a transfer with no partner opens on its own page from the card; Review, until a run has listed them
+        action: key === "transfers_unmatched" && items.length ? "" : action,
         flags: lines,
         detail: structured ? [] : lines,
       });

@@ -268,7 +268,12 @@ var CARD_ICON: Record<string, string> = {
 };
 var ACTION_LABEL: Record<string, string> = {
   review: "Answer in Review",
+  "review?asks=category": "Answer these in Review",
+  "review?asks=owner": "Answer these in Review",
+  "merchants?waiting=yes": "Mark these merchants",
   alerts: "Choose who gets them",
+  "alerts?unchosen=yes": "Choose who gets them",
+  "view:equity": "Open the elections",
   duplicates: "Settle duplicates",
   withholding: "Explain stubs",
   waiting: "See saved changes",
@@ -332,10 +337,11 @@ function attentionCard(a: Attention, waiting?: boolean) {
         }
       }
       var li = el("li");
-      if (i.link && /^(budget|charge|txn):/.test(i.link)) {
+      if (i.link && /^(budget|charge|txn|merchant):/.test(i.link)) {
         // a line item's check opens its drawer on the Budget page, where what it rests on is one click away; a
         // recurring charge opens its own drawer on the Recurring tab, its lines there to mark; a line of the
-        // ledger opens its own page, where its category is changed
+        // ledger opens its own page, where its category is changed; a merchant opens in Books, Merchants, beside
+        // the others the card counts
         var link = i.link;
         var go = button(
           "",
@@ -343,6 +349,10 @@ function attentionCard(a: Attention, waiting?: boolean) {
             var at = link.indexOf(":");
             if (link.slice(0, at) === "txn") {
               openTransaction(link.slice(at + 1));
+              return;
+            }
+            if (link.slice(0, at) === "merchant") {
+              openFound(a.action.indexOf("merchants") === 0 ? a.action : "merchants", link.slice(at + 1));
               return;
             }
             if (link.slice(0, at) === "charge") {
@@ -382,7 +392,7 @@ function attentionCard(a: Attention, waiting?: boolean) {
             setView(where[0]);
             return;
           }
-          openEdit(a.action);
+          openFound(a.action);
         },
         "filled",
       ),

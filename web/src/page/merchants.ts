@@ -51,8 +51,8 @@ var MERCHANT_FIELDS: ListField<MerchantAfter>[] = [
   },
   {
     key: "owner",
-    label: "For",
-    hint: "who its lines are for",
+    label: "Line item",
+    hint: "the line item its lines belong to",
     kind: "text",
     group: true,
     of: function (m) {
@@ -74,6 +74,16 @@ var MERCHANT_FIELDS: ListField<MerchantAfter>[] = [
     },
   },
   {
+    key: "waiting",
+    label: "Lines waiting",
+    hint: "this tax year's lines not yet marked tax eligible or not",
+    kind: "choice",
+    choices: [["yes", "To mark for taxes"]],
+    of: function (m) {
+      return merchantWaiting(m) ? "yes" : "";
+    },
+  },
+  {
     key: "amount",
     label: "Total",
     hint: "50, >50, <20 or 20..100 dollars",
@@ -83,6 +93,12 @@ var MERCHANT_FIELDS: ListField<MerchantAfter>[] = [
     },
   },
 ];
+
+/** How many of a merchant's lines of this tax year wait to be marked tax eligible or not: none once the merchant
+ * itself is marked, in hand or saved, since its answer is every such line's. */
+function merchantWaiting(m: MerchantAfter): number {
+  return m.taxEligible ? 0 : m.taxWaiting;
+}
 
 function merchantLines(m: MerchantAfter) {
   return (m.lines === 1 ? "1 line" : m.lines.toLocaleString("en-US") + " lines") + ", " + cents.format(m.total);
@@ -122,7 +138,10 @@ function drawMerchants(body: HTMLElement) {
             : m.filed
               ? "Mostly " + pretty(m.filed)
               : "";
-      return [how, merchantLines(m)].filter(Boolean).join(" · ");
+      var waits = merchantWaiting(m);
+      return [how, merchantLines(m), waits ? waits + (waits === 1 ? " line" : " lines") + " to mark for taxes" : ""]
+        .filter(Boolean)
+        .join(" · ");
     },
     section: function (m) {
       return MERCHANT_ANSWERS[m.answer] || MERCHANT_ANSWERS[""];

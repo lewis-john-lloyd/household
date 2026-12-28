@@ -35,8 +35,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from . import backup, ingest, logs, pdftext, schema, sheets, xlsx
-from .backup import RETRIES
+from . import backup, drivecalls, ingest, logs, pdftext, schema, sheets, xlsx
 from .clock import Clock
 from .parsers import ParseError, identify
 from .parsers import amazon, changes, google_takeout
@@ -57,10 +56,8 @@ def list_files(drive, folder_id, folders=False):
     """The files (or, with folders, the folders) directly in a folder, less the exporter's searches file."""
     op = "=" if folders else "!="
     query = f"'{folder_id}' in parents and trashed = false and mimeType {op} '{backup.FOLDER_MIME}'"
-    response = (
-        drive.files()
-        .list(q=query, fields="files(id,name,mimeType,size,properties)", pageSize=1000)
-        .execute(num_retries=RETRIES)
+    response = drivecalls.run(
+        drive.files().list(q=query, fields="files(id,name,mimeType,size,properties)", pageSize=1000), "listing a folder"
     )
     key, _ = SEARCHES_PROPERTY  # any file a script marks as its own (searches, parcels) is not an export
     return [
@@ -93,18 +90,19 @@ def write_receipt_searches(drive, searches):
     if len(payload) > SEARCHES_MAX:
         raise ValueError(f"the receipt searches come to {len(payload)} characters, over {SEARCHES_MAX}")
     key, value = SEARCHES_PROPERTY
-    found = (
-        drive.files()
-        .list(
+    found = drivecalls.run(
+        drive.files().list(
             q=f"properties has {{ key='{key}' and value='{value}' }} and trashed = false",
             fields="files(id)",
             pageSize=10,
-        )
-        .execute(num_retries=RETRIES)
-        .get("files", [])
-    )
+        ),
+        "finding a file a script keeps",
+    ).get("files", [])
     for f in found:
-        drive.files().update(fileId=f["id"], body={"description": payload}, fields="id").execute(num_retries=RETRIES)
+        drivecalls.run(
+            drive.files().update(fileId=f["id"], body={"description": payload}, fields="id"),
+            "filling a file a script keeps",
+        )
     return len(found)
 
 
@@ -118,16 +116,14 @@ def read_exporter_status(drive):
     import json
 
     key, value = STATUS_PROPERTY
-    found = (
-        drive.files()
-        .list(
+    found = drivecalls.run(
+        drive.files().list(
             q=f"properties has {{ key='{key}' and value='{value}' }} and trashed = false",
             fields="files(id,description)",
             pageSize=10,
-        )
-        .execute(num_retries=RETRIES)
-        .get("files", [])
-    )
+        ),
+        "finding a file a script keeps",
+    ).get("files", [])
     said = []
     for f in found:
         try:
@@ -161,18 +157,19 @@ def write_parcels(drive, homes):
     if len(payload) > SEARCHES_MAX:
         raise ValueError(f"the parcels come to {len(payload)} characters, over {SEARCHES_MAX}")
     key, value = PARCELS_PROPERTY
-    found = (
-        drive.files()
-        .list(
+    found = drivecalls.run(
+        drive.files().list(
             q=f"properties has {{ key='{key}' and value='{value}' }} and trashed = false",
             fields="files(id)",
             pageSize=10,
-        )
-        .execute(num_retries=RETRIES)
-        .get("files", [])
-    )
+        ),
+        "finding a file a script keeps",
+    ).get("files", [])
     for f in found:
-        drive.files().update(fileId=f["id"], body={"description": payload}, fields="id").execute(num_retries=RETRIES)
+        drivecalls.run(
+            drive.files().update(fileId=f["id"], body={"description": payload}, fields="id"),
+            "filling a file a script keeps",
+        )
     return len(found)
 
 
@@ -199,7 +196,7 @@ def download(drive, file_id):
     downloader = MediaIoBaseDownload(buffer, drive.files().get_media(fileId=file_id))
     done = False
     while not done:
-        _, done = downloader.next_chunk(num_retries=RETRIES)
+        _, done = drivecalls.patiently(downloader.next_chunk, "downloading a file")
     return buffer.getvalue()
 
 
@@ -210,7 +207,7 @@ def _move_request(drive, file_id, from_id, to_id, name):
 
 
 def move(drive, file_id, from_id, to_id, name):
-    _move_request(drive, file_id, from_id, to_id, name).execute(num_retries=RETRIES)
+    drivecalls.run(_move_request(drive, file_id, from_id, to_id, name), f"filing {name}")
 
 
 BATCH_LIMIT = 100  # Drive accepts up to 100 calls in one batch request
@@ -247,7 +244,9 @@ def move_all(drive, moves):
 
 
 def trash(drive, file_id):
-    drive.files().update(fileId=file_id, body={"trashed": True}, fields="id").execute(num_retries=RETRIES)
+    drivecalls.run(
+        drive.files().update(fileId=file_id, body={"trashed": True}, fields="id"), "putting a file in the trash"
+    )
 
 
 def is_zip(data):

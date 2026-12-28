@@ -45,10 +45,22 @@ flowchart TB
 | `ledgerio` | Opens the ledger and Reports, once for a whole run, and reads the ledger the way compute sees it |
 | `sheets` | A spreadsheet held for a run (`Book`): each tab read once, and a stage's Reports tables written together |
 | `fingerprints` | What a slow part rested on last time, so a run keeps what it made when nothing under it changed |
+| `drivecalls` | Every request to Drive: counted, timed, and asked again after a wait when Drive refuses for its rate limit |
 | `books` | The transactions as both stages reason about them |
 | `runlog` | What each stage prints, kept for the views' Status page |
 | `parsers/` | One module per kind of file: `sniff` says whether it is one, `parse` reads it |
 | `retirement/` | The retirement plan: model, Social Security, tax, simulation, reports, inputs |
+
+**Drive's rate limit.** Drive counts a request against the Google project a sign-in belongs to, and a notebook's
+sign-in shares its project with every other notebook, so a run that asks Drive a dozen things can be refused in
+a busy minute (403 `rateLimitExceeded`). A refusal is asked again after 2, 4, 8, 16, 32 and then 60 seconds, about
+four minutes in all, each wait a line in the run's log; a server error or a dropped connection is tried a few
+times. A run looks a folder up by its name once, and each stage's last line says what it asked of Drive and
+what it waited.
+
+**A day typed into the ledger.** Sheets keeps a typed date as a date cell, which reads back as a count of days.
+The ledger's date columns are read as days either way (`sheets.iso_date`), and so are the settings whose value is
+a day (`settings.DAY_SETTINGS`). A setting the engine cannot use is a warning.
 
 The rest of the package is the domain: categorization, budget, flows, investments, lots and wash sales,
 taxes by year and state, mortgage, homes. Each takes frames read from the ledger and returns frames for

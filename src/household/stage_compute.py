@@ -1276,7 +1276,7 @@ def _settings_and_receipts(c: Compute, params, result):
     exporter last said it finished a run (read from its status file)."""
     reports, run_id, log, session = c.reports, c.run_id, c.log, c.session
     for key, v, problem in settings.check(params):
-        say(log, f"settings: {key} {v!r} {problem}")
+        say(log, f"settings: {key} {v!r} {problem}", "WARN")  # a setting that can't be used leaves its part off
     searches = settings.receipt_searches(params)
     sheets.replace_table(reports, schema.table(schema.REPORTS, "receipt_searches"), searches.assign(run_id=run_id))
     say(

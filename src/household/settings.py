@@ -435,6 +435,27 @@ GROUPS = {
 GROUP_OF = {name: group for group, names in GROUPS.items() for name in names}
 
 
+DAY_SETTINGS = ("property_tax_paid", "hsa_established", "next_bonus_date", "owned_from")  # each value is a day
+
+
+def days_read(params, as_day):
+    """The parameters with each household setting that is a day read as one. A day typed into the Sheet is a
+    date cell there, which reads back as a count of days (46023) or as 1/1/2026; as_day (sheets.iso_date) makes
+    either YYYY-MM-DD, as the ledger's date columns are read. Before this such a setting was "not a date", and
+    what it turned on stayed off."""
+    if not len(params) or not {"jurisdiction", "key", "value"} <= set(params.columns):
+        return params
+    days = (params["jurisdiction"].astype(str) == "household") & params["key"].astype(str).str.split(":").str[0].isin(
+        DAY_SETTINGS
+    )
+    if not days.any():
+        return params
+    out = params.copy()
+    out["value"] = out["value"].astype(object)  # a column of numbers alone still takes a day's text
+    out.loc[days, "value"] = out.loc[days, "value"].map(as_day)
+    return out
+
+
 def household(params):
     """{key: value} of each household setting in force (the latest row per key), values stripped."""
     if params is None or params.empty:
@@ -575,7 +596,7 @@ def check(params):
                 out.append((key, v, "is not a rate from a day (vest_rate:YYYY-MM-DD = 0.22)"))
         elif base == "default_owner" and not re.fullmatch(r"[a-z][a-z0-9_]*", v):
             out.append((key, v, "is not a category name"))
-        elif base in ("property_tax_paid", "hsa_established", "next_bonus_date", "owned_from"):
+        elif base in DAY_SETTINGS:
             try:
                 date.fromisoformat(v)
             except ValueError:

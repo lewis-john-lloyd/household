@@ -245,6 +245,11 @@ def read_ledger(ledger: "Spreadsheet | LedgerView", name: str) -> Frame:
     """A ledger table: as written (a replaced row left out, for the tables in STANDS), or, read through a
     LedgerView, the way its reading asks."""
     if isinstance(ledger, LedgerView):
-        raw = sheets.read_table(ledger.ledger, schema.table(schema.LEDGER, name))
+        raw = _as_kept(name, sheets.read_table(ledger.ledger, schema.table(schema.LEDGER, name)))
         return ledger.reading.apply(name, schema.standing(name, raw))
-    return schema.standing(name, sheets.read_table(ledger, schema.table(schema.LEDGER, name)))
+    return schema.standing(name, _as_kept(name, sheets.read_table(ledger, schema.table(schema.LEDGER, name))))
+
+
+def _as_kept(name: str, raw: Frame) -> Frame:
+    """A table as read, a setting that is a day read as a day (settings.days_read)."""
+    return settings.days_read(raw, sheets.iso_date) if name == "parameters" else raw

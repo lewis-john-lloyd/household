@@ -34,7 +34,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from . import __version__, engine, inbox, ledgerio, logs, sheets
+from . import __version__, drivecalls, engine, inbox, ledgerio, logs, sheets
 from .kinds import Log, Session, StageResult
 
 SETTINGS_NAME = "engine_settings.json"
@@ -193,12 +193,18 @@ class RunLog:
             self.log("")
 
 
-def brief(name, result):
-    """One line saying what a stage did, from what it returned, and how often it asked Sheets when it says."""
+def brief(name, result, drive=None):
+    """One line saying what a stage did, from what it returned, how often it asked Sheets when it says, and
+    what it asked of Drive (with the wait, when Drive refused for its rate limit)."""
     r = result or {}
     said = _brief(name, r)
     asked = r.get("sheets_calls")
-    return said + (f"; Sheets asked {asked} times" if asked is not None and said else "")
+    drive_said = drivecalls.said(drive)
+    return (
+        said
+        + (f"; Sheets asked {asked} times" if asked is not None and said else "")
+        + (f"; {drive_said}" if drive_said and said else "")
+    )
 
 
 def _brief(name, r):
@@ -266,6 +272,7 @@ def _run(session: Session, folder_id: str, log: Log, run_id: str | None) -> Stag
     say = RunLog(log)
     started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     say(f"run: {run_id}, household {__version__}")
+    drivecalls.reset(say)  # a wait for Drive's rate limit is said in this log (no card: nothing to do about it)
     settings = read_settings(session.drive(), folder_id) or {}
     say(describe(settings), "INFO" if settings else "WARN")
     inv, budget, equity = (settings.get(k) for k in ("legacy_investments", "legacy_budget", "legacy_equity"))
@@ -315,6 +322,7 @@ def _run(session: Session, folder_id: str, log: Log, run_id: str | None) -> Stag
             say.at(name)
             say(f"{name}: stage {n} of {len(todo)}, {what}")
             began = say.elapsed()
+            drive_before = drivecalls.tally()
             say.inside = name in ("ingest", "compute")
             try:
                 out[name.replace(" ", "_")] = result = calls[name]()
@@ -332,7 +340,7 @@ def _run(session: Session, folder_id: str, log: Log, run_id: str | None) -> Stag
                 continue
             say.inside = False
             took = say.elapsed() - began
-            table.append((name, "done", took, brief(name, result)))
+            table.append((name, "done", took, brief(name, result, drivecalls.since(drive_before))))
             say(f"{name}: done in {_clock(took)}: {table[-1][3]}")
     finally:
         say.inside = False

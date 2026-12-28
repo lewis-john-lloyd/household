@@ -11,17 +11,23 @@ import io
 import json
 import zipfile
 
+from . import drivecalls
+
 FOLDER_MIME = "application/vnd.google-apps.folder"
-RETRIES = 5  # Google's client retries timeouts, dropped connections and 5xx with backoff
 
 
 def find_or_create_folder(drive, name, parent_id):
-    query = f"name = '{name}' and '{parent_id}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
-    found = drive.files().list(q=query, fields="files(id)").execute(num_retries=RETRIES).get("files", [])
-    if found:
-        return found[0]["id"]
-    body = {"name": name, "mimeType": FOLDER_MIME, "parents": [parent_id]}
-    return drive.files().create(body=body, fields="id").execute(num_retries=RETRIES)["id"]
+    """A folder's id by its name and parent, made when there is none. A run looks each one up once."""
+
+    def find():
+        query = f"name = '{name}' and '{parent_id}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
+        found = drivecalls.run(drive.files().list(q=query, fields="files(id)"), f"finding {name}").get("files", [])
+        if found:
+            return found[0]["id"]
+        body = {"name": name, "mimeType": FOLDER_MIME, "parents": [parent_id]}
+        return drivecalls.run(drive.files().create(body=body, fields="id"), f"making {name}")["id"]
+
+    return drivecalls.remembered(("folder", name, parent_id), find)
 
 
 def upload_text(drive, name, parent_id, text, mime="text/csv"):
@@ -33,7 +39,7 @@ def upload_bytes(drive, name, parent_id, data, mime):
 
     media = MediaIoBaseUpload(io.BytesIO(data), mimetype=mime)
     body = {"name": name, "parents": [parent_id]}
-    return drive.files().create(body=body, media_body=media, fields="id").execute(num_retries=RETRIES)["id"]
+    return drivecalls.run(drive.files().create(body=body, media_body=media, fields="id"), f"uploading {name}")["id"]
 
 
 def to_csv(rows):

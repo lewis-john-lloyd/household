@@ -221,6 +221,20 @@ google.charts.setOnLoadCallback(function () {
   else load();
 });
 
+/** A link's find as picks: "field:value,field:value", each a field of the part and what it must be. A comma
+ * inside a value stays in it: only a comma with a field's name and a colon after it starts the next pick. */
+function linkPicks(find: string): [string, string][] {
+  return find
+    .split(/,(?=[A-Za-z_]+:)/)
+    .map(function (pair): [string, string] {
+      var at = pair.indexOf(":");
+      return [pair.slice(0, Math.max(at, 0)), pair.slice(at + 1)];
+    })
+    .filter(function (pick) {
+      return !!pick[0];
+    });
+}
+
 // A link can open a page: ?view=taxes, ?view=budget&tab=recurring, ?view=edit&tab=review (the weekly email's
 // links do). Older links to tabs that became pages (Edit's budget lines, jobs, recurring) open the page.
 function openFrom(location: PageLocation | null) {
@@ -239,22 +253,18 @@ function openFrom(location: PageLocation | null) {
     budget.compare = defaultCompare(p.period);
   }
   if (!p.view && (p.tab === "log" || p.tab === "speed")) setStatusTab(p.tab);
+  // Search is a part of Books, whichever page a link names it under (the weekly email says edit, older links
+  // flows), and opens on the lines the link says to find: &find=status:waiting,decidedBy:waiting for a receipt
+  if (p.tab === "search" && (!p.view || p.view === "edit" || p.view === "flows" || p.view === "books")) {
+    if (p.find) findIn("search", linkPicks(p.find));
+    openPart("flows", "search");
+    return;
+  }
   // an editor part opens where it lives now: ?view=edit&tab=settings opens Setup's Settings
   if (p.tab && EDIT_HOME[p.tab] && p.tab !== "transaction" && (!p.view || p.view === "edit" || p.view === EDIT_HOME[p.tab])) {
     // and on what the link says to find, as a card's button does: &find=waiting:yes, or kind:line,asks:category
-    if (p.find)
-      findIn(
-        p.tab,
-        p.find
-          .split(",")
-          .map(function (pair): [string, string] {
-            var at = pair.indexOf(":");
-            return [pair.slice(0, Math.max(at, 0)), pair.slice(at + 1)];
-          })
-          .filter(function (pick) {
-            return !!pick[0];
-          }),
-      );
+    if (p.find) findIn(p.tab, linkPicks(p.find));
+    if (p.open) chooseIn(p.tab, p.open); // and on one thing in it: &open=<its key> (a setting, a merchant, a question)
     editTab = p.tab;
     setView("edit");
     return;
@@ -292,8 +302,8 @@ function openFrom(location: PageLocation | null) {
     })
   )
     retireView = p.tab;
-  // ?view=flows&tab=search (or overtime, table) opens that part of Where the money went
-  if (p.view === "flows" && ["sankey", "table", "overtime", "search"].indexOf(p.tab) >= 0) {
+  // ?view=flows&tab=table (or overtime) opens that part of Where the money went
+  if (p.view === "flows" && ["sankey", "table", "overtime"].indexOf(p.tab) >= 0) {
     openPart("flows", p.tab);
     return;
   }

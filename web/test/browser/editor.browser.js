@@ -5838,6 +5838,32 @@ test("search finds lines by type and event, and gives the lines found an owner a
   assert.match(await rowOf(1), /^KidsFamily, Hobby, part of The lake, by rule, changed, not saved$/); // as the run will file it
   await page.click("#flows-search .search-flash button");
   assert.deepEqual(await staged(page), []);
+  // a link (the weekly email's) opens Search on the lines it names, whatever their age and whichever page the
+  // link files Search under: here the lines that wait for one service's receipts
+  const waits = Object.assign({}, search, {
+    lines: search.lines.concat([
+      L("t4", "2025-06-01", -10, "WILLOW ST", "", { status: "waiting", decidedBy: "waiting for paypal" }),
+      L("t5", "2026-03-01", -5, "PAGE TURNER BOOKS", "", { status: "waiting", decidedBy: "waiting for venmo" }),
+    ]),
+  });
+  const linked = await open(
+    "window.__location = { parameter: { view: 'edit', tab: 'search', find: 'status:waiting,decidedBy:waiting for paypal' } };" +
+      OWNERS.replace(/2001-/g, "2026-") +
+      `window.__answers.getSearch = ${JSON.stringify(waits)};`,
+    { now: "2026-03-10T12:00:00Z" },
+  );
+  await linked.waitForSelector("#flows-search .search-table");
+  assert.equal(await linked.getAttribute("#view-books", "aria-pressed"), "true"); // Search is a part of Books
+  assert.deepEqual(
+    await linked.$$eval("#flows-search tr.search-row", (r) =>
+      r.map((x) => x.getAttribute("data-txn") || x.textContent.match(/WILLOW ST|PAGE TURNER|QUILL|ACME/)[0]),
+    ),
+    ["WILLOW ST"],
+  );
+  assert.match(await linked.textContent("#flows-search .search-chips"), /Decided bywaiting for paypal/);
+  assert.match(await linked.textContent("#flows-search .search-chips"), /Status.*Waiting/);
+  assert.deepEqual(linked.errors, []);
+  await linked.close();
   assert.deepEqual(page.errors, []);
   await page.close();
 });
@@ -6381,6 +6407,13 @@ test("status: a card's button opens the things it counts, not the whole list the
   // a merchant named on the card opens beside those, ready to mark; marked, it leaves the list and stays open
   await page.click(cardOf("care lines are not marked") + " ul.things button:has-text('QUILL & INK')");
   await page.waitForSelector(".md-detail h2:text-is('QUILL & INK')");
+  // on a phone it opens over the list, as if tapped there, and going back to Merchants later shows the list
+  await page.setViewportSize({ width: 412, height: 900 });
+  await back();
+  await page.click(cardOf("care lines are not marked") + " ul.things button:has-text('QUILL & INK')");
+  await page.waitForSelector(".md.showing .md-detail h2:text-is('QUILL & INK')");
+  assert.equal(await page.isVisible(".md-list"), false);
+  await page.setViewportSize({ width: 1280, height: 900 });
   assert.deepEqual(await chips(), ["Lines waitingTo mark for taxes"]);
   const tax = "section.editor-section:has(> h3:text-is('Tax eligible'))";
   await page.selectOption(tax + " select", "yes");
@@ -6414,6 +6447,15 @@ test("a link can say what to find in the part it opens", async () => {
     "Asks forA line item",
   ]);
   assert.equal(await page.$$eval(".md-list .md-row", (r) => r.filter((x) => x.offsetParent).length), 1);
+  // a link can name the one thing to open: a setting, shown over the list on a phone as if it had been tapped
+  const one = await open("window.__location = { parameter: { view: 'edit', tab: 'settings', open: 'target_refund' } };");
+  await one.setViewportSize({ width: 412, height: 900 });
+  await one.waitForSelector(".md.showing .md-detail h2:text-is('target_refund')");
+  assert.equal(await one.isVisible(".md-list"), false);
+  await one.click(".md-detail button:text-is('Back to the list')"); // and the list is a tap away
+  assert.equal(await one.isVisible(".md-list"), true);
+  assert.deepEqual(one.errors, []);
+  await one.close();
   // a field the part does not have finds nothing in particular: the whole list, no error
   const other = await open(
     "window.__location = { parameter: { view: 'edit', tab: 'review', find: 'colour:blue,asks:nobody' } };",

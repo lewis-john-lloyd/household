@@ -389,6 +389,13 @@ def test_a_line_that_waits_a_month_for_an_emailed_receipt_is_said_and_never_as_a
     every = nudges.build(date(2026, 11, 6), params(), coverage=coverage, everything=True).set_index("key")
     assert every.at["emailed_apple", "show_from"] == "2026-12-01"  # in the table with its date, for the script
     assert every.at["emailed_venmo", "detail"] == "no line has waited long for its emails"
+    # its link opens Search on those lines, not on every line
+    linked = nudges.build(
+        date(2026, 11, 6), params(views_url="https://views.example/exec"), coverage=coverage
+    ).set_index("key")
+    assert linked.at["emailed_paypal", "link"] == (
+        "https://views.example/exec?view=edit&tab=search&find=status:waiting,decidedBy:waiting%20for%20paypal"
+    )
 
 
 def test_receipts_that_should_have_come_and_did_not_are_said_once_there_are_a_few():
@@ -424,6 +431,22 @@ def test_receipts_that_should_have_come_and_did_not_are_said_once_there_are_a_fe
 def test_a_setting_that_cant_be_used_is_in_the_next_email():
     rows = nudges.build(date(2026, 11, 6), params(payroll_url="payroll.example"))
     assert rows[["group", "item", "show_from"]].values.tolist() == [["Fix a setting", "payroll_url", "2026-11-06"]]
+    # and its link opens that setting, not the list of them all
+    linked = nudges.build(
+        date(2026, 11, 6), params(payroll_url="payroll.example", views_url="https://views.example/exec")
+    )
+    assert linked["link"].tolist() == ["https://views.example/exec?view=edit&tab=settings&open=payroll_url"]
+
+
+def test_a_link_into_the_views_quotes_what_it_names():
+    at = params(views_url="https://views.example/exec?who=alex")
+    assert nudges._view(at, "edit", "settings", opened="alert_to:a b&c") == (
+        "https://views.example/exec?who=alex&view=edit&tab=settings&open=alert_to:a%20b%26c"
+    )
+    assert nudges._view(at, "edit", "merchants", find=(("waiting", "yes"), ("category", "caf\u00e9, bar"))) == (
+        "https://views.example/exec?who=alex&view=edit&tab=merchants&find=waiting:yes,category:caf%C3%A9%2C%20bar"
+    )
+    assert nudges._view(params(), "edit", "settings", opened="x") == ""  # no views to link to
 
 
 def test_a_budget_lifted_by_one_big_line_is_in_the_email_and_price_changes_stay_in_their_own_group():

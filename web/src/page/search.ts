@@ -25,6 +25,30 @@ var searchState = {
   cardOpen: null as boolean | null, // the Filters card open (shut on a phone until asked for)
 };
 
+/**
+ * Set Search to find just what a link asks for: each pick one of the bar's fields and a pattern its text must
+ * match, or `status` and one of its choices (open, decided, waiting). Whatever Search held before goes; a pick
+ * that names no field is left out. Every date, since the lines a link names can be any age.
+ */
+function searchFind(picks: [string, string][]) {
+  var query: SearchQuery = { text: {}, direction: "any", recurring: "any", oneOff: "any", split: "any", status: "any" };
+  picks.forEach(function (p) {
+    if (p[0] === "status" && (p[1] === "open" || p[1] === "decided" || p[1] === "waiting")) query.status = p[1];
+    else if (
+      SEARCH_BAR_FIELDS.some(function (f) {
+        return f.key === p[0] && f.kind === "text";
+      })
+    )
+      query.text[p[0] as SearchTextField] = p[1];
+  });
+  searchState.query = query;
+  searchState.range = { unit: "all", days: 90, end: "today" };
+  searchState.groupBy = "";
+  searchState.draft = "";
+  searchState.typed = "";
+  searchState.shown = SEARCH_PAGE;
+}
+
 // every field the lines found can be sorted by
 var SEARCH_SORTS: [string, string][] = [
   ["date", "Date"],

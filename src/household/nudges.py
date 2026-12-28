@@ -162,11 +162,26 @@ def alert_key(*parts):
     return "_".join(settings.symbol_key(p) for p in parts if str(p).strip())
 
 
-def _view(params, view, tab=""):
+def _quoted(text):
+    """Text as a value in a link: letters, digits and - _ . : as they are, every other byte as %XX."""
+    return "".join(
+        ch if ch.isascii() and (ch.isalnum() or ch in "-_.:") else "".join(f"%{b:02X}" for b in ch.encode())
+        for ch in str(text)
+    )
+
+
+def _view(params, view, tab="", find=(), opened=""):
+    """A link into the views: a page, a part of it, and within the part what the alert is about, so the link
+    lands on the things it names and not on the whole list they are in. find is the part's fields and what each
+    must be ((field, value) pairs: Search's status and decidedBy, Merchants' waiting); opened is the key of the
+    one thing to open (a setting)."""
     base = settings.link(params, "views_url")
     if not base:
         return ""
-    return f"{base}{'&' if '?' in base else '?'}view={view}" + (f"&tab={tab}" if tab else "")
+    link = f"{base}{'&' if '?' in base else '?'}view={view}" + (f"&tab={tab}" if tab else "")
+    if find:
+        link += "&find=" + ",".join(f"{_quoted(field)}:{_quoted(value)}" for field, value in find)
+    return link + (f"&open={_quoted(opened)}" if opened else "")
 
 
 def _deadline(params, key, plan_year):
@@ -318,7 +333,7 @@ def build(
             key,
             f"{v!r} {problem}; the weekly email leaves it out until it is fixed",
             today,
-            link=_view(params, "edit", "settings"),
+            link=_view(params, "edit", "settings", opened=key),  # the setting itself
             name="Settings that can't be used",
         )
 
@@ -354,7 +369,7 @@ def build(
                 ", ".join(unset),
                 "not set, so no FSA reimbursement is counted and every balance looks unclaimed",
                 date(today.year, 1, 1),
-                link=_view(params, "edit", "settings"),
+                link=_view(params, "edit", "settings", opened=unset[0]),  # the first of them, the rest beside it
                 name="Settings that can't be used",
             )
 
@@ -477,7 +492,10 @@ def build(
                 # its receipts come by email, so nothing is downloaded: what can need a person is a line that
                 # has waited a month for a receipt that may never come
                 emailed_key = alert_key("emailed", r["source"])
-                search = _view(params, "edit", "search")
+                # Search on the lines that wait for this service's receipts, not on every line
+                search = _view(
+                    params, "edit", "search", find=(("status", "waiting"), ("decidedBy", f"waiting for {r['source']}"))
+                )
                 line("emailed", emailed_key, called, "no line has waited long for its emails", search)
                 count = int(float(r.get("waiting_lines") or 0))
                 since = _day(r.get("waiting_since", ""))

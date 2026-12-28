@@ -157,13 +157,24 @@ function listFind(tab: string, picks: [string, string][]) {
 function openFound(where: string, choose?: string) {
   var found = foundPicks(where);
   findIn(found.tab, found.picks);
-  if (choose) selected[found.tab] = choose;
+  if (choose) chooseIn(found.tab, choose);
   openEdit(found.tab);
+}
+
+/** The parts whose chosen item is to stay over the list on a phone the next time they draw, and then no longer. */
+var listOpening: Record<string, boolean> = {};
+
+/** Choose one item of a part before it is drawn (a card's named thing, a link's open): it opens with the part,
+ * beside the list on a wide screen and over it on a phone, as if it had been tapped. */
+function chooseIn(tab: string, key: string) {
+  selected[tab] = key;
+  listOpening[tab] = true;
 }
 
 /** What to find in a part, set before it is drawn: its bar's filters, or the choice a part keeps for itself. */
 function findIn(tab: string, picks: [string, string][]) {
   if (picks.length) listFind(tab, picks);
+  if (tab === "search" && picks.length) searchFind(picks);
   if (tab === "alerts")
     alertsUnchosenOnly = picks.some(function (p) {
       return p[0] === "unchosen" && p[1] === "yes";
@@ -507,7 +518,8 @@ function masterDetail<T>(body: HTMLElement, opts: MasterDetail<T>) {
   if (chosen) {
     mark();
     show(chosen.item);
-    if (!opts.open) wrap.classList.remove("showing");
+    if (!opts.open && !listOpening[tab]) wrap.classList.remove("showing");
+    delete listOpening[tab]; // the once it was asked for
     // the chosen row (the next question, after an answer) brought into view within the list alone, the page left
     // where it is
     var top = chosen.li.offsetTop - list.offsetTop,

@@ -463,19 +463,3 @@ function linesOrSay(t: LineTables): unknown[][] {
   if (!t.categorized.length) throw new Error("The Reports categorized tab is empty: run compute first.");
   return t.categorized;
 }
-
-/** What the page's memory is checked against (code.ts getFresh): the runs Reports holds, and the saved change sets
- * that wait. */
-interface Fresh {
-  run: string;
-  saved: string;
-}
-
-/** Which runs a run log holds, as one word: each stage's run and when, in the log's order ("" for no log). */
-function runStamp(log: unknown[][]): string {
-  return log
-    .slice(1)
-    .map((r) => [r[2], r[0], r[1]].map((c) => String(c ?? "").trim()).join(":"))
-    .filter((r) => r !== "::")
-    .join("|");
-}

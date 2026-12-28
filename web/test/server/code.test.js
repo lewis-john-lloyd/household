@@ -133,10 +133,7 @@ function server({
         Values: {
           get: (_, name) => {
             sheetsCall(name);
-            // a tab, or its first columns ("run_log!A:C")
-            const [tab, range] = name.split("!");
-            const wide = range ? range.charCodeAt(2) - 64 : Infinity;
-            return { values: tabs[tab] && tabs[tab].map((r) => r.slice(0, wide)) };
+            return { values: tabs[name] };
           },
           batchGet: (_, { ranges }) => {
             sheetsCall(ranges.join(","));
@@ -671,35 +668,6 @@ test("the lines' tables come whole in one read, and the page answers from them a
   assert.throws(() => empty.context.getTransaction("t1"), /The Reports categorized tab is empty: run compute first\./);
   assert.throws(() => answers.getTransaction(empty.context.getLineTables().answer, "t1"), /run compute first/);
   assert.deepEqual(plain(empty.context.getLines("2001-03-01", "2001-03-31", ["food"], []).answer), []);
-});
-
-test("what a page's memory is checked against: the runs Reports holds, and the saved change sets that wait", () => {
-  const runLog = [
-    ["run_id", "computed_at", "stage", "detail"],
-    ["r1", "2026-01-31T00:00:00Z", "ingest", '{"long": "summary"}'],
-    ["r1", "2026-01-31T00:04:00Z", "compute", "{}"],
-  ];
-  const s = server({ runLog });
-  const fresh = () => JSON.parse(JSON.stringify(s.context.getFresh().answer));
-  const first = fresh();
-  assert.deepEqual(first, { run: "ingest:r1:2026-01-31T00:00:00Z|compute:r1:2026-01-31T00:04:00Z", saved: "" });
-  assert.deepEqual(s.reads.slice(-2), ["titles", "run_log!A:C"]); // the runs' names and times, not their summaries
-  assert.deepEqual(fresh(), first); // nothing ran, nothing saved: the same word
-  // a stage finishing changes the word, and nothing else about Reports does
-  runLog[2] = ["r2", "2026-02-01T00:04:00Z", "compute", "{}"];
-  assert.equal(fresh().run, "ingest:r1:2026-01-31T00:00:00Z|compute:r2:2026-02-01T00:04:00Z");
-  // a change set saved, from this page or another, and one discarded or filed by ingest
-  s.context.saveChanges([EDIT], ["transfer account: savings"], "req-a");
-  s.context.saveChanges([EDIT], ["transfer account: savings"], "req-b");
-  assert.equal(fresh().saved, "f1,f2");
-  s.context.discardWaiting("f1");
-  s.files[0].filed = true; // the fake lists a discarded file until it is filed, as it does for getWaiting
-  assert.equal(fresh().saved, "f2");
-  // before any run, and with no log at all
-  assert.equal(
-    JSON.parse(JSON.stringify(server({ runLog: [["run_id", "computed_at", "stage", "detail"]] }).context.getFresh().answer)).run,
-    "",
-  );
 });
 
 test("Reports' tab names are kept between calls, so a call makes one request; a tab made since is still found", () => {

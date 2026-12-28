@@ -828,18 +828,6 @@ function lineTables_(names: string[]): LineTables {
   };
 }
 
-/**
- * What a page that keeps what it read needs to know to tell whether any of it is out of date, and nothing more:
- * which runs Reports holds (run changes when a stage of the engine finishes and at no other time) and which of the
- * person's saved change sets still wait for a run (saved changes when one is saved or discarded, from this page or
- * another, and when ingest files one). A few cells and one listing of the views' own folder.
- */
-function getFresh(): Timed<Fresh> {
-  allow_();
-  const saved = (waitingFiles_() || []).map((f) => f.id).sort();
-  return timed_({ run: runStamp(hasTab_("run_log") ? readValues_("run_log!A:C") : []), saved: saved.join(",") });
-}
-
 /** The open lines a review question covers, to answer them one by one (shape.ts reviewLines); with who, the
  * lines waiting to be told who they were for. */
 function getReviewLines(key: string, who?: boolean): Timed<ReviewLine[]> {

@@ -12,9 +12,9 @@ const HTML = fs.readFileSync(path.join(__dirname, "..", "..", "dist", "index.htm
 
 // Every call is recorded in window.__calls and answered from window.__answers, at once unless window.__hold
 // names it: then it waits in window.__held until the test calls window.__release(name).
-// The page keeps what it reads (page/kept.ts), so a test that changes an answer after the page has read it says
-// that the engine ran: engineRan(page), below. The pages are not read in the background unless a test asks
-// (window.__warm = true in its setup), so a test's calls are the ones it made.
+// The page keeps what it reads until it is reloaded (page/kept.ts), so a test says what the server answers before
+// the page first asks. The pages are not read in the background unless a test asks (window.__warm = true in its
+// setup), so a test's calls are the ones it made.
 const FAKE = `
 window.__calls = []; window.__held = []; window.__hold = {}; window.__fail = {};
 // What the real google.script.run hands the page: a copy of the server's answer in which an object's property
@@ -96,7 +96,6 @@ function runner(ok, fail) {
                                                madeFolder: false, warning: window.__saveWarning || "" }
                                            : name === "getLineTables" && !window.__answers.getLineTables
                                              ? window.__lineTables(window.__answers.getSearch)
-                                           : name === "getFresh" && !window.__answers.getFresh ? { run: "compute:r1", saved: "" }
                                            : window.__answers[name];
         ok && ok(asSent(value));
       };
@@ -135,15 +134,6 @@ async function open(setup, { now } = {}) {
   await page.waitForFunction(() => window.__opened);
   page.errors = errors;
   return page;
-}
-
-// The engine ran: Reports hold a new run, and the page finds out the next time it looks (here, at once).
-async function engineRan(page, run = "compute:r2") {
-  await page.evaluate((run) => {
-    window.__answers.getFresh = { run: run, saved: (window.__answers.getFresh || {}).saved || "" };
-    checkFresh();
-  }, run);
-  await page.waitForFunction((run) => fresh.run === run && !fresh.asking, run);
 }
 
 async function changeSetting(page, key, value) {
@@ -6655,7 +6645,7 @@ test("kept: a thing is asked of the server once a visit, and the lines once for 
   await page.waitForSelector("#status-speed .speed-kept");
   assert.match(
     await page.textContent("#status-speed .speed-kept"),
-    /^Since this tab opened the pages asked for something \d+ times: \d+ answered at once from what the page had already read, \d+ sent to Google and timed below\. What the page has read is kept in this tab's memory and nowhere else; closing the tab drops it\.$/,
+    /^Since this tab opened the pages asked for something \d+ times: \d+ answered at once from what the page had already read, \d+ sent to Google and timed below\. What the page has read is kept in this tab's memory and nowhere else, until the tab is closed or reloaded: after the engine runs, reload to see the new run\.$/,
   );
   // nothing of the household's is kept by the browser: only the order of the tabs, as before
   const kept = await page.evaluate(() => ({ local: Object.keys(localStorage), session: sessionStorage.length }));
@@ -6664,110 +6654,61 @@ test("kept: a thing is asked of the server once a visit, and the lines once for 
   await page.close();
 });
 
-test("kept: after an engine run the page reads again, the saved changes with it, and the changes not saved stay", async () => {
+test("kept: what the page read stays until it is reloaded, and a reload reads the new run and the changes it applied", async () => {
   const before = [
     keptLine("t1", "2026-03-04", -30, "ACME GROCER", "food"),
     keptLine("t2", "2026-03-03", -20, "BLUE PUMP FUEL", "petrol"),
   ];
-  const page = await open(
+  const after = [
+    before[0],
+    keptLine("t2", "2026-03-03", -20, "BLUE PUMP FUEL", "misc"),
+    keptLine("t4", "2026-03-09", -5, "PAGE TURNER BOOKS", "misc"),
+  ];
+  const waiting =
+    "window.__answers.getWaitingEdits = [{ id: 'f9', savedAt: '2026-03-05T00:00:00Z', " +
+    "edits: [{ kind: 'line', txn_id: 't2', field: 'category', value: 'misc' }], texts: ['BLUE PUMP FUEL: Misc'] }];";
+  const setup = (lines, more) =>
     "window.__location = { parameter: { view: 'flows', tab: 'search' } };" +
-      KEPT_CATEGORIES +
-      `window.__answers.getSearch = ${JSON.stringify(keptBooks(before))};` +
-      "window.__answers.getWaitingEdits = [{ id: 'f9', savedAt: '2026-03-05T00:00:00Z', " +
-      "edits: [{ kind: 'line', txn_id: 't2', field: 'category', value: 'misc' }], texts: ['BLUE PUMP FUEL: Misc'] }];",
-    { now: "2026-03-10T12:00:00Z" },
-  );
+    KEPT_CATEGORIES +
+    `window.__answers.getSearch = ${JSON.stringify(keptBooks(lines))};` +
+    more;
+  const page = await open(setup(before, waiting), { now: "2026-03-10T12:00:00Z" });
   await page.waitForSelector("#flows-search .search-table");
-  const row = (payee) => page.textContent(`#flows-search .search-row:has-text('${payee}')`);
+  const row = (p, payee) => p.textContent(`#flows-search .search-row:has-text('${payee}')`);
   await page.waitForSelector("#waiting-count summary");
-  assert.equal(await page.textContent("#waiting-count summary"), "1 change waits for a run");
-  assert.match(await row("BLUE PUMP FUEL"), /Misc/); // the saved change, over the line as Reports has it
-  // a change made here and not saved
-  await page.click("#flows-search .search-row:has-text('ACME GROCER')");
-  await page.waitForSelector('dl.facts dt:has-text("Bank\'s text")');
-  await page.selectOption("form.edit select", "petrol");
-  await page.click("button:text-is('Keep category')");
-  await page.click("button:has-text('Back to Search')");
-  await page.waitForSelector("#flows-search .search-table");
-  assert.equal((await staged(page)).length, 1);
-  // looked at again within the minute: nothing is asked
-  const checks = await asked(page, "getFresh");
-  assert.equal(checks, 1); // once, as the page opened
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  assert.equal(await asked(page, "getFresh"), checks);
-  // the engine runs: it applies the saved change (the fuel is Misc in Reports now, and a line has come in), and
-  // the page, looked at again later, finds the new run
-  await page.evaluate(
-    (after) => {
-      window.__answers.getSearch = after;
-      window.__answers.getWaitingEdits = [];
-      window.__answers.getFresh = { run: "compute:r2", saved: "" };
-      fresh.asked = 0; // long ago
-      document.dispatchEvent(new Event("visibilitychange"));
-    },
-    keptBooks([
-      before[0],
-      keptLine("t2", "2026-03-03", -20, "BLUE PUMP FUEL", "misc"),
-      keptLine("t4", "2026-03-09", -5, "PAGE TURNER BOOKS", "misc"),
-    ]),
-  );
-  await page.waitForSelector("#flows-search .search-row:has-text('PAGE TURNER BOOKS')");
-  assert.equal(await page.textContent("#fresh-notice"), "The engine has run: this page has read its numbers again.");
-  assert.equal(await asked(page, "getLineTables"), 2);
-  assert.equal(await page.locator("#waiting-count summary").count(), 0); // nothing waits: the run applied it
-  assert.match(await row("BLUE PUMP FUEL"), /Misc/);
-  assert.doesNotMatch(await row("BLUE PUMP FUEL"), /saved|changed/i); // as Reports has it now, not as a change over it
-  // the change not saved is still in hand, and still drawn over its line
-  assert.equal((await staged(page)).length, 1);
-  assert.match(await row("ACME GROCER"), /Petrol.*changed, not saved/);
-  // asked by hand from Status, with no run since: said so, and nothing read again
+  assert.match(await row(page, "BLUE PUMP FUEL"), /Misc/); // the saved change, over the line as Reports has it
+  // the engine runs: Reports hold the fuel as Misc now and a line more, and no change set waits. The open page
+  // goes on showing what it read, looked at again or not, and asks no one
+  const calls = await page.evaluate(() => window.__calls.length);
+  await page.evaluate((after) => {
+    window.__answers.getSearch = after;
+    window.__answers.getWaitingEdits = [];
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  }, keptBooks(after));
   await page.click("#view-status");
-  await page.waitForSelector("#status-check");
-  await page.click("#status-check");
-  await page.waitForFunction(() => /^No run since/.test(document.querySelector("#fresh-notice").textContent));
-  assert.equal(await page.textContent("#fresh-notice"), "No run since this page read its numbers: they are the latest.");
-  assert.equal(await asked(page, "getLineTables"), 2);
+  await page.waitForSelector("#status-runs .chip");
   await page.click("#view-books");
   await page.click("#edit-tabs button:has-text('Search')");
   await page.waitForSelector("#flows-search .search-table");
-  // a run found while a field is in use is said, not sprung: the page reads again when told to
-  await page.click("#flows-search input.search-input");
-  await page.keyboard.type("gro");
-  await page.evaluate(
-    (after) => {
-      window.__answers.getSearch = after;
-      window.__answers.getFresh = { run: "compute:r3", saved: "" };
-      checkFresh();
-    },
-    keptBooks([before[0]]),
-  );
-  await page.waitForSelector("#fresh-notice button");
-  assert.equal(await page.textContent("#fresh-notice span"), "The engine has run since this page read its numbers.");
-  assert.equal(await page.inputValue("#flows-search input.search-input"), "gro"); // left as it was
-  assert.equal(await asked(page, "getLineTables"), 2);
-  await page.click("#fresh-notice button:text-is('Show the new run')");
-  await page.waitForFunction(() => document.querySelectorAll("#flows-search .search-row").length === 1);
-  assert.equal(await asked(page, "getLineTables"), 3);
-  // a change saved from another page of the views (the phone, say): the same run, one more change set waiting.
-  // The numbers are kept; only the saved changes are read again, and drawn over them
-  await page.evaluate(() => {
-    window.__answers.getFresh = { run: "compute:r3", saved: "f10" };
-    window.__answers.getWaitingEdits = [
-      {
-        id: "f10",
-        savedAt: "2026-03-10T00:00:00Z",
-        edits: [{ kind: "line", txn_id: "t1", field: "note", value: "x" }],
-        texts: ["ACME GROCER: a note"],
-      },
-    ];
-    document.activeElement.blur();
-    checkFresh();
-  });
-  await page.waitForSelector("#waiting-count summary");
+  assert.equal(await page.locator("#flows-search .search-row").count(), 2);
   assert.equal(await page.textContent("#waiting-count summary"), "1 change waits for a run");
-  assert.equal(await asked(page, "getLineTables"), 3);
+  assert.deepEqual(
+    await page.evaluate((n) => window.__calls.slice(n).map((c) => c.name), calls),
+    ["getStatus", "getWaiting", "getAppliedAnyway"], // Status, opened for the first time; nothing asked twice
+  );
   assert.deepEqual(page.errors, []);
   await page.close();
+  // reloaded: the page reads the new run, and the saved changes as they stand now, so the change the run applied
+  // is not drawn over the number that already holds it
+  const again = await open(setup(after, "window.__answers.getWaitingEdits = [];"), { now: "2026-03-10T12:00:00Z" });
+  await again.waitForSelector("#flows-search .search-row:has-text('PAGE TURNER BOOKS')");
+  assert.equal(await again.locator("#flows-search .search-row").count(), 3);
+  assert.match(await row(again, "BLUE PUMP FUEL"), /Misc/);
+  assert.doesNotMatch(await row(again, "BLUE PUMP FUEL"), /saved|changed/i);
+  assert.equal(await again.locator("#waiting-count summary").count(), 0);
+  assert.deepEqual(again.errors, []);
+  await again.close();
 });
 
 test("kept: the other pages are read in the background, one at a time and behind what a person asks for", async () => {

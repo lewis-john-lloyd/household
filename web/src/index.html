@@ -139,7 +139,6 @@
       .chip { gap: 8px; padding: 0 12px; border: 1px solid var(--outline-variant); color: var(--on-surface-variant); font-weight: 500; }
       .banner { display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-radius: 12px;
         background: var(--waiting-container); color: var(--on-surface); }
-      #fresh-notice { margin-bottom: 12px; justify-content: space-between; }
       .attention { display: grid; grid-template-columns: 40px 1fr; gap: 0 16px; align-content: start; }
       .attention .badge-icon { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center;
         background: var(--error-container); color: var(--on-error-container); }
@@ -1296,8 +1295,6 @@
       </nav>
     </header>
     <main>
-    <!-- said when the engine has run since the page read its numbers (kept.ts) -->
-    <div id="fresh-notice" class="banner" role="status" hidden></div>
     <!-- the parts of a page made of whole views (Pay, Wealth), above whichever of them is open -->
     <div id="group-tabs" class="subtabs" role="group" hidden></div>
     <section id="status">

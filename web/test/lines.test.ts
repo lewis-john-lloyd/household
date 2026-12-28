@@ -14,7 +14,7 @@ const compiled = [...PAGE_MODULES[1].matchAll(/"([\w.]+\.js)"/g)]
   .map((m) => readFileSync(join(__dirname, "..", "src", m[1]), "utf8"))
   .join("\n");
 type Tables = { categorized: unknown[][]; events: unknown[][]; editor_categories: unknown[][]; subscriptions: unknown[][] };
-const lines = new Function(`${compiled}\nreturn { LINE_ANSWERS, LINE_TABLES, runStamp };`)() as {
+const lines = new Function(`${compiled}\nreturn { LINE_ANSWERS, LINE_TABLES };`)() as {
   LINE_ANSWERS: {
     getSearch: (t: Tables) => {
       lines: { id: string; category: string; event: string }[];
@@ -27,7 +27,6 @@ const lines = new Function(`${compiled}\nreturn { LINE_ANSWERS, LINE_TABLES, run
     getLines: (t: Tables, from: string, to: string, categories: string[], groups: string[], types?: string[]) => { id: string }[];
   };
   LINE_TABLES: string[];
-  runStamp: (log: unknown[][]) => string;
 };
 
 const TABLES: Tables = {
@@ -88,15 +87,4 @@ test("with no lines yet, the answers that cannot do without them say to run comp
   assert.deepEqual(A.getLines(none, "2001-03-01", "2001-03-31", ["food"], ["living"]), []);
   assert.deepEqual(A.getSearch(none).lines, []);
   assert.equal(A.getSearch(none).ascribed, false);
-});
-
-test("the runs a log holds are one word that changes when a stage finishes, and with nothing else", () => {
-  const head = ["run_id", "computed_at", "stage"];
-  const log = [head, ["r1", "2001-03-02T07:00:00Z", "ingest"], ["r1", "2001-03-02T07:04:00Z", "compute"]];
-  assert.equal(lines.runStamp(log), "ingest:r1:2001-03-02T07:00:00Z|compute:r1:2001-03-02T07:04:00Z");
-  assert.equal(lines.runStamp(log.map((r) => r.slice())), lines.runStamp(log));
-  assert.notEqual(lines.runStamp([head, log[1], ["r2", "2001-03-03T07:04:00Z", "compute"]]), lines.runStamp(log));
-  assert.equal(lines.runStamp([head]), "");
-  assert.equal(lines.runStamp([]), "");
-  assert.equal(lines.runStamp([head, ["", "", ""], log[1]]), "ingest:r1:2001-03-02T07:00:00Z"); // a blank row is no run
 });

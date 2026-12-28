@@ -14,9 +14,9 @@
 //    draws (pending.ts editsInHand: those saved and waiting for a run, then those not saved yet), so an answer
 //    from memory shows them exactly as an answer from the server did. What the page itself changes at the server
 //    (a save, a discard) drops the answers that list it.
-// 4. An engine run makes all of it old. The page asks now and then for one small word (getFresh: which runs
-//    Reports holds, which saved changes wait) and, when it has changed, drops everything and reads again; the
-//    saved changes are read again with it, since the run applied them, and the changes not saved yet stay.
+// 4. Kept until the page is reloaded. The page does not look for a new engine run: after one, reloading the tab
+//    is how it reads the new numbers (and the saved changes the run applied, which it reads as it opens). That
+//    is the whole rule, and it is enough for a household that uses the views from one device at a time.
 //
 // After the opening page has drawn, the other pages' data is read in the background, one ask at a time and only
 // while nothing the person asked for is on its way, so choosing a page shows it at once (warm, below).
@@ -25,8 +25,6 @@
 var kept: Record<string, unknown> = {};
 /** The same read asked again while the first is on its way: everyone waiting for it. */
 var keptWaiting: Record<string, { done: (answer: unknown) => void; failed: (error: Error) => void }[]> = {};
-/** Counts up each time everything kept is dropped, so an answer that was on its way before is not kept after. */
-var keptAge = 0;
 /** This visit: answers given from memory, and asks that went to Google. Status, Speed says them. */
 var keptCounts = { memory: 0, google: 0 };
 /** The lines' tables, once read. */
@@ -137,19 +135,13 @@ function ask<K extends keyof ServerCalls>(
   fetchKept(name, args, key);
 }
 
-/** One trip for everyone waiting on a kept read. An answer that set out before everything was dropped is old:
- * it is asked for again rather than given or kept. */
+/** One trip for everyone waiting on a kept read. */
 function fetchKept<K extends keyof ServerCalls>(name: K, args: Parameters<ServerCalls[K]>, key: string) {
-  var age = keptAge;
   keptCounts.google += 1;
   askServer(
     name,
     args,
     function (answer) {
-      if (age !== keptAge) {
-        fetchKept(name, args, key);
-        return;
-      }
       // an answer of nothing is not kept: whoever asks again is asking whether there is something yet
       if (answer != null) kept[key] = answer;
       if (name === "getLineTables" && answer) keptLines = answer as unknown as LineTables;
@@ -187,37 +179,16 @@ function readSearch(done: (page: SearchPage) => void, where: string) {
   );
 }
 
-/**
- * Drop what is kept: these readers' answers (the page changed what they list), or with no names everything, the
- * pages' own copies with it, so each page reads again when it is next drawn. The changes in hand are not touched.
- */
-function forgetKept(names?: (keyof ServerCalls)[]) {
-  if (names) {
-    Object.keys(kept).forEach(function (key) {
-      if (names.indexOf(key.slice(0, key.indexOf("|")) as keyof ServerCalls) >= 0) delete kept[key];
-    });
-    return;
-  }
-  kept = {};
-  keptLines = null;
-  keptAge += 1;
-  // what each page holds of its own, read from the answers above
-  editor = null;
-  budget.data = null;
-  investments = null;
-  home = null;
-  equityData = null;
-  taxes = null;
-  f8949 = null;
-  medical = null;
-  payPlan = null;
-  retire = null;
-  merchantRows = null;
-  searchData = null;
-  periodsLoaded.flows = null;
-  periodsLoaded.budget = null;
-  itemsCache = null;
-  ytdCache = null;
+/** Drop these readers' kept answers: the page itself changed what they list, so the next ask goes to the server. */
+function forgetKept(names: (keyof ServerCalls)[]) {
+  Object.keys(kept).forEach(function (key) {
+    if (names.indexOf(key.slice(0, key.indexOf("|")) as keyof ServerCalls) >= 0) delete kept[key];
+  });
+}
+
+/** The page saved or discarded a change set itself: the kept lists that name the saved change sets are old. */
+function savedChanged() {
+  forgetKept(["getWaiting", "getAppliedAnyway"]);
 }
 
 // --- the other pages, read before they are asked for ---------------------------------------------------------
@@ -245,7 +216,7 @@ var WARM: (keyof ServerCalls)[] = [
 var warmLeft: (keyof ServerCalls)[] = [];
 var warmOn = true; // a link with &warm=no opens the views without it (a metered connection)
 
-/** Start reading the other pages' data in the background (again, after everything was dropped). */
+/** Start reading the other pages' data in the background. */
 function warm() {
   if (!warmOn) return;
   warmLeft = WARM.slice();
@@ -280,143 +251,3 @@ function warmPeriod(): string {
   var list = (kept["getPeriods|[]"] as string[] | undefined) || [];
   return chosen.flows && list.indexOf(chosen.flows) >= 0 ? chosen.flows : list[0] || "";
 }
-
-// --- whether what is kept is still so ------------------------------------------------------------------------
-
-var FRESH_BACK = 60 * 1000; // looked at again after this long away: ask
-var FRESH_PAGE = 5 * 60 * 1000; // a page chosen this long after the last ask: ask
-var fresh: { run: string | null; saved: string | null; asked: number; asking: boolean } = {
-  run: null, // which runs Reports held when this page read it; null until first asked
-  saved: null, // which saved change sets waited; null until asked, and after this page saves or discards one
-  asked: 0,
-  asking: false,
-};
-var freshFound: Fresh | null = null; // a run found while the person was typing: read again when they say
-
-/** Ask whether anything kept is out of date, if it has been a while (always, with no age given); asked for by
- * the person (Status's "Check for a new run"), the answer is said even when it is no. */
-function checkFresh(olderThan?: number, say?: boolean) {
-  if (fresh.asking || (olderThan && Date.now() - fresh.asked < olderThan)) return;
-  fresh.asking = true;
-  fresh.asked = Date.now();
-  askServer(
-    "getFresh",
-    [],
-    function (now) {
-      fresh.asking = false;
-      if (!now) return;
-      if (fresh.run === null) {
-        // the first answer is what the page's reads are measured against
-        fresh.run = now.run;
-        fresh.saved = now.saved;
-        return;
-      }
-      if (now.run !== fresh.run) foundRun(now);
-      else {
-        if (fresh.saved === null) fresh.saved = now.saved;
-        else if (now.saved !== fresh.saved) readSavedAgain(now, false);
-        if (say) sayFresh("No run since this page read its numbers: they are the latest.", "");
-      }
-    },
-    function (error) {
-      fresh.asking = false;
-      console.log("could not check for a new run: " + ((error && error.message) || error));
-      if (say) sayFresh("Could not check for a new run: " + ((error && error.message) || error), "");
-    },
-  );
-}
-
-/** The page saved or discarded a change set itself: the answers that list them are old, and so is the word. */
-function savedChanged() {
-  forgetKept(["getWaiting", "getAppliedAnyway"]);
-  fresh.saved = null;
-}
-
-/** Whether the person is in a field: a redraw now would take what they are typing. */
-function typing(): boolean {
-  var at = document.activeElement;
-  return !!at && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) && !(at as HTMLInputElement).readOnly;
-}
-
-/** The engine has run since the page read: read again now, unless that would take a form from under the person. */
-function foundRun(now: Fresh) {
-  if (busy()) return; // a save is on its way: the next check finds the run again
-  if (typing()) {
-    freshFound = now;
-    sayFresh("The engine has run since this page read its numbers.", "Show the new run");
-    return;
-  }
-  readSavedAgain(now, true);
-}
-
-/**
- * Read the saved changes again, and with everything everything else: the run applied the saved changes, so the
- * page must stop drawing them over numbers that now hold them, in the same turn as it drops the old numbers.
- * The changes not saved yet stay as they are.
- */
-function readSavedAgain(now: Fresh, everything: boolean) {
-  askServer(
-    "getWaitingEdits",
-    [],
-    function (sets) {
-      savedEdits = {};
-      (sets || []).forEach(function (w) {
-        keepSaved(
-          w.id,
-          w.edits.map(function (edit, n) {
-            return { target: editTarget(edit), entry: { edit: edit, text: w.texts[n] || editTarget(edit) } };
-          }),
-        );
-      });
-      drawWaitingCount();
-      fresh.saved = now.saved;
-      freshFound = null;
-      if (!everything) {
-        // saved or discarded from another page: the same numbers, with other changes over them
-        forgetKept(["getWaiting", "getAppliedAnyway"]);
-        if (!typing()) load(); // drawn again from what is kept, the changes over it; a form in use is left alone
-        return;
-      }
-      fresh.run = now.run;
-      forgetKept();
-      closeDrawer(true);
-      loadNavOrder();
-      load();
-      warm();
-      sayFresh("The engine has run: this page has read its numbers again.", "");
-    },
-    function (error) {
-      console.log("could not read the saved changes again: " + ((error && error.message) || error));
-    },
-  );
-}
-
-/** Say something about a new run under the page's header, with a button when there is something to do. */
-function sayFresh(words: string, doIt: string) {
-  var at = byId("fresh-notice");
-  at.textContent = "";
-  at.hidden = false;
-  at.appendChild(el("span", words));
-  if (doIt)
-    at.appendChild(
-      button(
-        doIt,
-        function () {
-          if (freshFound) readSavedAgain(freshFound, true);
-        },
-        "text",
-      ),
-    );
-  else
-    setTimeout(function () {
-      if (!freshFound) at.hidden = true;
-    }, 8000);
-}
-
-// looked at again (another tab, another window, the phone unlocked): the engine may have run meanwhile
-document.addEventListener("visibilitychange", function () {
-  if (document.visibilityState === "visible") checkFresh(FRESH_BACK);
-});
-window.addEventListener("focus", function () {
-  checkFresh(FRESH_BACK);
-});

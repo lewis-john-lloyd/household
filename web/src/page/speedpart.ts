@@ -101,7 +101,6 @@ var SPEED_CALL_NAMES: Record<string, string> = {
   getTransaction: "One line's page",
   getLineTables: "The lines, read once for Search, a line's page and the lines behind a number",
   getSearch: "Search", // in records from before the page made Search from the lines it keeps
-  getFresh: "Checking for a new run",
   getReviewLines: "A merchant's lines in Review",
   getMerchants: "Merchants",
   getNavOrder: "The saved order of pages",
@@ -192,7 +191,7 @@ function drawSpeed() {
           " answered at once from what the page had already read, " +
           keptCounts.google.toLocaleString() +
           " sent to Google and timed below. What the page has read is kept in this tab's memory and nowhere " +
-          "else; closing the tab drops it.",
+          "else, until the tab is closed or reloaded: after the engine runs, reload to see the new run.",
         "support speed-kept",
       ),
     );

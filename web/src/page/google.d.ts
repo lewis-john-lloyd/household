@@ -27,7 +27,8 @@ interface ServerCalls {
   getInvestments: typeof getInvestments;
   getHome: typeof getHome;
   getEquity: typeof getEquity;
-  getSearch: typeof getSearch;
+  getLineTables: typeof getLineTables;
+  getFresh: typeof getFresh;
   getRetirement: typeof getRetirement;
   uploadDocument: typeof uploadDocument;
   getMedical: typeof getMedical;

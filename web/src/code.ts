@@ -135,7 +135,7 @@ function patiently_<T>(call: () => T): T {
  */
 function readTabsIfAny_(names: string[]): Record<string, unknown[][]> {
   const tabs: Record<string, unknown[][]> = {};
-  const present = names.filter((n) => tabTitles_().indexOf(n) >= 0);
+  const present = names.filter(hasTab_);
   names.forEach((n) => {
     tabs[n] = [];
   });
@@ -153,6 +153,11 @@ function readTabsIfAny_(names: string[]): Record<string, unknown[][]> {
       }),
     ).valueRanges;
   } catch (e) {
+    if (tabTitlesKept) {
+      // the kept names may name a tab Reports no longer has: read the names, and try once more with those
+      tabTitles_(true);
+      return readTabsIfAny_(names);
+    }
     throw new Error(
       `Could not read the ${present.join(", ")} tabs of Reports (check REPORTS_ID and that you can open Reports): ` + e,
     );
@@ -163,23 +168,54 @@ function readTabsIfAny_(names: string[]): Record<string, unknown[][]> {
   return tabs;
 }
 
-let tabTitles: string[] | null = null; // Reports' tab names, read once per call from the page
+let tabTitles: string[] | null = null; // Reports' tab names, as this call knows them
+let tabTitlesKept = false; // whether they came from the script's cache, and so may lack a tab made since
+const TITLES_SECONDS = 600;
 
-/** The names of Reports' tabs, so a tab not made yet can be told from a tab that could not be read. */
-function tabTitles_(): string[] {
-  if (tabTitles === null) {
-    if (!Sheets || !Sheets.Spreadsheets)
-      throw new Error("The Sheets advanced service is not enabled: push appsscript.json again.");
-    const api = Sheets.Spreadsheets;
-    let sheets: { properties?: { title?: string | undefined } | undefined }[] | undefined;
+/**
+ * The names of Reports' tabs, so a tab not made yet can be told from a tab that could not be read. They change
+ * only when a new release of the engine makes a table, so they are kept in the script's cache for ten minutes
+ * and a call makes one request to Sheets, not two: with the pages read in the background, that keeps a visit
+ * well inside what Sheets allows a person a minute. A tab the kept names lack is looked for afresh (hasTab_), so
+ * a table made a moment ago is found at once.
+ */
+function tabTitles_(afresh = false): string[] {
+  if (tabTitles !== null && !afresh) return tabTitles;
+  const key = "tab_titles:" + reportsId_();
+  if (!afresh) {
     try {
-      sheets = sheets_(() => api.get(reportsId_(), { fields: "sheets.properties.title" })).sheets;
+      const held = JSON.parse(CacheService.getScriptCache().get(key) || "null") as unknown;
+      if (Array.isArray(held) && held.length) {
+        tabTitles = held.map(String);
+        tabTitlesKept = true;
+        return tabTitles;
+      }
     } catch (e) {
-      throw new Error("Could not open Reports (check REPORTS_ID and that you can open it): " + e);
+      // no cache to be had: read them
     }
-    tabTitles = (sheets || []).map((s) => String((s.properties && s.properties.title) || ""));
+  }
+  if (!Sheets || !Sheets.Spreadsheets) throw new Error("The Sheets advanced service is not enabled: push appsscript.json again.");
+  const api = Sheets.Spreadsheets;
+  let sheets: { properties?: { title?: string | undefined } | undefined }[] | undefined;
+  try {
+    sheets = sheets_(() => api.get(reportsId_(), { fields: "sheets.properties.title" })).sheets;
+  } catch (e) {
+    throw new Error("Could not open Reports (check REPORTS_ID and that you can open it): " + e);
+  }
+  tabTitles = (sheets || []).map((s) => String((s.properties && s.properties.title) || ""));
+  tabTitlesKept = false;
+  try {
+    CacheService.getScriptCache().put(key, JSON.stringify(tabTitles), TITLES_SECONDS);
+  } catch (e) {
+    console.log("could not keep Reports' tab names: " + e);
   }
   return tabTitles;
+}
+
+/** Whether Reports has this tab: by the kept names, and when they lack it, by Reports itself. */
+function hasTab_(name: string): boolean {
+  if (tabTitles_().indexOf(name) >= 0) return true;
+  return tabTitlesKept && tabTitles_(true).indexOf(name) >= 0;
 }
 
 /** A tab the page can't do without: missing or empty is an error that says to run compute. */
@@ -215,7 +251,7 @@ function getFlows(
 /** The transactions behind one budget line: that period's (through a day, when given), in those categories. */
 function getTransactions(period: string, categories: string[], through?: string): Timed<Txn[]> {
   allow_();
-  return timed_(transactionsFor(parseTransactions(readTab_("categorized")), period, categories, through || ""));
+  return timed_(LINE_ANSWERS.getTransactions(lineTables_(["categorized"]), period, categories, through));
 }
 
 /**
@@ -225,9 +261,8 @@ function getTransactions(period: string, categories: string[], through?: string)
  */
 function getLines(from: string, to: string, categories: string[], groups: string[], types?: string[]): Timed<Txn[]> {
   allow_();
-  const tabs = readTabsIfAny_(groups.length ? ["categorized", "events", "editor_categories"] : ["categorized", "events"]);
-  const wanted = categories.concat(categoriesOf(tabs.editor_categories || [], groups));
-  return timed_(linesBetween(parseTransactions(tabs.categorized, tabs.events || []), from, to, wanted, types || []));
+  const tabs = lineTables_(groups.length ? ["categorized", "events", "editor_categories"] : ["categorized", "events"]);
+  return timed_(LINE_ANSWERS.getLines(tabs, from, to, categories, groups, types));
 }
 
 /**
@@ -291,7 +326,7 @@ function getBudgetBook(): Timed<{
  * showing nothing as if there were nothing.
  */
 function readTabIfAny_(name: string): unknown[][] {
-  if (tabTitles_().indexOf(name) < 0) return [];
+  if (!hasTab_(name)) return [];
   return readValues_(name);
 }
 
@@ -617,8 +652,24 @@ function findSave(request: string): SaveResult | null {
 /** Change sets saved but not yet read by ingest, and those ingest refused, with the reason. */
 function getWaiting(): Timed<Waiting[]> {
   allow_();
+  const files = waitingFiles_();
+  if (!files) return timed_([]);
+  const saved = saved_();
+  const here = new Set(files.map((f) => f.id));
+  try {
+    // a record for a file ingest has filed (or one discarded) is no longer needed
+    const props = PropertiesService.getUserProperties();
+    for (const id of Object.keys(saved)) if (!here.has(id)) props.deleteProperty(SAVED_PREFIX + id);
+  } catch (e) {
+    console.log("could not tidy saved records: " + e);
+  }
+  return timed_(waitingChangeSets(files, saved, readTabIfAny_("run_log")));
+}
+
+/** The files in the views' own folder, the change sets no ingest has filed yet; null before the first save. */
+function waitingFiles_(): { id: string; name: string; createdTime: string }[] | null {
   const folder = editsFolder_(false);
-  if (!folder) return timed_([]);
+  if (!folder) return null;
   const files: { id: string; name: string; createdTime: string }[] = [];
   let pageToken: string | undefined;
   do {
@@ -634,16 +685,7 @@ function getWaiting(): Timed<Waiting[]> {
     }
     pageToken = listed.nextPageToken || undefined;
   } while (pageToken);
-  const saved = saved_();
-  const here = new Set(files.map((f) => f.id));
-  try {
-    // a record for a file ingest has filed (or one discarded) is no longer needed
-    const props = PropertiesService.getUserProperties();
-    for (const id of Object.keys(saved)) if (!here.has(id)) props.deleteProperty(SAVED_PREFIX + id);
-  } catch (e) {
-    console.log("could not tidy saved records: " + e);
-  }
-  return timed_(waitingChangeSets(files, saved, readTabIfAny_("run_log")));
+  return files;
 }
 
 /**
@@ -760,21 +802,49 @@ function forgetDiscarded(id: string): void {
 /** One transaction, whole, for the transaction page (null when Reports has no such line). */
 function getTransaction(id: string): Timed<Line | null> {
   allow_();
-  return timed_(findLine(readTab_("categorized"), String(id || "").trim()));
+  return timed_(LINE_ANSWERS.getTransaction(lineTables_(["categorized"]), id));
 }
 
-/** Every categorized line, for Where the money went's Search (shape.ts searchPage). */
-function getSearch(): Timed<SearchPage> {
+/**
+ * The tables every answer about lines is made from, as Reports has them: the page reads them once a visit, keeps
+ * them in memory while its tab is open, and answers Search, one line's page, a merchant's lines in Review and the
+ * lines behind a number from them, with the same code the readers here use (lines.ts LINE_ANSWERS). Search is
+ * answered only that way. A header once and a row per line: smaller than Search's answer was, which named every
+ * field on every line.
+ */
+function getLineTables(): Timed<LineTables> {
   allow_();
-  const tabs = readTabsIfAny_(["categorized", "editor_categories", "subscriptions", "events"]);
-  return timed_(searchPage(tabs.categorized || [], tabs.editor_categories || [], tabs.subscriptions || [], tabs.events || []));
+  return timed_(lineTables_(LINE_TABLES));
+}
+
+/** These of the line tables, read in one request; the others empty (an answer that needs only some asks for those). */
+function lineTables_(names: string[]): LineTables {
+  const tabs = readTabsIfAny_(names);
+  return {
+    categorized: tabs.categorized || [],
+    events: tabs.events || [],
+    editor_categories: tabs.editor_categories || [],
+    subscriptions: tabs.subscriptions || [],
+  };
+}
+
+/**
+ * What a page that keeps what it read needs to know to tell whether any of it is out of date, and nothing more:
+ * which runs Reports holds (run changes when a stage of the engine finishes and at no other time) and which of the
+ * person's saved change sets still wait for a run (saved changes when one is saved or discarded, from this page or
+ * another, and when ingest files one). A few cells and one listing of the views' own folder.
+ */
+function getFresh(): Timed<Fresh> {
+  allow_();
+  const saved = (waitingFiles_() || []).map((f) => f.id).sort();
+  return timed_({ run: runStamp(hasTab_("run_log") ? readValues_("run_log!A:C") : []), saved: saved.join(",") });
 }
 
 /** The open lines a review question covers, to answer them one by one (shape.ts reviewLines); with who, the
  * lines waiting to be told who they were for. */
 function getReviewLines(key: string, who?: boolean): Timed<ReviewLine[]> {
   allow_();
-  return timed_(reviewLines(readTab_("categorized"), String(key || "").trim(), [], !!who));
+  return timed_(LINE_ANSWERS.getReviewLines(lineTables_(["categorized"]), key, who));
 }
 
 /** The saved order of the pages and of each page's parts (the page_order and part_order:<page> settings), and how many questions wait in Review. */

@@ -6,6 +6,7 @@ import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 // The page's modules share one script, so their top-level code runs in this order (startup last).
 export const PAGE = [
   "shell",
+  "kept",
   "cashflow",
   "budget",
   "spendchart",
@@ -68,7 +69,7 @@ let page = readFileSync("src/index.html", "utf8");
 page = inline(
   page,
   "/* budgetview.js, edits.js */",
-  ["budgetview.js", "edits.js", "afteredits.js", "payplan.js", "speed.js"]
+  ["budgetview.js", "edits.js", "afteredits.js", "payplan.js", "speed.js", "lines.js"]
     .map((f) => readFileSync(`dist/${f}`, "utf8"))
     .join("\n"),
 );

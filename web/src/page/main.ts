@@ -1,6 +1,7 @@
 // Loading each view, switching views, and starting the page.
 
 function load() {
+  checkFresh(FRESH_PAGE); // a page chosen long after the last look: has the engine run since?
   byId("controls").hidden = view !== "flows" || flowsTab === "overtime" || flowsTab === "search";
   if (view === "status") {
     byId("status-title").textContent = "Loading…";
@@ -215,10 +216,20 @@ google.charts.setOnLoadCallback(function () {
   byId("type").addEventListener("click", function () {
     setLevel("type");
   });
+  checkFresh(); // which runs Reports holds as the page first reads it: what later looks are measured against
   loadSavedEdits(); // what was saved and no run has applied yet shows as saved, not as unchanged
   // A link can open a page: ?view=taxes, or ?view=edit&tab=review (the weekly email's links do).
-  if (google.script.url && google.script.url.getLocation) google.script.url.getLocation(openFrom);
-  else load();
+  if (google.script.url && google.script.url.getLocation)
+    google.script.url.getLocation(function (location) {
+      // &warm=no opens the views without reading the other pages in the background (a metered connection)
+      warmOn = ((location && location.parameter) || {}).warm !== "no";
+      openFrom(location);
+      warm();
+    });
+  else {
+    load();
+    warm();
+  }
 });
 
 /** A link's find as picks: "field:value,field:value", each a field of the part and what it must be. A comma

@@ -1,47 +1,7 @@
 // Evidence and its fixes, the same on every page: the lines behind a number, each with the fixes a line can take
 // (move it to another category, mark it one-off, open its page), and a setting edited where a number uses it.
-// Reads are cached for the page's life (Reports change only when compute runs) and asked for in one call per
-// thing a person does, since each call to the server costs a round trip.
-
-var readCache: Record<string, unknown> = {}; // "name|args": the server's answer
-var readWaiting: Record<string, ((answer: unknown) => void)[]> = {}; // the same read asked again while it runs
-
-// A read the page may ask for again (a drawer opened twice, a month opened again): asked once, then answered from
-// the page. Two asks while the first runs share it.
-function cachedCall<K extends keyof ServerCalls>(
-  name: K,
-  args: Parameters<ServerCalls[K]>,
-  done: (answer: Answer<K>) => void,
-  where: string,
-) {
-  var key = name + "|" + JSON.stringify(args);
-  if (key in readCache) {
-    done(readCache[key] as Answer<K>);
-    return;
-  }
-  if (readWaiting[key]) {
-    readWaiting[key].push(done as (answer: unknown) => void);
-    return;
-  }
-  readWaiting[key] = [done as (answer: unknown) => void];
-  ask(
-    name,
-    args,
-    function (answer) {
-      readCache[key] = answer;
-      var waiting = readWaiting[key];
-      delete readWaiting[key];
-      waiting.forEach(function (f) {
-        f(answer);
-      });
-    },
-    function (error) {
-      delete readWaiting[key];
-      var at = document.getElementById(where);
-      if (at) at.textContent = "Could not load: " + ((error && error.message) || error);
-    },
-  );
-}
+// Reads are kept while the page is open (kept.ts) and asked for in one call per thing a person does, since each
+// call to the server costs a round trip.
 
 // The editor's data (settings, categories) for a page that needs it only once someone edits: loaded on the
 // first need, then kept.
@@ -50,7 +10,7 @@ function withEditor(then: () => void, where: string) {
     then();
     return;
   }
-  cachedCall(
+  call(
     "getEditor",
     [],
     function (data) {

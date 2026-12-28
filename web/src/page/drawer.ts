@@ -103,7 +103,7 @@ function openLine(category: string, v: BudgetView, only?: string) {
       show.remove();
       txns.appendChild(el("div", "Loading…", "support"));
       txns.id = "drawer-txns";
-      cachedCall(
+      call(
         "getTransactions",
         [v.period, [category], v.sameWeeks ? v.through : ""],
         function (list) {

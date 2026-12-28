@@ -8,7 +8,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const DIST = path.join(__dirname, "..", "..", "dist");
-const CODE = ["version.js", "shape.js", "edits.js", "taxes.js", "speed.js", "code.js"]
+const CODE = ["version.js", "shape.js", "lines.js", "budgetview.js", "edits.js", "taxes.js", "speed.js", "code.js"]
   .map((f) => fs.readFileSync(path.join(DIST, f), "utf8"))
   .join("\n");
 // the release the build stamped into dist/version.js: pyproject.toml's
@@ -32,8 +32,12 @@ function server({
   refusals = [],
   user = "alex@example.test",
   users = "Alex@example.test, sam@example.test",
+  more = {}, // other tabs of Reports
+  noCache = false,
 } = {}) {
-  const tabs = { run_log: runLog, changes_written: changesWritten };
+  const cache = {},
+    cacheFor = {};
+  const tabs = { run_log: runLog, changes_written: changesWritten, ...more };
   const props = { ...start };
   const files = [];
   const reads = [],
@@ -103,6 +107,17 @@ function server({
       },
     },
     LockService: { getUserLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
+    // the script's cache: what a call keeps for the calls after it (each call here is the same script, run again)
+    CacheService: {
+      getScriptCache: () => ({
+        get: (k) => (noCache || !(k in cache) ? null : cache[k]),
+        put: (k, v, seconds) => {
+          if (noCache) throw new Error("Service invoked too many times: cache");
+          cache[k] = String(v);
+          cacheFor[k] = seconds;
+        },
+      }),
+    },
     Utilities: {
       newBlob: (text, type) => ({ text, type }),
       base64Decode: (text) => [...Buffer.from(text, "base64")].map((b) => (b > 127 ? b - 256 : b)), // signed, as Apps Script
@@ -118,7 +133,10 @@ function server({
         Values: {
           get: (_, name) => {
             sheetsCall(name);
-            return { values: tabs[name] };
+            // a tab, or its first columns ("run_log!A:C")
+            const [tab, range] = name.split("!");
+            const wide = range ? range.charCodeAt(2) - 64 : Infinity;
+            return { values: tabs[tab] && tabs[tab].map((r) => r.slice(0, wide)) };
           },
           batchGet: (_, { ranges }) => {
             sheetsCall(ranges.join(","));
@@ -180,7 +198,9 @@ function server({
   };
   vm.createContext(context);
   vm.runInContext(CODE, context);
-  return { context, props, files, runLog, changesWritten, reads, slept };
+  // a call from the page is a run of the script of its own: what the last one knew in its variables is gone
+  const nextCall = () => vm.runInContext("tabTitles = null; tabTitlesKept = false;", context);
+  return { context, props, files, runLog, changesWritten, reads, slept, tabs, cache, cacheFor, nextCall };
 }
 
 const EDIT = { kind: "parameter", key: "transfer_account", value: "savings", was: { value: "checking" } };
@@ -582,4 +602,149 @@ test("the speed record is the listed accounts' alone", () => {
   ])
     assert.throws(call, /not one of the accounts/);
   assert.equal(stranger.files.length, 0);
+});
+
+const LINES = {
+  categorized: [
+    ["txn_id", "date", "account_id", "amount", "payee_raw", "payee_text", "category", "splits", "key", "status", "event"],
+    ["t1", "2001-03-04", "card", -30, "ACME GROCER 12", "ACME GROCER", "food", "", "ACME GROCER", "decided", "lake"],
+    ["t2", "2001-03-05", "card", -20, "BLUE PUMP FUEL", "", "petrol", "", "BLUE PUMP FUEL", "decided", ""],
+    ["t3", "2001-03-06", "card", -50, "ACME GROCER 14", "ACME GROCER", "", "", "ACME GROCER", "open", ""],
+  ],
+  events: [
+    ["event_id", "name", "date"],
+    ["lake", "The lake", "2001-03-04"],
+  ],
+  editor_categories: [
+    ["category", "group"],
+    ["food", "living"],
+    ["petrol", "living"],
+  ],
+  subscriptions: [
+    ["key", "name"],
+    ["WILLOW ST", "Willow St"],
+  ],
+};
+
+test("the lines' tables come whole in one read, and the page answers from them as the server would", () => {
+  const s = server({ more: LINES });
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  const got = s.context.getLineTables();
+  assert.deepEqual(s.reads, ["titles", "'categorized','events','editor_categories','subscriptions'"]);
+  assert.deepEqual(plain(got.answer), LINES); // as Reports has them: a header and a row a line
+  assert.equal(got.spent.cells, 11 * 4 + 3 * 2 + 2 * 3 + 2 * 2);
+  // what the page makes from the tables it holds is what the server answers a page that does not hold them
+  const answers = vm.runInContext("LINE_ANSWERS", s.context);
+  const tables = got.answer;
+  for (const [name, args] of [
+    ["getTransaction", ["t1"]],
+    ["getTransaction", ["nope"]],
+    ["getReviewLines", ["ACME GROCER"]],
+    ["getTransactions", ["2001-03", ["food"]]],
+    ["getLines", ["2001-03-01", "2001-03-31", ["food"], ["living"]]],
+    ["getLines", ["2001-03-05", "2001-03-31", [], [], ["petrol"]]],
+  ]) {
+    assert.deepEqual(plain(answers[name](tables, ...args)), plain(s.context[name](...args).answer), `${name}(${args})`);
+  }
+  assert.equal(s.context.getTransaction("t1").answer.payee, "ACME GROCER");
+  assert.deepEqual(plain(s.context.getReviewLines("ACME GROCER").answer.map((l) => l.id)), ["t3"]);
+  assert.deepEqual(plain(s.context.getLines("2001-03-01", "2001-03-31", [], ["living"]).answer.map((l) => l.id)), ["t1", "t2"]);
+  // Search is made from the tables too, in the page: every line, newest first, an event by its name
+  const search = plain(answers.getSearch(tables));
+  assert.deepEqual(
+    search.lines.map((l) => [l.id, l.payee, l.event]),
+    [
+      ["t3", "ACME GROCER", ""],
+      ["t2", "BLUE PUMP FUEL", ""],
+      ["t1", "ACME GROCER", "The lake"],
+    ],
+  );
+  assert.deepEqual(search.charges, [{ key: "WILLOW ST", name: "Willow St" }]);
+  // no lines yet: the readers that cannot do without them say so, here and in the page alike
+  const empty = server();
+  assert.deepEqual(plain(empty.context.getLineTables().answer), {
+    categorized: [],
+    events: [],
+    editor_categories: [],
+    subscriptions: [],
+  });
+  assert.throws(() => empty.context.getTransaction("t1"), /The Reports categorized tab is empty: run compute first\./);
+  assert.throws(() => answers.getTransaction(empty.context.getLineTables().answer, "t1"), /run compute first/);
+  assert.deepEqual(plain(empty.context.getLines("2001-03-01", "2001-03-31", ["food"], []).answer), []);
+});
+
+test("what a page's memory is checked against: the runs Reports holds, and the saved change sets that wait", () => {
+  const runLog = [
+    ["run_id", "computed_at", "stage", "detail"],
+    ["r1", "2026-01-31T00:00:00Z", "ingest", '{"long": "summary"}'],
+    ["r1", "2026-01-31T00:04:00Z", "compute", "{}"],
+  ];
+  const s = server({ runLog });
+  const fresh = () => JSON.parse(JSON.stringify(s.context.getFresh().answer));
+  const first = fresh();
+  assert.deepEqual(first, { run: "ingest:r1:2026-01-31T00:00:00Z|compute:r1:2026-01-31T00:04:00Z", saved: "" });
+  assert.deepEqual(s.reads.slice(-2), ["titles", "run_log!A:C"]); // the runs' names and times, not their summaries
+  assert.deepEqual(fresh(), first); // nothing ran, nothing saved: the same word
+  // a stage finishing changes the word, and nothing else about Reports does
+  runLog[2] = ["r2", "2026-02-01T00:04:00Z", "compute", "{}"];
+  assert.equal(fresh().run, "ingest:r1:2026-01-31T00:00:00Z|compute:r2:2026-02-01T00:04:00Z");
+  // a change set saved, from this page or another, and one discarded or filed by ingest
+  s.context.saveChanges([EDIT], ["transfer account: savings"], "req-a");
+  s.context.saveChanges([EDIT], ["transfer account: savings"], "req-b");
+  assert.equal(fresh().saved, "f1,f2");
+  s.context.discardWaiting("f1");
+  s.files[0].filed = true; // the fake lists a discarded file until it is filed, as it does for getWaiting
+  assert.equal(fresh().saved, "f2");
+  // before any run, and with no log at all
+  assert.equal(
+    JSON.parse(JSON.stringify(server({ runLog: [["run_id", "computed_at", "stage", "detail"]] }).context.getFresh().answer)).run,
+    "",
+  );
+});
+
+test("Reports' tab names are kept between calls, so a call makes one request; a tab made since is still found", () => {
+  const s = server({ more: LINES });
+  s.context.getStatus();
+  assert.deepEqual(s.reads, ["titles", "'run_log'"]); // the first call of all reads the names
+  assert.deepEqual(Object.values(s.cacheFor), [600]); // kept ten minutes
+  // the next call is the script run again: it has the names from the cache, and asks Sheets once
+  s.nextCall();
+  s.reads.length = 0;
+  s.context.getLineTables();
+  assert.deepEqual(s.reads, ["'categorized','events','editor_categories','subscriptions'"]);
+  // a tab the engine made a moment ago is not in the kept names: they are read again, once, and it is found
+  s.tabs.coverage = [["source", "name"]];
+  s.nextCall();
+  s.reads.length = 0;
+  s.context.getStatus();
+  assert.deepEqual(s.reads, ["titles", "'run_log','coverage'"]);
+  s.nextCall();
+  s.reads.length = 0;
+  s.context.getStatus(); // and kept from then on (run_notes and the rest are still not there, so the names are checked)
+  assert.equal(s.reads.filter((r) => r === "titles").length, 1);
+  // a tab the kept names have and Reports no longer does: the read fails, the names are read again, and the call
+  // answers with what is there
+  delete s.tabs.events;
+  s.nextCall();
+  s.reads.length = 0;
+  const batchGet = s.context.Sheets.Spreadsheets.Values.batchGet;
+  s.context.Sheets.Spreadsheets.Values.batchGet = (id, opts) => {
+    if (opts.ranges.some((r) => r === "'events'")) {
+      s.reads.push(opts.ranges.join(","));
+      throw new Error("Unable to parse range: 'events'");
+    }
+    return batchGet(id, opts);
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(s.context.getLineTables().answer.events)), []);
+  assert.deepEqual(s.reads, [
+    "'categorized','events','editor_categories','subscriptions'",
+    "titles",
+    "'categorized','editor_categories','subscriptions'",
+  ]);
+  // with no cache to be had, every call reads the names, as before
+  const bare = server({ noCache: true });
+  bare.context.getStatus();
+  bare.nextCall();
+  bare.context.getStatus();
+  assert.deepEqual(bare.reads, ["titles", "'run_log'", "titles", "'run_log'"]);
 });

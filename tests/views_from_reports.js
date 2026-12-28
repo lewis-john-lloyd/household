@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const DIST = path.join(__dirname, "..", "web", "dist");
-const code = ["shape.js", "budgetview.js", "taxes.js", "wealth.js", "retirement.js", "form8949.js"]
+const code = ["shape.js", "lines.js", "budgetview.js", "taxes.js", "wealth.js", "retirement.js", "form8949.js"]
   .map((f) => fs.readFileSync(path.join(DIST, f), "utf8")).join("\n");
 const context = { console };
 vm.createContext(context);

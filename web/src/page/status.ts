@@ -108,6 +108,7 @@ function loadAppliedAnywayCard() {
             list.forEach(function (d) {
               google.script.run.forgetDiscarded(d.id);
             });
+            forgetKept(["getAppliedAnyway"]); // not said again from memory
             card.remove();
           },
           "filled",
@@ -508,6 +509,17 @@ function drawStatus(status: Status) {
   var versions = byId("status-versions");
   if (status.versions.engine) runs.appendChild(el("span", "Engine " + status.versions.engine, "chip"));
   if (status.versions.views) runs.appendChild(el("span", "Views " + status.versions.views, "chip"));
+  // the page keeps what it reads and looks for a new run by itself when it is looked at again (kept.ts); this
+  // asks now, for someone who has just run the engine and is still here
+  var check = button(
+    "Check for a new run",
+    function () {
+      checkFresh(0, true);
+    },
+    "text",
+  );
+  check.id = "status-check";
+  runs.appendChild(check);
   versions.hidden = !status.versions.note;
   versions.textContent = status.versions.note;
   stale.hidden = !status.stale;

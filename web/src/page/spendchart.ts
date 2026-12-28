@@ -1,6 +1,6 @@
 // Where the money went, Over time: what was spent each month (daily_actuals, never what was budgeted), stacked by
 // group or by a group's categories, in dollars or as each month's share, with one-offs left out on request. The
-// book is the Budget page's (getBudgetBook, loaded once a page life and shared), shaped here by spendingOverTime
+// book is the Budget page's (getBudgetBook, read once a visit and shared), shaped here by spendingOverTime
 // in budgetview.ts. Up to eight groups or categories are drawn, each keeping its color while it stays chosen; the
 // rest fold into Other, so a month's bar is always all of its spending.
 
@@ -635,7 +635,7 @@ function openSpendLines(category: string, month: string, amount: number) {
   var box = el("div", "Loading…", "drawer-section support");
   box.id = "spend-lines";
   d.appendChild(box);
-  cachedCall(
+  call(
     "getLines",
     [days[0], days[1], byType ? [] : [category], [], byType ? [category] : []],
     function (list) {

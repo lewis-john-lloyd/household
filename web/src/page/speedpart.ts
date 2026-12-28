@@ -99,7 +99,9 @@ var SPEED_CALL_NAMES: Record<string, string> = {
   getTransactions: "A drawer's lines",
   getLines: "A drawer's lines, by dates",
   getTransaction: "One line's page",
-  getSearch: "Search",
+  getLineTables: "The lines, read once for Search, a line's page and the lines behind a number",
+  getSearch: "Search", // in records from before the page made Search from the lines it keeps
+  getFresh: "Checking for a new run",
   getReviewLines: "A merchant's lines in Review",
   getMerchants: "Merchants",
   getNavOrder: "The saved order of pages",
@@ -177,6 +179,23 @@ function drawSpeed() {
       "support",
     ),
   );
+  // what the page spared this visit: it keeps what it reads while its tab is open (kept.ts), in memory only
+  var total = keptCounts.memory + keptCounts.google;
+  if (total)
+    box.appendChild(
+      el(
+        "p",
+        "Since this tab opened the pages asked for something " +
+          total.toLocaleString() +
+          (total === 1 ? " time: " : " times: ") +
+          keptCounts.memory.toLocaleString() +
+          " answered at once from what the page had already read, " +
+          keptCounts.google.toLocaleString() +
+          " sent to Google and timed below. What the page has read is kept in this tab's memory and nowhere " +
+          "else; closing the tab drops it.",
+        "support speed-kept",
+      ),
+    );
   if (!rows.length) {
     box.appendChild(el("p", "Nothing timed yet. Open a page or two, and what each call took shows here.", "support"));
     return;

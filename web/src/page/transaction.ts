@@ -592,7 +592,7 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
 
 // The recurring charge a line counts toward, and the ways to change that: leave this line out (one-off), track its
 // merchant, stop tracking the charge, or count its merchant with another charge (a recurring_merge). Every one is a
-// change in the pending bar; the charges you track come from getSearch, loaded once a page life.
+// change in the pending bar; the charges you track come with Search's page, made once a visit (kept.ts readSearch).
 function recurringSection(panel: HTMLElement, t: Line, said: string, done: () => void) {
   if (t.amount >= 0 && !t.recurring) return;
   var part = section(
@@ -675,15 +675,10 @@ function recurringSection(panel: HTMLElement, t: Line, said: string, done: () =>
           };
           if (searchData) show(searchData.charges);
           else
-            cachedCall(
-              "getSearch",
-              [],
-              function (d) {
-                searchData = d;
-                show(d.charges);
-              },
-              join.id,
-            );
+            readSearch(function (d) {
+              searchData = d;
+              show(d.charges);
+            }, join.id);
         },
         "text",
       ),

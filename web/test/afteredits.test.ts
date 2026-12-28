@@ -6,7 +6,7 @@ import { join } from "node:path";
 // The page's own code, as it runs there: the modules share one script.
 const read = (name: string) => readFileSync(join(__dirname, "..", "src", name + ".js"), "utf8");
 const page = new Function(
-  ["shape", "budgetview", "edits", "wealth", "medical", "afteredits"].map(read).join("\n") +
+  ["shape", "lines", "budgetview", "edits", "wealth", "medical", "afteredits"].map(read).join("\n") +
     "\nreturn { homePage, medicalPage, medicalAfter, homeTestsAfter, homeProjectsAfter, monthsOn, eventsAfter, eventsNear, peopleAfter, ageOn, merchantsAfter, inSavedOrder, orderKeys };",
 )() as {
   homePage: (tabs: Record<string, unknown[][]>) => HomePage;

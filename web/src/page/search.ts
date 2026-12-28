@@ -7,7 +7,7 @@
 // What came from the bank (date, account, amount, its text, the line's id, the file) is shown as it is and never
 // changes; a line opens on its own page to correct its category, split, note, one-off flag or recurring charge,
 // and the lines found can be moved to a category or marked one-off together. Every change goes to the pending
-// bar like any other, so it can be undone before Save. The lines load once a page life (getSearch).
+// bar like any other, so it can be undone before Save. The lines are made once a visit from the tables the page keeps (kept.ts readSearch).
 
 var SEARCH_PAGE = 200; // rows drawn at a time
 var searchData: SearchPage | null = null;
@@ -108,18 +108,13 @@ function loadSearch() {
     return;
   }
   box.textContent = "Loading…";
-  call(
-    "getSearch",
-    [],
-    function (d) {
-      // the owners and events a line can be given come with the editor's data
-      withEditor(function () {
-        searchData = d;
-        drawSearch();
-      }, "flows-search");
-    },
-    "flows-search",
-  );
+  readSearch(function (d) {
+    // the owners and events a line can be given come with the editor's data
+    withEditor(function () {
+      searchData = d;
+      drawSearch();
+    }, "flows-search");
+  }, "flows-search");
 }
 
 // the category and one-off a line will have once its changes are saved

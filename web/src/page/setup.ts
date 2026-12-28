@@ -289,7 +289,7 @@ function drawAccess(body: HTMLElement) {
     ),
   );
   body.appendChild(box);
-  cachedCall(
+  call(
     "getAccess",
     [],
     function (access) {

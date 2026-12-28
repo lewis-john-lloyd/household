@@ -187,7 +187,7 @@ function monthLines(box: HTMLElement, bl: Row, month: string, rows: TargetInput[
       last = months.reduce(function (a, b) {
         return b > a ? b : a;
       });
-    cachedCall(
+    call(
       "getLines",
       [first + "-01", periodDays(last)[1], [x.category], []],
       function (list) {
@@ -364,7 +364,7 @@ function fundMonthLines(
     var id = "fund-" + bl.line.replace(/[^a-z0-9]+/gi, "-") + "-" + m;
     td.id = id;
     td.appendChild(el("span", "Loading…", "support"));
-    cachedCall(
+    call(
       "getLines",
       [rows[0].month + "-01", periodDays(rows[rows.length - 1].month)[1], [bl.category], []],
       function (list) {

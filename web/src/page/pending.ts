@@ -98,6 +98,7 @@ function forgetSaved(set: string) {
   Object.keys(savedEdits).forEach(function (t) {
     if (savedEdits[t].set === set) delete savedEdits[t];
   });
+  savedChanged(); // and the kept list of saved change sets still names it
   drawWaitingCount();
 }
 
@@ -434,6 +435,7 @@ function discardStaged() {
 function saved(sent: SentEdit[], r: SaveResult, lead: string) {
   var msg = byId("pending-msg");
   keepSaved(r.id, sent);
+  savedChanged(); // the list of saved change sets the page keeps is one short now
   sent.forEach(function (s) {
     if (staged[s.target] === s.entry) unstage(s.target);
   });

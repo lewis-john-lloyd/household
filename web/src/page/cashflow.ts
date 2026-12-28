@@ -311,7 +311,7 @@ function openFlowLines(name: string, amount: number) {
     d.insertBefore(link, box);
   }
   d.insertBefore(searchLink(byGroup ? "group" : byType ? "type" : "category", name, days[0], days[1]), box);
-  cachedCall(
+  call(
     "getLines",
     [days[0], days[1], byGroup || byType ? [] : [name], byGroup ? [name] : [], byType ? [name] : []],
     function (list) {

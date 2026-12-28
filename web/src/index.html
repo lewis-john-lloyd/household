@@ -127,6 +127,9 @@
 
       /* status page */
       #status, #status-overview { display: grid; gap: 24px; }
+      #status-speed { display: grid; gap: 16px; }
+      #status-speed[hidden] { display: none; }
+      #status-speed .speed-head { margin: 0; max-width: 70ch; }
       #status { padding-top: 8px; }
       .status-head { display: grid; gap: 8px; }
       .status-head h2 { font-size: 28px; line-height: 36px; font-weight: 400; }
@@ -1322,6 +1325,7 @@
           topic with a warning, an error or a line that needs you opens by itself.</p>
         <div id="status-logs" class="logs"></div>
       </div>
+      <div id="status-speed" hidden></div>
     </section>
 
     <section id="flows" hidden>

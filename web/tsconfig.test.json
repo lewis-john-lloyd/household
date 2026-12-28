@@ -25,6 +25,7 @@
     "src/medical.ts",
     "src/afteredits.ts",
     "src/payplan.ts",
+    "src/speed.ts",
     "test/**/*.ts"
   ]
 }

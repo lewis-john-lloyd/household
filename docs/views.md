@@ -8,7 +8,7 @@ A page is one thing a person comes to do, and its parts are listed in a row bene
 
 | Page | Its parts | What it is for |
 | --- | --- | --- |
-| Status | Overview, Alerts, Engine log, Saved changes | How the system is: what needs you, what the engine said, what waits for a run |
+| Status | Overview, Alerts, Engine log, Speed, Saved changes | How the system is: what needs you, what the engine said, how long the views take, what waits for a run |
 | Budget | Lines, Recurring | What was planned against what was spent |
 | Cashflow | Sankey, Table, Over time | Where the money went |
 | Books | Review, Search, Events, Merchants, Payee rules, Categories, Duplicates | The lines themselves and how each is filed |
@@ -131,11 +131,14 @@ Performance: Reports change only when compute runs, so the page asks once and ke
 
 The views change the ledger without opening it. Each change is made on the page it is about:
 
-- **Cashflow**, beside the flow chart and its table: review, payee rules, possible duplicates, and each transaction's own page.
-- **Budget**: categories, budget lines and recurring charges.
-- **Taxes**: withholding explanations.
-- **Jobs**: jobs and pay changes (`comp_events`).
-- **Status**: who gets each weekly email alert and the people they go to (Alerts), the household's people (Household), household settings, and the change sets saved but not yet read.
+- **Books**: review, payee rules, merchants, categories with their types and groups, events, possible duplicates, and each transaction's own page.
+- **Budget**: budget lines and recurring charges.
+- **Pay**: jobs and pay changes (`comp_events`), withholding explanations, the elections of the rate vests are withheld at, and grants.
+- **Taxes**: an estimate on the line it feeds, the same vest elections, and medical lines with their papers.
+- **Home**: a loan's terms and what happens to it, the escrow split, tax bills and the day each was paid, a home's value, projects and tests.
+- **Wealth**: the allocation targets, a fund's asset class, and what spending does in retirement.
+- **Status**: who gets each weekly email alert and the people they go to (Alerts), and the change sets saved but not yet read.
+- **Setup**: the household's people, accounts, household settings, and who can use the views.
 
 A link to `?view=edit&tab=<part>` still opens a part where it now lives.
 
@@ -184,9 +187,20 @@ Setup's **Who can use it** shows the accounts `VIEWS_USERS` lists and says where
 
 **Changes in hand.** A change that is staged, or saved and waiting for a run, shows as the next run will have it: in the thing it names and in every figure that follows from it, each with a dotted underline that says in words (to a pointer, and to a screen reader) whether the change is not saved yet or saved and waiting. One line on the page says what the mark means. The figures are worked out in the page by the engine's own rules (`afteredits.ts`: `medicalAfter`, `homeTestsAfter`, `homeProjectsAfter`), each held to the engine by a fixture both sides check (`tests/test_after_edits.py`, `web/test/afteredits.test.ts`). So far: Taxes, Medical; Home's Tests, Projects and the basis on its Overview. A staged change is undone where it shows or in the bar; a saved one is discarded under Status, Saved changes. What no change reaches stays as the last run left it.
 
-The views never write the ledger. Save writes one change set, `changes_<time>Z.json`, into the views' own Drive folder, and ingest, the only writer of the ledger, reads it from the inbox (`parsers/changes.py`). Each edit becomes the one row a person would have typed (`proposal_decisions`, `txn_corrections`, `budget_rules`, `payee_rules`, `categories`, `category_aliases`, `parameters`), recorded at the time it was saved, and each is logged as ingest writes it. Compute then publishes what the editors show as `editor_*` tables in Reports: each setting's row in force, each budget line in words with this month's target and the last twelve months' spending, and the review queue. Accounts, loans, pay history and allocation targets still arrive as seed files. Until a run applies them, saved changes read as saved where they were made ("Saved, applies at the next run: ..."), not as if nothing had changed: the page keeps what it just saved, and as it opens it reads the change sets still waiting in `web_edits` (`getWaitingEdits`, each file's edits with their words), leaving out one ingest refused. A discard drops its edits; once ingest files a change set and compute runs, the page shows the result itself.
+The views never write the ledger. Save writes one change set, `changes_<time>Z.json`, into the views' own Drive folder, and ingest, the only writer of the ledger, reads it from the inbox (`parsers/changes.py`). Each edit becomes the one row a person would have typed (`proposal_decisions`, `txn_corrections`, `budget_rules`, `payee_rules`, `categories`, `category_aliases`, `parameters`), recorded at the time it was saved, and each is logged as ingest writes it. Compute then publishes what the editors show as `editor_*` tables in Reports: each setting's row in force, each budget line in words with this month's target and the last twelve months' spending, and the review queue. Accounts, loans and allocation targets can still arrive as seed files, and each has a form of its own (below). Until a run applies them, saved changes read as saved where they were made ("Saved, applies at the next run: ..."), not as if nothing had changed: the page keeps what it just saved, and as it opens it reads the change sets still waiting in `web_edits` (`getWaitingEdits`, each file's edits with their words), leaving out one ingest refused. A discard drops its edits; once ingest files a change set and compute runs, the page shows the result itself.
 
 The views' Drive permission is `drive.file`, so they reach only files they made. The first Save makes a folder `web_edits` in My Drive; move it into the household inbox once, as with `email_receipts`. Ingest reads only the inbox and the folders directly in it, so a change set saved before the last ingest that the ingest never listed is marked as unseen, on the status page and in the Saved tab: `web_edits` is still in My Drive. A project's document chosen on Home is kept the same way, in a second folder of the views' own, `home_documents`, made in My Drive on the first upload and found by its id wherever it is moved (beside the household folder, say). A home test's report goes there too; a medical line's paper goes to a third, `medical_documents`, so the two can be shared apart. Nothing reads those files, ingest included: the ledger holds each one's link, its kind, who wrote it and its amount, as typed. A file is kept as soon as it is chosen and added, before Save, so a document added and then discarded leaves its file in that folder. Only a PDF or an image is taken, checked by its first bytes, and none over 10 MB (`uploadDocument`).
+
+#### How long the views take
+
+A call from the page to the server is a run of the script of its own: Google starts it, it reads Reports, answers and ends, and the page draws what came back. The views time each one (`speed.ts`, `page/speedpart.ts`):
+
+- **The server** counts, from a call's first line, the time it waits for Sheets, its requests and the cells handed over, and a call that reads for a page sends that back with its answer (`timed_`, so the answer is `{answer, spent}`; the page's one way to the server, `ask`, takes them apart).
+- **The page** alone knows how long it waited, so it keeps the row: when, which call, the wait, what the server said it spent, how long the page then took with the answer, the answer's size (measured once a visit for each call, after drawing), whether the screen is a phone's, and the release.
+- **The record** is one file of the views' own in the person's Drive, `the_steward_speed.json`, found by its id wherever it is moved: its format, what each column is, and the newest 3,000 calls. The page sends rows in batches once it has been quiet for half a minute and when it is left (`saveSpeed`), the server keeps only what is a row (a function's name, whole numbers within what a real call takes, a release), and a call sent twice is kept once. Nothing a page shows is in it. No lock is taken, since a Save must never wait behind it.
+- **Status, Speed** reads the record (`getSpeed`) and shows it with this visit's calls: a typical wait split into what is outside the script (Google starting it, and the trip there and back), reading Reports, the views' own code, and drawing; then each call, the slowest first, with the cells it read and its answer's size; by screen and by release, so a change can be judged before and after. The record is cleared there (`forgetSpeed`: its file goes to the trash).
+
+A typical figure is a median. Each person has a record of their own, since the script runs as whoever opens it.
 
 #### Saving safely
 

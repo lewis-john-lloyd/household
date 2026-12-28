@@ -6194,3 +6194,105 @@ test("wealth: the allocation targets are changed as shares that add to 100; pay:
   assert.deepEqual(page.errors, []);
   await page.close();
 });
+
+test("speed: every call is timed, the record and this visit's calls show under Status, and a batch goes when the page is left", async () => {
+  const page = await open(
+    // Status answers as the real server does, with what it spent; the record holds a few calls from before
+    "window.__answers.getStatus.versions = { engine: '1.2.3', views: '1.2.3', note: '' };" +
+      "window.__answers.getStatus = { answer: window.__answers.getStatus, spent: { ms: 500, sheets: 400, requests: 2, cells: 60 } };" +
+      "var t0 = Date.now() - 24 * 60 * 60 * 1000;" +
+      // at, call, wait, server, sheets, requests, cells, draw, bytes, phone, ok, release
+      "window.__answers.getSpeed = [" +
+      "[t0, 'getSearch', 800, 600, 500, 2, 9000, 30, 0, 0, 1, '1.2.2']," +
+      "[t0 + 1000, 'getSearch', 900, 600, 500, 2, 9000, 40, 2097152, 0, 1, '1.2.2']," +
+      "[t0 + 2000, 'getSearch', 4000, 600, 500, 2, 9000, 50, 0, 0, 1, '1.2.2']," +
+      "[t0 + 3000, 'getHome', 1500, 700, 650, 2, 90, 20, 0, 1, 1, '1.2.2']];",
+  );
+  // the answer reached the page as the answer
+  await page.waitForSelector("#status-runs .chip:has-text('Views 1.2.3')");
+  // a timed answer of nothing is nothing, as an untimed one is
+  const nothing = await page.evaluate(
+    () =>
+      new Promise((done) => {
+        window.__answers.getTransaction = { answer: null, spent: { ms: 3, sheets: 2, requests: 1, cells: 0 } };
+        ask("getTransaction", ["t1"], done, done);
+      }),
+  );
+  assert.equal(nothing, null);
+  await page.click("#status-tabs button[data-tab='speed']");
+  await page.waitForSelector("#status-speed table");
+  const rows = () =>
+    page.$$eval("#status-speed table tr", (trs) =>
+      trs.slice(1).map((tr) => Array.from(tr.children, (td) => td.textContent.trim())),
+    );
+  const named = async (name) => (await rows()).find((r) => r[0] === name);
+  // the record's calls: a typical wait is the middle one, and its parts are the script's own account of it
+  assert.deepEqual(await named("Search"), [
+    "Search",
+    "3",
+    "900 ms",
+    "4.0 s",
+    "300 ms",
+    "500 ms",
+    "100 ms",
+    "40 ms",
+    "9,000",
+    "2.0 MB",
+  ]);
+  // this visit's call to Status is there before any batch has gone, with what the server said it spent
+  const status = await named("Status");
+  // (twice: once on opening the page, and again on choosing a part of Status, which asks afresh)
+  assert.deepEqual([status[1], status[5], status[6], status[8]], ["2", "400 ms", "100 ms", "60"]);
+  assert.match(
+    await page.textContent("#status-speed .speed-head"),
+    /is a typical wait, over \d+ calls since .*outside the script.*reading Reports/,
+  );
+  // by screen, and by release
+  await page.click("#status-speed .segmented button:text-is('Phone')");
+  assert.deepEqual(
+    (await rows()).map((r) => r[0]),
+    ["Home"],
+  );
+  await page.click("#status-speed .segmented button:text-is('Every screen')");
+  await page.click("#status-speed .segmented button:text-is('Release 1.2.3')");
+  assert.equal(
+    (await rows()).some((r) => r[0] === "Search"),
+    false,
+  );
+  assert.equal(
+    (await rows()).some((r) => r[0] === "Status"),
+    true,
+  );
+  // leaving the page sends what the record does not hold: this visit's calls, none of the record's own
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const sent = await page.evaluate(() => window.__calls.filter((c) => c.name === "saveSpeed"));
+  assert.equal(sent.length, 1);
+  const batch = sent[0].args[0];
+  const calls = batch.map((r) => r[1]);
+  assert.equal(calls.includes("getStatus"), true);
+  assert.equal(
+    calls.some((c) => ["saveSpeed", "getSpeed", "forgetSpeed"].includes(c)),
+    false,
+  );
+  const timed = batch.find((r) => r[1] === "getStatus");
+  assert.deepEqual(timed.slice(3, 7), [500, 400, 2, 60]);
+  assert.equal(timed[11], "1.2.3"); // a call made before Status said the release takes it
+  assert.equal(
+    batch.every((r) => r.length === 12 && r[10] === 1),
+    true,
+  );
+  // once sent, leaving again sends nothing more
+  await page.waitForFunction(() => !window.speedSending);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.name === "saveSpeed").length), 1);
+  // the record is cleared from the page that shows it
+  await page.click("#status-speed .segmented button:text-is('Every release')");
+  await page.click("#status-speed button:text-is('Clear the record')");
+  await page.waitForSelector("#status-speed p:has-text('Nothing timed yet')");
+  assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.name === "forgetSpeed").length), 1);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});

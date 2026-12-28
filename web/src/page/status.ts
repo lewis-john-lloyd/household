@@ -451,6 +451,7 @@ function chip(iconName: string, text: string) {
 var STAGE_NAME: Record<string, string> = { run: "Run", ingest: "Ingest", compute: "Compute" };
 
 function drawStatus(status: Status) {
+  noteRelease(status.versions.views); // speedpart.ts: the release the timed calls are of
   var title = byId("status-title");
   var runs = byId("status-runs");
   var stale = byId("status-stale");
@@ -601,6 +602,8 @@ function setStatusTab(tab: string) {
   pressTab(byId("status-tabs"), tab);
   byId("status-overview").hidden = tab !== "overview";
   byId("status-log").hidden = tab !== "log";
+  byId("status-speed").hidden = tab !== "speed";
+  if (tab === "speed") openSpeed(); // speedpart.ts
 }
 
 var SEGMENT_COLOR: Record<string, string> = { waiting: "var(--waiting)", open: "var(--error)" };

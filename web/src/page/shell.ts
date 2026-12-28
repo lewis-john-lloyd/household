@@ -10,17 +10,38 @@ var cents = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" 
 var ITEMS_SHOWN = 5; // items listed under a charge before the rest fold into one line
 var PRIORITY: Record<string, number> = { high: 0, medium: 1, low: 2 };
 
-/** What a server function returns. */
-type Answer<K extends keyof ServerCalls> = ReturnType<ServerCalls[K]>;
+/** What a server function returns, less what it says it spent (speed.ts): the page keeps that apart. */
+type Answer<K extends keyof ServerCalls> = ReturnType<ServerCalls[K]> extends Timed<infer A> ? A : ReturnType<ServerCalls[K]>;
 
-/** Calls the server's function name with args; done(its answer), or failed(the error). */
+/**
+ * Calls the server's function name with args; done(its answer), or failed(the error). Every call is timed
+ * (speedpart.ts): how long the answer took, what the server says it spent, and how long done took with it.
+ */
 function ask<K extends keyof ServerCalls>(
   name: K,
   args: Parameters<ServerCalls[K]>,
   done: (answer: Answer<K>) => void,
   failed: (error: Error) => void,
 ): void {
-  var runner = google.script.run.withSuccessHandler(done).withFailureHandler(failed);
+  var at = Date.now();
+  var runner = google.script.run
+    .withSuccessHandler(function (got: unknown) {
+      var wait = Date.now() - at;
+      var spent = spentOf(got);
+      // a null answer loses its property on the way here, so a timed answer with none was null
+      var held = spent ? (got as Timed<unknown>).answer : got;
+      var answer = (spent && held === undefined ? null : held) as Answer<K>;
+      var from = Date.now();
+      try {
+        done(answer);
+      } finally {
+        noteCall(name, at, wait, spent, Date.now() - from, answer, true);
+      }
+    })
+    .withFailureHandler(function (error: Error) {
+      noteCall(name, at, Date.now() - at, null, 0, null, false);
+      failed(error);
+    });
   (runner[name] as (...a: Parameters<ServerCalls[K]>) => void).apply(runner, args);
 }
 

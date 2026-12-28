@@ -8,7 +8,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const DIST = path.join(__dirname, "..", "..", "dist");
-const CODE = ["version.js", "shape.js", "edits.js", "taxes.js", "code.js"]
+const CODE = ["version.js", "shape.js", "edits.js", "taxes.js", "speed.js", "code.js"]
   .map((f) => fs.readFileSync(path.join(DIST, f), "utf8"))
   .join("\n");
 // the release the build stamped into dist/version.js: pyproject.toml's
@@ -21,6 +21,7 @@ const VALUE_LIMIT = 9 * 1024,
 function server({
   refuseProperties = false,
   failCreate = false,
+  failUpdate = false,
   now = () => new Date("2026-01-31T12:00:00.123Z"),
   props: start = {},
   runLog = [
@@ -166,9 +167,12 @@ function server({
           }
           return { files: files.filter((f) => !f.filed).map((f) => ({ id: f.id, name: f.name, createdTime: "" })) };
         },
-        update: (meta, id) => {
+        update: (meta, id, blob) => {
           const f = files.find((x) => x.id === id);
-          if (f && meta.trashed) f.trashed = true;
+          if (!f || f.deleted) throw new Error("File not found: " + id);
+          if (blob && failUpdate) throw new Error("Drive will not write that file in place");
+          if (meta.trashed) f.trashed = true;
+          if (blob) f.text = blob.text;
           return {};
         },
       },
@@ -190,7 +194,7 @@ test("a save with a thousand edits keeps a record under the 9 KB limit and says 
   const record = Object.entries(s.props).filter(([k]) => k.startsWith("SAVED_"));
   assert.equal(record.length, 1);
   assert.ok(Buffer.byteLength(record[0][1], "utf8") <= 8000);
-  const waiting = s.context.getWaiting();
+  const waiting = s.context.getWaiting().answer;
   assert.equal(waiting[0].edits[waiting[0].edits.length - 1].startsWith("and "), true);
 });
 
@@ -291,18 +295,18 @@ test("a discarded change set is remembered, and told as applied anyway once the 
   const a = s.context.saveChanges([EDIT], ["setting transfer_account = savings"], REQUEST);
   assert.equal(s.context.discardWaiting(a.id).remembered, true);
   assert.equal(s.files[0].trashed, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(s.context.getAppliedAnyway())), []); // the ledger doesn't hold it
+  assert.deepEqual(JSON.parse(JSON.stringify(s.context.getAppliedAnyway().answer)), []); // the ledger doesn't hold it
   // an ingest that had downloaded it before the discard wrote it all the same, whatever its run_log row says
   s.changesWritten.push(["another-file", a.name, "2026-01-31T12:00:01+00:00"]); // the same name is not the same file
-  assert.equal(s.context.getAppliedAnyway().length, 0);
+  assert.equal(s.context.getAppliedAnyway().answer.length, 0);
   s.changesWritten.push([a.id, a.name, "2026-01-31T12:00:05+00:00"]);
-  const told = s.context.getAppliedAnyway();
+  const told = s.context.getAppliedAnyway().answer;
   assert.deepEqual(
     told.map((d) => [d.id, d.writtenAt, d.edits]),
     [[a.id, "2026-01-31T12:00:05+00:00", ["setting transfer_account = savings"]]],
   );
   s.context.forgetDiscarded(a.id);
-  assert.equal(s.context.getAppliedAnyway().length, 0);
+  assert.equal(s.context.getAppliedAnyway().answer.length, 0);
 });
 
 test("a discard that can't be remembered says so, and the file is discarded all the same", () => {
@@ -329,7 +333,7 @@ test("only the newest discards are remembered, and none past thirty days", () =>
 
 test("a page reads its tabs in one request, and a tab not made yet reads as empty", () => {
   const s = server();
-  const status = s.context.getStatus();
+  const status = s.context.getStatus().answer;
   assert.deepEqual(s.reads, ["titles", "'run_log'"]); // run_notes, coverage and editor_review aren't in Reports yet
   assert.ok(status);
 });
@@ -339,7 +343,7 @@ test("the status page says which release these views are, and what to do when th
     ["run_id", "computed_at", "stage", "detail"],
     ["r1", "2026-01-31T00:00:00Z", "compute", JSON.stringify({ version })],
   ];
-  const versions = (s) => JSON.parse(JSON.stringify(s.context.getStatus().versions)); // out of the server's realm
+  const versions = (s) => JSON.parse(JSON.stringify(s.context.getStatus().answer.versions)); // out of the server's realm
   assert.match(RELEASE, /^\d+\.\d+\.\d+$/);
   assert.deepEqual(versions(server({ runLog: made(RELEASE) })), { engine: RELEASE, views: RELEASE, note: "" });
   const older = versions(server({ runLog: made("0.0.1") }));
@@ -379,7 +383,7 @@ test("the edits of change sets still waiting come back with their words, oldest 
   const second = { kind: "parameter", key: "views_url", value: "https://example.test/", was: null };
   s.context.saveChanges([EDIT], ["transfer account: savings"], "req-a");
   s.context.saveChanges([second, EDIT], ["views link", "transfer account: savings"], "req-b");
-  const waiting = JSON.parse(JSON.stringify(s.context.getWaitingEdits()));
+  const waiting = JSON.parse(JSON.stringify(s.context.getWaitingEdits().answer));
   assert.deepEqual(
     waiting.map((w) => [w.id, w.edits.map((e) => e.value), w.texts]),
     [
@@ -391,7 +395,7 @@ test("the edits of change sets still waiting come back with their words, oldest 
   assert.equal(
     s.context
       .getWaitingEdits()
-      .map((w) => w.id)
+      .answer.map((w) => w.id)
       .join(),
     "f2",
   );
@@ -470,4 +474,112 @@ test("only a PDF or an image is kept, the bytes its type says, and none over 10 
   assert.throws(() => s.context.uploadDocument("a.pdf", "application/pdf", big), /over 10 MB/);
   assert.equal(s.files.length, 0);
   assert.equal(s.context.uploadDocument("a.png", "image/png", png).name, "a.png");
+});
+
+// --- how long the views take ---------------------------------------------------------------------------------------
+
+// at, call, wait, server, sheets, requests, cells, draw, bytes, phone, ok, release
+const timedCall = (at, call = "getStatus", wait = 900) => [at, call, wait, 500, 400, 2, 60, 40, 0, 0, 1, "1.2.3"];
+const NOW = new Date("2026-01-31T12:00:00.123Z").getTime();
+
+test("a call that reads for a page answers with what it spent: its requests to Sheets and the cells it read", () => {
+  const s = server();
+  const first = s.context.getStatus();
+  assert.deepEqual(Object.keys(first), ["answer", "spent"]);
+  // the tab names, then the tabs asked for in one request; the run log is one row of four and its heading
+  assert.deepEqual(JSON.parse(JSON.stringify(first.spent)), { ms: 0, sheets: 0, requests: 2, cells: 8 });
+  // each call counts from its own first line, as each is a run of the script of its own
+  assert.equal(s.context.getStatus().spent.requests, 1); // the names are already in hand in this test's one realm
+  assert.equal(s.context.getAppliedAnyway().spent.cells, 3);
+});
+
+test("the speed record: batches are added to one file, each call once, and read back for Status", () => {
+  const s = server();
+  assert.deepEqual(JSON.parse(JSON.stringify(s.context.getSpeed())), []); // nothing yet, and no file made to say so
+  assert.equal(s.files.length, 0);
+  assert.equal(s.context.saveSpeed([timedCall(NOW - 3000), timedCall(NOW - 2000, "getHome")]), 2);
+  assert.equal(s.files.length, 1);
+  assert.equal(s.files[0].name, "the_steward_speed.json");
+  assert.equal(s.props.SPEED_FILE_ID, s.files[0].id);
+  // the next batch is written into the same file, a call sent twice kept once
+  assert.equal(s.context.saveSpeed([timedCall(NOW - 2000, "getHome"), timedCall(NOW - 1000)]), 2);
+  assert.equal(s.files.length, 1);
+  const file = JSON.parse(s.files[0].text);
+  assert.deepEqual([file.format, file.version, file.columns.length], ["steward-speed", 1, 12]);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(s.context.getSpeed())).map((r) => [NOW - r[0], r[1]]),
+    [
+      [3000, "getStatus"],
+      [2000, "getHome"],
+      [1000, "getStatus"],
+    ],
+  );
+});
+
+test("the speed record keeps only rows: what a page could not have timed is left out, and nothing is written for it", () => {
+  const s = server();
+  const junk = [
+    timedCall(NOW - 1000, "=HYPERLINK(1)"),
+    timedCall(NOW - 1000, "getStatus", -5),
+    [NOW, "getStatus"],
+    { call: "getStatus" },
+    "getStatus",
+  ];
+  assert.equal(s.context.saveSpeed(junk), 0);
+  assert.equal(s.context.saveSpeed("everything"), 0);
+  assert.equal(s.files.length, 0);
+  assert.equal(s.context.saveSpeed(junk.concat([timedCall(NOW - 500)])), 1);
+  assert.deepEqual(JSON.parse(s.files[0].text).rows, [timedCall(NOW - 500)]);
+});
+
+test("the speed record survives Drive refusing to write in place, a file deleted for good, and is not emptied by a bad read", () => {
+  // Drive won't write the file in place: a new file takes its place and the old one goes to the trash
+  const s = server({ failUpdate: true });
+  s.context.saveSpeed([timedCall(NOW - 3000)]);
+  s.context.saveSpeed([timedCall(NOW - 2000)]);
+  assert.deepEqual(
+    s.files.map((f) => !!f.trashed),
+    [true, false],
+  );
+  assert.equal(s.props.SPEED_FILE_ID, s.files[1].id);
+  assert.equal(JSON.parse(s.files[1].text).rows.length, 2);
+  // deleted for good: the record begins again
+  const t = server();
+  t.context.saveSpeed([timedCall(NOW - 3000)]);
+  t.files[0].deleted = true;
+  assert.deepEqual(JSON.parse(JSON.stringify(t.context.getSpeed())), []);
+  t.context.saveSpeed([timedCall(NOW - 2000)]);
+  assert.equal(JSON.parse(t.files[1].text).rows.length, 1);
+  // Drive not answering is not an empty record: the batch is refused, so the page sends it again later
+  const u = server();
+  u.context.saveSpeed([timedCall(NOW - 3000)]);
+  const kept = u.files[0].text;
+  u.context.Drive.Files.get = () => {
+    throw new Error("Internal error: try again later");
+  };
+  assert.throws(() => u.context.saveSpeed([timedCall(NOW - 2000)]), /can't be read just now/);
+  assert.equal(u.files[0].text, kept);
+});
+
+test("the speed record is cleared by putting its file in the trash, and the next batch begins a new one", () => {
+  const s = server();
+  s.context.forgetSpeed(); // nothing to clear is no error
+  s.context.saveSpeed([timedCall(NOW - 3000)]);
+  s.context.forgetSpeed();
+  assert.equal(s.files[0].trashed, true);
+  assert.equal("SPEED_FILE_ID" in s.props, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(s.context.getSpeed())), []);
+  s.context.saveSpeed([timedCall(NOW - 2000)]);
+  assert.equal(s.files.length, 2);
+});
+
+test("the speed record is the listed accounts' alone", () => {
+  const stranger = server({ user: "stranger@example.test" });
+  for (const call of [
+    () => stranger.context.saveSpeed([timedCall(NOW - 1000)]),
+    () => stranger.context.getSpeed(),
+    () => stranger.context.forgetSpeed(),
+  ])
+    assert.throws(call, /not one of the accounts/);
+  assert.equal(stranger.files.length, 0);
 });

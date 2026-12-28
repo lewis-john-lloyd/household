@@ -52,6 +52,7 @@ var PAGE_PARTS: Record<string, string[][]> = {
     ["overview", "Overview"],
     ["edit:alerts", "Alerts"],
     ["log", "Engine log"],
+    ["speed", "Speed"],
     ["edit:waiting", "Saved changes"],
   ],
   budget: [

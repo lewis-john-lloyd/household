@@ -31,8 +31,44 @@ function viewer_(): { email: string; allowed: boolean; listed: boolean } {
 
 /** Every call from the page starts here: someone not on the list gets nothing. */
 function allow_(): void {
+  began_();
   const v = viewer_();
   if (!v.allowed) throw new Error(refusal_(v));
+}
+
+// --- what a call spends ------------------------------------------------------------------------------------------
+// Each call from the page is a run of this script of its own. From its first line (allow_) it counts what it
+// waits for Sheets and what Sheets hands over, and a call that reads for a page sends that back with its
+// answer (timed_). The page, which alone knows how long it waited, keeps the two together (speed.ts).
+let spent_: ServerSpent & { began: number } = { began: Date.now(), ms: 0, sheets: 0, requests: 0, cells: 0 };
+
+function began_(): void {
+  spent_ = { began: Date.now(), ms: 0, sheets: 0, requests: 0, cells: 0 };
+}
+
+/** A request to Sheets, patiently, with its time and itself counted. */
+function sheets_<T>(call: () => T): T {
+  const from = Date.now();
+  try {
+    return patiently_(call);
+  } finally {
+    spent_.sheets += Date.now() - from;
+    spent_.requests += 1;
+  }
+}
+
+/** A tab's values as read, with their cells counted. */
+function counted_(values: unknown[][]): unknown[][] {
+  for (let i = 0; i < values.length; i++) spent_.cells += values[i].length;
+  return values;
+}
+
+/** An answer with what this call spent on it. */
+function timed_<T>(answer: T): Timed<T> {
+  return {
+    answer,
+    spent: { ms: Date.now() - spent_.began, sheets: spent_.sheets, requests: spent_.requests, cells: spent_.cells },
+  };
 }
 
 function refusal_(v: { email: string; listed: boolean }): string {
@@ -68,9 +104,9 @@ function readValues_(name: string): unknown[][] {
   }
   const api = Sheets.Spreadsheets.Values;
   try {
-    return (
-      (patiently_(() => api.get(reportsId_(), name, { valueRenderOption: "UNFORMATTED_VALUE" })).values as
-        unknown[][] | undefined) || []
+    return counted_(
+      (sheets_(() => api.get(reportsId_(), name, { valueRenderOption: "UNFORMATTED_VALUE" })).values as
+        unknown[][] | undefined) || [],
     );
   } catch (e) {
     throw new Error(`Could not read the ${name} tab of Reports (check REPORTS_ID and that you can open Reports): ` + e);
@@ -110,7 +146,7 @@ function readTabsIfAny_(names: string[]): Record<string, unknown[][]> {
   const api = Sheets.Spreadsheets.Values;
   let ranges: { values?: unknown[][] | undefined }[] | undefined;
   try {
-    ranges = patiently_(() =>
+    ranges = sheets_(() =>
       api.batchGet(reportsId_(), {
         ranges: present.map((n) => `'${n.replace(/'/g, "''")}'`),
         valueRenderOption: "UNFORMATTED_VALUE",
@@ -122,7 +158,7 @@ function readTabsIfAny_(names: string[]): Record<string, unknown[][]> {
     );
   }
   present.forEach((n, i) => {
-    tabs[n] = ((ranges && ranges[i] && ranges[i].values) as unknown[][] | undefined) || [];
+    tabs[n] = counted_(((ranges && ranges[i] && ranges[i].values) as unknown[][] | undefined) || []);
   });
   return tabs;
 }
@@ -137,7 +173,7 @@ function tabTitles_(): string[] {
     const api = Sheets.Spreadsheets;
     let sheets: { properties?: { title?: string | undefined } | undefined }[] | undefined;
     try {
-      sheets = patiently_(() => api.get(reportsId_(), { fields: "sheets.properties.title" })).sheets;
+      sheets = sheets_(() => api.get(reportsId_(), { fields: "sheets.properties.title" })).sheets;
     } catch (e) {
       throw new Error("Could not open Reports (check REPORTS_ID and that you can open it): " + e);
     }
@@ -158,28 +194,28 @@ function readFlows_(): FlowRow[] {
 }
 
 /** Periods with flows, newest first. */
-function getPeriods(): string[] {
+function getPeriods(): Timed<string[]> {
   allow_();
-  return periods(readFlows_());
+  return timed_(periods(readFlows_()));
 }
 
 /** Sankey rows for one period ("2026" or "2026-10") at one level ("category" or "group"), with each node's total. */
 function getFlows(
   period: string,
   level: string,
-): { rows: SankeyRow[]; dropped: SankeyRow[]; totals: NodeTotal[]; summary: FlowSummary } {
+): Timed<{ rows: SankeyRow[]; dropped: SankeyRow[]; totals: NodeTotal[]; summary: FlowSummary }> {
   allow_();
   const flows = readFlows_();
   const { rows, dropped } = toSankeyRows(flows, period, level);
   const totals = nodeTotals(rows);
   // the period's detail rows are not flows: a node's parts, for the cards
-  return { rows, dropped, totals, summary: flowSummary(totals, toSankeyRows(flows, period, "detail").rows, level) };
+  return timed_({ rows, dropped, totals, summary: flowSummary(totals, toSankeyRows(flows, period, "detail").rows, level) });
 }
 
 /** The transactions behind one budget line: that period's (through a day, when given), in those categories. */
-function getTransactions(period: string, categories: string[], through?: string): Txn[] {
+function getTransactions(period: string, categories: string[], through?: string): Timed<Txn[]> {
   allow_();
-  return transactionsFor(parseTransactions(readTab_("categorized")), period, categories, through || "");
+  return timed_(transactionsFor(parseTransactions(readTab_("categorized")), period, categories, through || ""));
 }
 
 /**
@@ -187,25 +223,25 @@ function getTransactions(period: string, categories: string[], through?: string)
  * these groups, and with types the lines of those types whatever they are filed under. One read for a whole
  * window (a floating budget's months, a flow's period), not one per month.
  */
-function getLines(from: string, to: string, categories: string[], groups: string[], types?: string[]): Txn[] {
+function getLines(from: string, to: string, categories: string[], groups: string[], types?: string[]): Timed<Txn[]> {
   allow_();
   const tabs = readTabsIfAny_(groups.length ? ["categorized", "events", "editor_categories"] : ["categorized", "events"]);
   const wanted = categories.concat(categoriesOf(tabs.editor_categories || [], groups));
-  return linesBetween(parseTransactions(tabs.categorized, tabs.events || []), from, to, wanted, types || []);
+  return timed_(linesBetween(parseTransactions(tabs.categorized, tabs.events || []), from, to, wanted, types || []));
 }
 
 /**
  * The Budget page's data (shape.ts budgetView shapes it in the page): each month's targets, every day's
  * spending, the recurring charges' months, and the recurring charges you track.
  */
-function getBudgetBook(): {
+function getBudgetBook(): Timed<{
   book: BudgetBook;
   tracked: Record<string, string>[];
   charges: ChargeLine[];
   checks: BudgetCheck[] | null;
   inputs: TargetInput[] | null;
   gifts: GiftLine[];
-} {
+}> {
   allow_();
   const tabs = readTabsIfAny_([
     "budget_vs_actual",
@@ -239,14 +275,14 @@ function getBudgetBook(): {
   // the types the household keeps: a view by type shows what is none of them as untyped
   book.typeNames = records(tabs.types || []).map((r) => r.type);
   console.log(`budget book: ${book.targets.length} targets, ${book.days.length} days, ${book.recurring.length} recurring months`);
-  return {
+  return timed_({
     book,
     tracked: subscriptionsPage(tabs.subscriptions).subscriptions,
     charges: chargeLines(tabs.recurring_charges), // each recurring charge's lines, for the Recurring drawer
     checks: budgetChecks(tabs.budget_checks), // what looks off, for the Check statuses (null before a run writes it)
     inputs: targetInputs(tabs.target_inputs), // how each floating target was worked out, for the line's drawer
     gifts: giftLines(tabs.gift_lines), // each gift line's recipient, for a recipient to open to its gifts
-  };
+  });
 }
 
 /**
@@ -260,13 +296,13 @@ function readTabIfAny_(name: string): unknown[][] {
 }
 
 /** The latest ingest and compute: their summaries, every line they printed, and what needs the owner. */
-function getStatus(): Status {
+function getStatus(): Timed<Status> {
   allow_();
   const tabs = readTabsIfAny_(["run_log", "run_notes", "coverage", "editor_review", "budget_checks"]);
   const status = parseStatus(tabs.run_log, tabs.run_notes, tabs.coverage, tabs.editor_review, tabs.budget_checks);
   const views = typeof VIEWS_VERSION === "string" ? VIEWS_VERSION : ""; // stamped by the build (scripts/copy.mjs)
   status.versions = { engine: status.versions.engine, views, note: versionNote(status.versions.engine, views) };
-  return status;
+  return timed_(status);
 }
 
 // --- editing ------------------------------------------------------------------------------------------
@@ -432,7 +468,7 @@ function keepSaved_(id: string, record: string): void {
 }
 
 /** Everything the editors show: the settings in force, the review queue, duplicates and unexplained stubs. */
-function getEditor(): EditorData {
+function getEditor(): Timed<EditorData> {
   allow_();
   const names = [
     "run_log",
@@ -461,7 +497,7 @@ function getEditor(): EditorData {
   ];
   const data = editorData(readTabsIfAny_(names));
   console.log(`editor: run ${data.baseRun}, ${data.budgetLines.length} budget lines, ${data.review.length} review questions`);
-  return data;
+  return timed_(data);
 }
 
 interface SaveResult {
@@ -579,10 +615,10 @@ function findSave(request: string): SaveResult | null {
 }
 
 /** Change sets saved but not yet read by ingest, and those ingest refused, with the reason. */
-function getWaiting(): Waiting[] {
+function getWaiting(): Timed<Waiting[]> {
   allow_();
   const folder = editsFolder_(false);
-  if (!folder) return [];
+  if (!folder) return timed_([]);
   const files: { id: string; name: string; createdTime: string }[] = [];
   let pageToken: string | undefined;
   do {
@@ -607,18 +643,18 @@ function getWaiting(): Waiting[] {
   } catch (e) {
     console.log("could not tidy saved records: " + e);
   }
-  return waitingChangeSets(files, saved, readTabIfAny_("run_log"));
+  return timed_(waitingChangeSets(files, saved, readTabIfAny_("run_log")));
 }
 
 /**
  * The edits of every change set still waiting (saved, not yet taken in by ingest), oldest first, so the page can
  * show what was saved until a run applies it. A change set ingest refused is left out: it will not apply as it is.
  */
-function getWaitingEdits(): WaitingEdits[] {
+function getWaitingEdits(): Timed<WaitingEdits[]> {
   allow_();
   const out: WaitingEdits[] = [];
   const waiting = getWaiting()
-    .filter((w) => !w.refused)
+    .answer.filter((w) => !w.refused)
     .sort((a, b) => a.savedAt.localeCompare(b.savedAt));
   for (const w of waiting) {
     try {
@@ -629,7 +665,7 @@ function getWaitingEdits(): WaitingEdits[] {
       console.log(`waiting change set ${w.name} could not be read: ${e}`);
     }
   }
-  return out;
+  return timed_(out);
 }
 
 /** A file's text, through the Drive advanced service (it hands back a string, or the bytes). */
@@ -710,9 +746,9 @@ function discarded_(): Record<string, Discarded> {
 }
 
 /** Discarded change sets an ingest applied anyway (appliedAnyway in edits.ts). */
-function getAppliedAnyway(): AppliedAnyway[] {
+function getAppliedAnyway(): Timed<AppliedAnyway[]> {
   allow_();
-  return appliedAnyway(discarded_(), readTabIfAny_("changes_written"));
+  return timed_(appliedAnyway(discarded_(), readTabIfAny_("changes_written")));
 }
 
 /** Stop telling about a discarded change set an ingest applied anyway, once its settings are seen to. */
@@ -722,27 +758,27 @@ function forgetDiscarded(id: string): void {
 }
 
 /** One transaction, whole, for the transaction page (null when Reports has no such line). */
-function getTransaction(id: string): Line | null {
+function getTransaction(id: string): Timed<Line | null> {
   allow_();
-  return findLine(readTab_("categorized"), String(id || "").trim());
+  return timed_(findLine(readTab_("categorized"), String(id || "").trim()));
 }
 
 /** Every categorized line, for Where the money went's Search (shape.ts searchPage). */
-function getSearch(): SearchPage {
+function getSearch(): Timed<SearchPage> {
   allow_();
   const tabs = readTabsIfAny_(["categorized", "editor_categories", "subscriptions", "events"]);
-  return searchPage(tabs.categorized || [], tabs.editor_categories || [], tabs.subscriptions || [], tabs.events || []);
+  return timed_(searchPage(tabs.categorized || [], tabs.editor_categories || [], tabs.subscriptions || [], tabs.events || []));
 }
 
 /** The open lines a review question covers, to answer them one by one (shape.ts reviewLines); with who, the
  * lines waiting to be told who they were for. */
-function getReviewLines(key: string, who?: boolean): ReviewLine[] {
+function getReviewLines(key: string, who?: boolean): Timed<ReviewLine[]> {
   allow_();
-  return reviewLines(readTab_("categorized"), String(key || "").trim(), [], !!who);
+  return timed_(reviewLines(readTab_("categorized"), String(key || "").trim(), [], !!who));
 }
 
 /** The saved order of the pages and of each page's parts (the page_order and part_order:<page> settings), and how many questions wait in Review. */
-function getNavOrder(): Record<string, string> {
+function getNavOrder(): Timed<Record<string, string>> {
   allow_();
   const out: Record<string, string> = {};
   const tabs = readTabsIfAny_(["editor_parameters", "editor_review"]);
@@ -752,30 +788,32 @@ function getNavOrder(): Record<string, string> {
   });
   // and how many questions wait in Review, for the mark on the Books tab
   out.review = String(Math.max((tabs.editor_review || []).length - 1, 0));
-  return out;
+  return timed_(out);
 }
 
 /** Who may use the views (VIEWS_USERS), for Setup to show: read only, since the list is the lock on the views. */
-function getAccess(): { you: string; users: string[] } {
+function getAccess(): Timed<{ you: string; users: string[] }> {
   allow_();
   const users = String(PropertiesService.getScriptProperties().getProperty("VIEWS_USERS") || "")
     .toLowerCase()
     .split(/[\s,]+/)
     .filter(Boolean);
-  return { you: viewer_().email, users };
+  return timed_({ you: viewer_().email, users });
 }
 
 /** Each merchant seen since review began, as merchants.py lists them, for the Merchants editor. */
-function getMerchants(): Row[] {
+function getMerchants(): Timed<Row[]> {
   allow_();
-  return records(readTabsIfAny_(["merchants"]).merchants || []).map((r) => {
-    const { run_id, ...rest } = r;
-    return rest;
-  });
+  return timed_(
+    records(readTabsIfAny_(["merchants"]).merchants || []).map((r) => {
+      const { run_id, ...rest } = r;
+      return rest;
+    }),
+  );
 }
 
 /** Everything the tax page shows (taxes.ts). */
-function getTaxes(): TaxPage {
+function getTaxes(): Timed<TaxPage> {
   allow_();
   const tabs = readTabsIfAny_([
     "tax_lines",
@@ -790,16 +828,16 @@ function getTaxes(): TaxPage {
     "tax_inputs",
     "tax_overview",
   ]);
-  return taxPage(tabs);
+  return timed_(taxPage(tabs));
 }
 
 /** The Taxes page's Form 8949 part (form8949.ts). */
-function getForm8949(): F8949Page {
+function getForm8949(): Timed<F8949Page> {
   allow_();
-  return form8949Page(readTabsIfAny_(["form_8949", "filed_lines"]));
+  return timed_(form8949Page(readTabsIfAny_(["form_8949", "filed_lines"])));
 }
 
-function getInvestments(): WealthPage {
+function getInvestments(): Timed<WealthPage> {
   allow_();
   const tabs = readTabsIfAny_([
     "investment_values",
@@ -812,10 +850,10 @@ function getInvestments(): WealthPage {
     "run_log",
     "run_notes",
   ]);
-  return wealthPage(tabs);
+  return timed_(wealthPage(tabs));
 }
 
-function getHome(): HomePage {
+function getHome(): Timed<HomePage> {
   allow_();
   const tabs = readTabsIfAny_([
     "property_summary",
@@ -832,40 +870,42 @@ function getHome(): HomePage {
     "run_log",
     "run_notes",
   ]);
-  return homePage(tabs, Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM"));
+  return timed_(homePage(tabs, Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM")));
 }
 
 /** Everything the Taxes page's Next year part shows (payplan.ts): the two ways to the 401(k) limit. */
-function getPayPlan(): PayPlanPage {
+function getPayPlan(): Timed<PayPlanPage> {
   allow_();
-  return payPlanPage(readTabsIfAny_(["payplan_paychecks", "payplan_months", "payplan_summary", "payplan_assumptions"]));
+  return timed_(payPlanPage(readTabsIfAny_(["payplan_paychecks", "payplan_months", "payplan_summary", "payplan_assumptions"])));
 }
 
 /** Everything the Taxes page's Medical part shows (medical.ts): the lines paid out of pocket and their papers. */
-function getMedical(): MedicalPage {
+function getMedical(): Timed<MedicalPage> {
   allow_();
-  return medicalPage(
-    readTabsIfAny_([
-      "medical_lines",
-      "medical_documents",
-      "medical_years",
-      "medical_money_back",
-      "medical_history",
-      "medical_facts",
-    ]),
+  return timed_(
+    medicalPage(
+      readTabsIfAny_([
+        "medical_lines",
+        "medical_documents",
+        "medical_years",
+        "medical_money_back",
+        "medical_history",
+        "medical_facts",
+      ]),
+    ),
   );
 }
 
 /** Everything the Equity page shows (equity.ts): the grants, their vesting, and the shares held. */
-function getEquity(): EquityPage {
+function getEquity(): Timed<EquityPage> {
   allow_();
-  return equityPage(
-    readTabsIfAny_(["equity_grants", "equity_vesting", "equity_summary", "editor_parameters", "withholding_plan"]),
+  return timed_(
+    equityPage(readTabsIfAny_(["equity_grants", "equity_vesting", "equity_summary", "editor_parameters", "withholding_plan"])),
   );
 }
 
 /** Everything the Retirement page shows (retirement.ts). */
-function getRetirement(): RetirementPage {
+function getRetirement(): Timed<RetirementPage> {
   allow_();
   const tabs = readTabsIfAny_([
     "retirement_years",
@@ -878,5 +918,79 @@ function getRetirement(): RetirementPage {
     "run_log",
     "run_notes",
   ]);
-  return retirementPage(tabs);
+  return timed_(retirementPage(tabs));
+}
+
+// --- how long the views take (speed.ts) ------------------------------------------------------------------------
+// The page times its calls and sends what it timed here in batches. The record is one file of the views' own in
+// the person's Drive, found by its id wherever it is moved: the newest SPEED_KEEP calls, each a row of numbers
+// and the call's name. Nothing a page shows is in it. Status reads it back (getSpeed), and it can be cleared.
+const SPEED_FILE_NAME = "the_steward_speed.json";
+const SPEED_FILE_KEY = "SPEED_FILE_ID";
+
+/** The record's rows and its file's id: no rows and no id before the first batch, or once the file is gone. */
+function speedRecord_(now: number): { id: string; rows: SpeedRow[] } {
+  const id = PropertiesService.getUserProperties().getProperty(SPEED_FILE_KEY) || "";
+  if (!id) return { id: "", rows: [] };
+  let text: string;
+  try {
+    text = fileText_(id);
+  } catch (e) {
+    // deleted for good is a fresh start; anything else (Drive not answering) must not be taken for an empty record
+    if (/not found|404/i.test(String(e))) return { id: "", rows: [] };
+    throw new Error("The speed record can't be read just now: " + e);
+  }
+  return { id, rows: speedHeld(text, now) };
+}
+
+/**
+ * Add a batch of timed calls to the record; returns how many were rows. A row that is not what a page sends is
+ * left out. No lock is taken: a save must never wait behind this, and two batches written in the same second
+ * (two tabs) can at worst lose one of them.
+ */
+function saveSpeed(sent: unknown): number {
+  allow_();
+  const now = Date.now();
+  const rows = speedRows(sent, now);
+  if (!rows.length) return 0;
+  const held = speedRecord_(now);
+  const blob = Utilities.newBlob(speedFile(speedMerged(held.rows, rows)), "application/json", SPEED_FILE_NAME);
+  if (held.id) {
+    try {
+      drive_().Files.update({}, held.id, blob);
+      return rows.length;
+    } catch (e) {
+      console.log(`the speed record could not be written in place (${e}); writing it afresh`);
+    }
+  }
+  const made = drive_().Files.create({ name: SPEED_FILE_NAME, mimeType: "application/json" }, blob);
+  PropertiesService.getUserProperties().setProperty(SPEED_FILE_KEY, String(made.id));
+  if (held.id) {
+    try {
+      drive_().Files.update({ trashed: true }, held.id);
+    } catch (e) {
+      console.log(`the older speed record could not be put in the trash: ${e}`);
+    }
+  }
+  return rows.length;
+}
+
+/** The record's rows, oldest first, for Status's Speed part. */
+function getSpeed(): SpeedRow[] {
+  allow_();
+  return speedRecord_(Date.now()).rows;
+}
+
+/** Clear the record: its file goes to the trash, and the next batch begins a new one. */
+function forgetSpeed(): void {
+  allow_();
+  const props = PropertiesService.getUserProperties();
+  const id = props.getProperty(SPEED_FILE_KEY);
+  if (!id) return;
+  try {
+    drive_().Files.update({ trashed: true }, id);
+  } catch (e) {
+    if (!/not found|404/i.test(String(e))) throw new Error("The speed record can't be cleared just now: " + e);
+  }
+  props.deleteProperty(SPEED_FILE_KEY);
 }

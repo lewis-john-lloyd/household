@@ -32,6 +32,9 @@ interface ServerCalls {
   uploadDocument: typeof uploadDocument;
   getMedical: typeof getMedical;
   getPayPlan: typeof getPayPlan;
+  saveSpeed: typeof saveSpeed;
+  getSpeed: typeof getSpeed;
+  forgetSpeed: typeof forgetSpeed;
 }
 
 /** How the page was opened: its query parameters. */

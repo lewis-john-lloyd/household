@@ -349,3 +349,11 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 **Decision.** `assessor/` reads one county's site and says which: in its code, its manifest's fetch allowlist and its tests.
 
 **Why.** Apps Script fetches only the addresses its manifest lists, and the manifest is part of the script, so the site's address cannot be a setting. The reader is written to that site's pages besides. A parcel number, an address and an owner's name are household data and are in none of it: each home's parcel is read from the ledger at run time.
+
+## 28. The views time themselves
+
+**Decision.** Every call from the page to the server is timed by the two ends that can see it: the server says what it spent with its answer, and the page, which alone knows how long it waited, keeps the row and sends rows in batches to one file of the views' own in the person's Drive. Status shows the record. A row holds a call's name, times, counts, the screen and the release, and nothing a page shows.
+
+**Why.** The views' own code can be timed under Node on a made-up Reports of the real size, and comes to between 1 and 50 ms a call. The second or so a person waits is Google starting the script, Sheets handing over the tab and the answer's trip, and none of that can be measured anywhere but in use. Writing a file at the end of every call was considered: a call has no shutdown to hook, and a Drive write would cost about what the call it timed did. Sending what the server spent with the answer costs nothing.
+
+**Cost.** A call that reads for a page answers `{answer, spent}`, not the answer bare, so anything that calls one directly takes `.answer`. A batch written in the same second as another, from two tabs, can lose one of them: taking a lock would make a Save wait behind the record.

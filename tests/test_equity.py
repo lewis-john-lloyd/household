@@ -136,3 +136,34 @@ def test_no_grants_no_rows():
     assert equity.grants(empty, None, TODAY).empty
     assert equity.vesting(empty, equity.grants(empty, None, TODAY), None, PRICES, TODAY).empty
     assert equity.summary(empty, equity.grants(empty, None, TODAY), LOTS, None, PRICES).empty
+
+
+def test_a_share_award_with_no_owner_said_is_the_job_s_whose_stubs_most_lately_name_stock():
+    from household import stage_compute
+
+    def line(day, person, employer, item, amount, kind="income"):
+        return {
+            "pay_date": day,
+            "person": person,
+            "employer": employer,
+            "kind": kind,
+            "line_item": item,
+            "amount": amount,
+        }
+
+    stubs = pd.DataFrame(
+        [
+            line("2025-03-01", "alex", "Blue Pump Fuel", "Stock Unit Vest", "5000"),  # a job left behind
+            line("2026-10-01", "alex", "Acme Widgets", "Restricted Stock Units", "6000"),
+            line("2026-11-01", "alex", "Acme Widgets", "Regular Pay", "4000"),
+            line("2026-12-01", "sam", "Quill & Ink", "Annual Bonus", "9000"),  # vest-sized, and no stock
+            line("2026-12-05", "alex", "Acme Widgets", "Stock Unit Offset", "-6000"),
+        ]
+    )
+    assert stage_compute._share_vesting_job(stubs) == ("alex", "Acme Widgets")
+    assert stage_compute._share_vesting_job(stubs[stubs["person"] == "sam"]) is None
+    assert stage_compute._share_vesting_job(stubs.iloc[0:0]) is None
+    priced = pd.DataFrame({"symbol": ["ACME", ""], "price": [50.0, ""]})
+    assert stage_compute._unpriced(priced) == "; 1 with no ticker, so no price"
+    assert stage_compute._unpriced(priced.assign(price="")) == "; no price yet for ACME; 1 with no ticker, so no price"
+    assert stage_compute._unpriced(priced.iloc[:1]) == ""

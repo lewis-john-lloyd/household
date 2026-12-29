@@ -302,7 +302,8 @@ def _equity(c: Compute, books, schedule, held):
     shares held and the shares still to vest."""
     ledger, reports, run_id, today, log = c.ledger, c.reports, c.run_id, c.today, c.log
     vested, prices = read_ledger(ledger, "equity_vests"), read_ledger(ledger, "prices")
-    backtest = withholding.backtest(read_ledger(ledger, "paystubs"))
+    stubs = read_ledger(ledger, "paystubs")
+    backtest = withholding.backtest(stubs)
     paying = [
         (str(person), str(employer))
         for (person, employer), g in (
@@ -315,7 +316,9 @@ def _equity(c: Compute, books, schedule, held):
         books["parameters"],
         today,
         read_ledger(ledger, "grants"),
-        paying[0] if len(paying) == 1 else None,  # with two jobs that vest, no stub says which a grant is
+        # whose a share award is when its record does not say: the job whose stubs most lately show shares
+        # vesting; with no stub that names stock, the one job that pays vest-sized days, if there is only one
+        _share_vesting_job(stubs) or (paying[0] if len(paying) == 1 else None),
     )
     unowned = granted[granted["person"] == ""]["grant_id"].tolist() if len(granted) else []
     for grant in unowned:
@@ -328,8 +331,48 @@ def _equity(c: Compute, books, schedule, held):
     say(
         log,
         f"equity: {len(granted)} grants, {granted['unvested'].sum() if len(granted) else 0:g} shares still to vest"
-        + ("" if len(per_symbol) and (per_symbol["price"] != "").all() else ("; no price yet" if len(granted) else "")),
+        + _unpriced(per_symbol),
     )
+
+
+def _spending_from(assumed):
+    """Where the pay plan's monthly spending came from, in a few words, from its own assumption row."""
+    row = assumed[assumed["key"] == "spending"] if len(assumed) else assumed
+    about = str(row["about"].iloc[0]) if len(row) else ""
+    return (
+        "the budget's targets"
+        if "budget's targets" in about
+        else "the last 12 full months"
+        if "last 12 full months" in about
+        else "as set"
+    )
+
+
+def _unpriced(per_symbol):
+    """What the equity line says of prices: nothing when every traded symbol has one."""
+    traded = per_symbol[per_symbol["symbol"].astype(str).str.strip() != ""] if len(per_symbol) else per_symbol
+    missing = traded[traded["price"].astype(str) == ""]["symbol"].astype(str).tolist() if len(traded) else []
+    untraded = len(per_symbol) - len(traded)
+    return (f"; no price yet for {', '.join(missing)}" if missing else "") + (
+        f"; {untraded} with no ticker, so no price" if untraded else ""
+    )
+
+
+def _share_vesting_job(stubs):
+    """(person, employer) of the latest pay stub with an income line that names stock vesting
+    (projection.VEST_PAY), or None. A bonus is vest-sized too, and a job left behind has old vest stubs, so
+    neither the size of a day nor having ever vested says which job the share awards vest at today."""
+    if stubs is None or stubs.empty:
+        return None
+    vest = stubs[
+        (stubs["kind"].astype(str) == "income")
+        & stubs["line_item"].astype(str).map(projection.VEST_PAY)
+        & (pd.to_numeric(stubs["amount"], errors="coerce").fillna(0.0) > 0)
+    ]
+    if vest.empty:
+        return None
+    last = vest.sort_values("pay_date", kind="stable").iloc[-1]
+    return str(last["person"]).strip(), str(last["employer"]).strip()
 
 
 RETIREMENT_TABLES = (
@@ -1579,7 +1622,7 @@ def _pay_plan(c: Compute, books, stubs, jobs, actuals, targets=None):
         log,
         f"pay plan {year}: front-loaded, {float(sold['value']):,.0f} comes from shares sold "
         f"({of[('front', '', 'months_from_shares')]['detail'] or 'no month'}), spending "
-        f"{float(by_month['spending'].iloc[0]):,.0f} a month from the last {len(months)} months",
+        f"{float(by_month['spending'].iloc[0]):,.0f} a month ({_spending_from(assumed)})",
     )
 
 

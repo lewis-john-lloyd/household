@@ -1520,6 +1520,9 @@ REPLACED_BY_KEY: dict[str, list[str]] = {
 # Columns that say a fact about a record and were added to its table after the writers of that table were
 # written: (the key, the columns). A row written without them (a parser's, an older seed's) keeps what the
 # row it replaces says there (inbox stages it so); only an edit that names a column changes it.
+# what a writer puts in a carried column it has nothing to say about: the row takes what the row it replaces says
+# there (inbox._Tables.carried). No cell of the ledger holds it: it never reaches a write.
+CARRY = "\x1acarry"
 CARRIED: dict[str, tuple[list[str], tuple[str, ...]]] = {
     "accounts": (["account_id"], ("shown_as", "transfer_payee", "legacy_ids")),
     "categories": (["category"], ("counts_as", "offered", "retired")),

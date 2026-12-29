@@ -35,7 +35,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from . import backup, drivecalls, facts, ingest, logs, pdftext, schema, sheets, xlsx
+from . import backup, drivecalls, facts, ingest, logs, pdftext, records, schema, sheets, xlsx
 from .clock import Clock
 from .parsers import ParseError, identify
 from .parsers import amazon, changes, google_takeout
@@ -358,6 +358,15 @@ def _concat(existing, rows):
     return pd.concat([existing, rows], ignore_index=True)
 
 
+# tables whose row for a key stands by being the latest recorded (people.in_force, owners.events_in_force,
+# records.in_force), with the key
+LATEST_BY_TIME = {
+    "people": ["person_id"],
+    "events": ["event_id"],
+    **{r.table: list(r.key) for r in records.RECORDS.values()},
+}
+
+
 class _Tables:
     """Ledger tables read once per run; staged rows are visible to later files at once."""
 
@@ -377,26 +386,50 @@ class _Tables:
     def stage(self, name, rows):
         if rows.empty:
             return
-        rows = self._carried(name, rows)[list(self.spec[name].columns)]
+        rows = self._in_time(name, self.carried(name, rows))[list(self.spec[name].columns)]
         self.cache[name] = _concat(self.read(name), rows)
         self.pending[name] = _concat(self.pending.get(name), rows)
 
-    def _carried(self, name, rows):
-        """rows with the columns a writer left out (schema.CARRIED): each row takes what the row it replaces
-        says there, blank when it replaces none."""
+    def _in_time(self, name, rows):
+        """rows of a table whose latest row by recorded_at stands (people, events, the records), each recorded
+        no earlier than the row of its key the ledger already holds. A change set is recorded at the time it
+        was saved, and one applied late (a file refused, then read by a later release) can be older than a row
+        the engine wrote meanwhile: having passed the check that nothing it read has changed, it is the newer
+        word and has to stand, so it takes that row's time and, coming after it in the sheet, stands."""
+        key = LATEST_BY_TIME.get(name)
+        held = self.read(name) if key else None
+        if held is None or held.empty or rows.empty:
+            return rows
+        when = pd.to_datetime(held["recorded_at"], utc=True, errors="coerce", format="mixed")
+        of = held[key].astype(str).apply(lambda c: c.str.strip()).agg("|".join, axis=1)
+        newest = when.groupby(of).idxmax().dropna()
+        out = rows.copy()
+        mine = pd.to_datetime(rows["recorded_at"], utc=True, errors="coerce", format="mixed")
+        ids = rows[key].astype(str).apply(lambda c: c.str.strip()).agg("|".join, axis=1)
+        for i, (k, at) in enumerate(zip(ids, mine)):
+            if k in newest.index and pd.notna(at) and when[newest[k]] > at:
+                out.iloc[i, out.columns.get_loc("recorded_at")] = held.at[newest[k], "recorded_at"]
+        return out
+
+    def carried(self, name, rows):
+        """rows with what a writer left out of the carried columns (schema.CARRIED) filled in: a column it does
+        not have at all, or a cell it marked schema.CARRY (a change set from a page that does not know the
+        column). Each takes what the row it replaces says there, blank when it replaces none."""
         key, columns = schema.CARRIED.get(name, ([], ()))
-        missing = [c for c in columns if c not in rows.columns]
-        if not missing:
+        left = {c: None if c not in rows.columns else rows[c].astype(str) == schema.CARRY for c in columns}
+        if not any(marks is None or marks.any() for marks in left.values()):
             return rows
         held = self.read(name)
         last = held.drop_duplicates(key, keep="last") if len(held) else held
         was = {tuple(str(r[k]).strip() for k in key): r for r in last.astype(str).to_dict("records")}
         out = rows.copy()
-        for c in missing:
-            out[c] = [
-                was.get(tuple(str(r[k]).strip() for k in key), {}).get(c, "")
-                for r in rows.astype(str).to_dict("records")
-            ]
+        of = [tuple(str(r[k]).strip() for k in key) for r in rows.astype(str).to_dict("records")]
+        for c, marks in left.items():
+            kept = [was.get(k, {}).get(c, "") for k in of]
+            if marks is None:
+                out[c] = kept
+            elif marks.any():
+                out[c] = [k if m else v for k, m, v in zip(kept, marks, rows[c])]
         return out
 
     def flush(self):
@@ -609,7 +642,7 @@ def _read_one(
     for name, rows in result.tables.items():
         if rows.empty:
             continue
-        rows = rows.copy()
+        rows = ledger_tables.carried(name, rows.copy())  # before it is held against the rows that stand
         if "doc_id" in tables[name].columns:
             rows["doc_id"] = doc_id
         existing = ledger_tables.read(name)

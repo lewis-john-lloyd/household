@@ -5,8 +5,8 @@ import json
 import pandas as pd
 import pytest
 
-from household import budget, categorize, compute, decisions, engine, inbox, schema, sheets, tax
-from household.parsers import ParseError, changes, identify
+from household import budget, categorize, compute, decisions, engine, inbox, people, schema, sheets, tax
+from household.parsers import ParseError, changes, identify, rowkinds
 from test_inbox import FakeDrive, rows
 from test_sheets import FakeSpreadsheet
 
@@ -143,7 +143,8 @@ def test_every_kind_becomes_its_ledger_row():
         ["camp", "scheduled", "90"],
     ]
     assert t["payee_rules"]["category"].tolist() == [""]
-    assert t["categories"].values.tolist() == [["gifts", "family", "medium", "", "", ""]]
+    # what the edit does not say of a later column is left to the row it replaces, marked until it is staged
+    assert t["categories"].values.tolist() == [["gifts", "family", "medium", *[schema.CARRY] * 3]]
     assert t["category_aliases"].values.tolist() == [["presents", "gifts", ""]]
     assert t["parameters"].values.tolist() == [
         ["", "household", "transfer_account", "savings", "web 2026-01-31"]
@@ -538,6 +539,57 @@ def test_two_people_editing_the_same_line_the_second_is_refused(box):
     assert second["status"] == "failed" and "amount is '600'" in second["reason"]
 
 
+def test_a_change_set_saved_by_a_page_from_before_a_field_keeps_what_the_ledger_says_there(box):
+    drive, ledger, edits, _ = box
+    people_ = schema.table(schema.LEDGER, "people")
+    alex = {"person_id": "alex", "name": "Alex", "role": "adult", "recorded_at": "2026-01-01T00:00:00+00:00"}
+    moved = {"email": "alex@example.com", "recorded_at": "2026-03-01T00:00:00+00:00"}  # later than the save below
+    sheets.append_rows(ledger, people_, table("people", alex, alex | moved))
+    accounts_ = schema.table(schema.LEDGER, "accounts")
+    sheets.append_rows(
+        ledger, accounts_, table("accounts", {"account_id": "plan", "type": "ira", "shown_as": "a_plan"})
+    )
+    # the page that saved these knew nothing of a person's email or an account's shown name: its `was` leaves
+    # them out, which says nothing of them, and its rows must not blank them
+    old_was = {"name": "Alex", "role": "adult", "birth_date": "", "line_items": ""}
+    person = {"kind": "person", "person_id": "alex", "name": "Alex", "role": "adult", "birth_date": "1970-06-01"}
+    child = {
+        "kind": "person",
+        "person_id": "sam",
+        "name": "Sam",
+        "role": "child",
+        "birth_date": "2001-02-03",
+        "was": None,
+    }
+    seen = {f: "" for f in rowkinds.ACCOUNT_WAS if f not in rowkinds.ACCOUNT_FACTS} | {"type": "ira"}
+    account = {"kind": "account", "account_id": "plan", "type": "ira", "owner": "alex", "was": seen}
+    category = {"kind": "category", "category": "food", "group": "living", "priority": "low"}
+    was_food = {"group": "living", "priority": "high"}
+    save(
+        drive,
+        edits,
+        "changes_2026-01-31T120000Z.json",
+        doc(person | {"was": old_was}, child, account, category | {"was": was_food}),
+    )
+    (done,) = inbox.process(ledger, drive, "root")
+    assert done["status"] == "ingested", done
+    now = people.in_force(sheets.read_table(ledger, people_)).set_index("person_id")
+    assert now.loc["alex", ["birth_date", "email"]].tolist() == ["1970-06-01", "alex@example.com"]
+    # the engine gave alex's row its address after this change set was saved (the row is the newer by its
+    # time): the edit read nothing that has changed since, so it stands all the same
+    written = sheets.read_table(ledger, people_)
+    assert written.iloc[-2][["person_id", "birth_date", "recorded_at"]].tolist() == [
+        "alex",
+        "1970-06-01",
+        "2026-03-01T00:00:00+00:00",
+    ]
+    assert now.loc["sam", ["role", "email"]].tolist() == ["child", ""]
+    stands = sheets.read_table(ledger, accounts_).iloc[-1]
+    assert (stands["owner"], stands["shown_as"]) == ("alex", "a_plan")
+    for t in (people_, accounts_, schema.table(schema.LEDGER, "categories")):
+        assert not (sheets.read_table(ledger, t).astype(str) == schema.CARRY).any().any()  # the mark is never written
+
+
 def test_a_was_must_give_every_field_the_edit_replaces():
     partial = {
         "kind": "budget_line",
@@ -800,7 +852,7 @@ def test_a_funds_asset_class_must_be_codes_the_targets_know_and_its_row_as_seen(
     new = {"kind": "security", "symbol": "WILLOW", "asset_class": "BT", "was": None}
     result = changes.parse(doc(new))
     result.check(ledger_reader(**WITH_FUND))
-    assert result.tables["securities"].values.tolist() == [["WILLOW", "", "BT", "", "", "", ""]]
+    assert result.tables["securities"].values.tolist() == [["WILLOW", "", "BT", "", "", "", schema.CARRY]]
 
 
 def test_a_looks_right_change_set_is_read_whole_and_becomes_a_decision():

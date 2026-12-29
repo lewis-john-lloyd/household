@@ -234,6 +234,15 @@ WAS_FIELDS = {
     "person": ("name", "role", "birth_date", "line_items", "email"),
 }
 
+# fields an edit kind gained after pages were already saving edits of it: a `was` may leave one out, and then
+# says nothing of it (it is not held against the ledger, and the row keeps the ledger's value: rowkinds.later)
+LATER_FIELDS = {
+    "category": ("counts_as", "offered", "retired"),
+    "security": ("proxy",),
+    "person": ("email",),
+    "account": rowkinds.ACCOUNT_FACTS,
+}
+
 REPLACES |= {name for name, k in rowkinds.KINDS.items() if k.was}
 WAS_FIELDS.update({name: k.was for name, k in rowkinds.KINDS.items() if k.was})
 BUDGET = schema.table(schema.LEDGER, "budget_rules")
@@ -595,7 +604,7 @@ def _values(kind, e):
     if kind == "not_duplicate" and e["txn_a"] == e["txn_b"]:
         out.append("a line is not a duplicate of itself")
     if kind in WAS_FIELDS and isinstance(e.get("was"), dict):
-        missing = [f for f in WAS_FIELDS[kind] if f not in e["was"]]
+        missing = [f for f in WAS_FIELDS[kind] if f not in e["was"] and f not in LATER_FIELDS.get(kind, ())]
         extra = sorted(set(e["was"]) - set(WAS_FIELDS[kind]))
         if missing:
             out.append(f"was must give every field the edit replaces; missing {', '.join(missing)}")
@@ -1013,7 +1022,7 @@ def _rows(edits, at):
                     "note": e.get("note", "") or f"from the views {at[:10]}",
                     "removed": e.get("remove", ""),
                     "recorded_at": at,
-                    "email": e.get("email", (e.get("was") or {}).get("email", "")),
+                    "email": rowkinds.later(e, "email"),
                 },
             )
         elif kind == "looks_right":
@@ -1052,9 +1061,9 @@ def _rows(edits, at):
                     "priority": e.get("priority", ""),
                     # what the edit does not say rides along from the row it replaces
                     **{
-                        f: (", ".join(facts.names(v)) if f == "counts_as" else v)
+                        f: (", ".join(facts.names(v)) if f == "counts_as" and v != schema.CARRY else v)
                         for f in ("counts_as", "offered", "retired")
-                        for v in [e.get(f, (e.get("was") or {}).get(f, ""))]
+                        for v in [rowkinds.later(e, f)]
                     },
                 },
             )
@@ -1083,7 +1092,7 @@ def _rows(edits, at):
                     "expense_ratio": was.get("expense_ratio", ""),
                     "quote": was.get("quote", ""),
                     "wash_group": was.get("wash_group", ""),
-                    "proxy": e.get("proxy", was.get("proxy", "")),
+                    "proxy": rowkinds.later(e, "proxy"),
                 },
             )
         elif kind == "estimate":

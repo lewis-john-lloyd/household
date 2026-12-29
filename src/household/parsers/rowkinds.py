@@ -143,6 +143,18 @@ ACCOUNT_WAS = (
     "legacy_ids",
 )
 ACCOUNT_FACTS = ("shown_as", "transfer_payee", "legacy_ids")
+
+
+def later(e: Edit, field: str) -> str:
+    """A field that an edit kind gained after pages were already saving edits of it: what the edit gives, else
+    what it says it replaces, else the mark that carries the ledger's own value (schema.CARRY). A change set
+    saved by a page from before the field leaves it out of both, and must not blank it."""
+    if field in e:
+        return e[field]
+    was = e.get("was") or {}
+    return was[field] if field in was else schema.CARRY
+
+
 _ACCOUNT_ENUMS = schema.table(schema.LEDGER, "accounts").enums
 
 
@@ -171,7 +183,7 @@ def _account_rows(e: Edit, at: str) -> list[tuple[str, dict[str, str]]]:
         for f in ("account_id", "institution", "owner", "type", "tax_treatment", "opened", "closed", "last4")
     }
     row.update(expected_docs=was.get("expected_docs", ""), max_gap_days=was.get("max_gap_days", ""))
-    row.update({f: e.get(f, was.get(f, "")) for f in ACCOUNT_FACTS})
+    row.update({f: later(e, f) for f in ACCOUNT_FACTS})
     return [("accounts", row)]
 
 

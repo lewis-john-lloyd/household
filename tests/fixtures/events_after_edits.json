@@ -5,20 +5,23 @@
    "kind": "event",
    "event_id": "lake",
    "name": "The lake",
-   "date": "2001-07-05"
+   "date": "2001-07-05",
+   "ends": "2001-07-08"
   },
   {
    "kind": "event",
    "event_id": "fair",
    "name": "Fair",
    "date": "2001-08-01",
+   "ends": "2001-08-03",
    "remove": "TRUE"
   },
   {
    "kind": "event",
    "event_id": "2001-09-01_camp",
    "name": "Camp",
-   "date": "2001-09-01"
+   "date": "2001-09-01",
+   "ends": "2001-09-02"
   }
  ],
  "before": {
@@ -27,6 +30,7 @@
     "event_id",
     "name",
     "date",
+    "ends",
     "lines",
     "total",
     "by_type",
@@ -36,6 +40,7 @@
     "lake",
     "Lake",
     "2001-07-04",
+    "",
     2,
     80.0,
     "{\"hobby\": 60.0, \"household\": 20.0}",
@@ -45,6 +50,7 @@
     "fair",
     "Fair",
     "2001-08-01",
+    "2001-08-03",
     1,
     10.0,
     "{\"hobby\": 10.0}",
@@ -58,6 +64,7 @@
     "event_id",
     "name",
     "date",
+    "ends",
     "lines",
     "total",
     "by_type",
@@ -67,6 +74,7 @@
     "lake",
     "The lake",
     "2001-07-05",
+    "2001-07-08",
     2,
     80.0,
     "{\"hobby\": 60.0, \"household\": 20.0}",
@@ -76,6 +84,7 @@
     "2001-09-01_camp",
     "Camp",
     "2001-09-01",
+    "2001-09-02",
     0,
     0.0,
     "{}",

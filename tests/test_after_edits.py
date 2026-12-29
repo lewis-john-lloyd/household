@@ -273,7 +273,7 @@ def people_case():
 
 EVENTS = [
     {"event_id": "lake", "name": "Lake", "date": "2001-07-04", "recorded_at": "1"},
-    {"event_id": "fair", "name": "Fair", "date": "2001-08-01", "recorded_at": "1"},
+    {"event_id": "fair", "name": "Fair", "date": "2001-08-01", "ends": "2001-08-03", "recorded_at": "1"},
 ]
 EVENT_LINES = pd.DataFrame(
     [
@@ -283,9 +283,10 @@ EVENT_LINES = pd.DataFrame(
     ]
 )
 EVENT_EDITS = [
-    {"kind": "event", "event_id": "lake", "name": "The lake", "date": "2001-07-05"},
-    {"kind": "event", "event_id": "fair", "name": "Fair", "date": "2001-08-01", "remove": "TRUE"},
-    {"kind": "event", "event_id": "2001-09-01_camp", "name": "Camp", "date": "2001-09-01"},
+    # an event spans days: the lake is given a last day, and the camp is new with one
+    {"kind": "event", "event_id": "lake", "name": "The lake", "date": "2001-07-05", "ends": "2001-07-08"},
+    {"kind": "event", "event_id": "fair", "name": "Fair", "date": "2001-08-01", "ends": "2001-08-03", "remove": "TRUE"},
+    {"kind": "event", "event_id": "2001-09-01_camp", "name": "Camp", "date": "2001-09-01", "ends": "2001-09-02"},
 ]
 
 

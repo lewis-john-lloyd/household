@@ -231,7 +231,8 @@ function ageOn(born: string, day: string): number | null {
 interface EventAfter {
   id: string;
   name: string;
-  date: string;
+  date: string; // its first day
+  ends: string; // its last day, "" for an event of one day
   lines: number; // as the last run counted them
   total: number;
   byType: [string, number][];
@@ -251,6 +252,7 @@ function eventsAfter(
     id: string;
     name: string;
     date: string;
+    ends?: string;
     lines: number;
     total: number;
     byType: [string, number][];
@@ -261,7 +263,7 @@ function eventsAfter(
 ): EventAfter[] {
   const out: Record<string, EventAfter> = {};
   events.forEach((e) => {
-    out[e.id] = { ...e, unrun: "", tagged: 0, untagged: 0 };
+    out[e.id] = { ...e, ends: eventEnds(e.date, e.ends), unrun: "", tagged: 0, untagged: 0 };
   });
   edits.forEach(({ edit, saved }) => {
     if (edit.kind === "event") {
@@ -273,6 +275,8 @@ function eventsAfter(
           id,
           name: (edit.name || "").trim(),
           date: edit.date,
+          // an edit from a page before events had a last day leaves it out: the event keeps the one it has
+          ends: eventEnds(edit.date, edit.ends !== undefined ? edit.ends : had ? had.ends : ""),
           lines: had ? had.lines : 0,
           total: had ? had.total : 0,
           byType: had ? had.byType : [],
@@ -300,10 +304,29 @@ function eventsAfter(
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.name < b.name ? -1 : 1));
 }
 
-/** The events to offer for a line dated day: the nearest in time first. */
-function eventsNear<E extends { name: string; date: string }>(events: E[], day: string): E[] {
+/** An event's last day as the lists keep it: "" when it has none or it is the day the event starts. */
+function eventEnds(date: string, ends: string | undefined): string {
+  const last = String(ends || "").slice(0, 10);
+  return last > date ? last : "";
+}
+
+/** How many days an event spans, both ends counted: 1 for an event of one day. */
+function eventDays(date: string, ends: string): number {
+  const from = Date.parse(date);
+  const to = Date.parse(ends || date);
+  return isFinite(from) && isFinite(to) && to > from ? Math.round((to - from) / DAY_MS) + 1 : 1; // DAY_MS: budgetview.ts
+}
+
+/** The events to offer for a line dated day: the nearest in time first. A day inside an event's span is no
+ * distance from it; outside, it is as far as the nearer end. Nearness only orders the offer: a line is tagged
+ * by hand, and may be paid long before or after the days its event spans. */
+function eventsNear<E extends { name: string; date: string; ends?: string }>(events: E[], day: string): E[] {
   const at = Date.parse(day) || 0;
-  const far = (e: E): number => Math.abs((Date.parse(e.date) || 0) - at);
+  const far = (e: E): number => {
+    const from = Date.parse(e.date) || 0;
+    const to = Math.max(Date.parse(e.ends || "") || 0, from);
+    return at < from ? from - at : at > to ? at - to : 0;
+  };
   return events.slice().sort((a, b) => far(a) - far(b) || (a.name < b.name ? -1 : 1));
 }
 

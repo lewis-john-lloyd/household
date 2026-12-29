@@ -42,7 +42,7 @@ YOU, MERCHANT, DEFAULT = "you", "merchant", "default"
 ASK = "ask"  # owner_by for a line no one owns yet
 ASK_MERCHANT, ASK_LINE = "owner", "owner_line"  # the review rows' kinds
 WHO = "who:"  # what a review row's key begins with when it asks who a merchant's or a line's spending was for
-EVENT_COLUMNS = ["event_id", "name", "date"]
+EVENT_COLUMNS = ["event_id", "name", "date", "ends"]  # date its first day, ends its last ("" for one day)
 
 
 def names(text):
@@ -88,8 +88,12 @@ def events_in_force(events):
     if events is None or events.empty:
         return pd.DataFrame(columns=EVENT_COLUMNS)
     latest = events.sort_values("recorded_at", kind="stable").groupby("event_id", as_index=False).last()
+    if "ends" not in latest.columns:  # a list read before events had a last day
+        latest = latest.assign(ends="")
     removed = latest["removed"].astype(str).str.strip().str.upper() == "TRUE"
-    out = latest.loc[~removed, EVENT_COLUMNS].astype(str)
+    out = latest.loc[~removed, EVENT_COLUMNS].fillna("").astype(str)
+    out["ends"] = out["ends"].str.strip().str[:10]
+    out.loc[out["ends"] <= out["date"].str[:10], "ends"] = ""  # the same day is an event of one day
     return out.sort_values(["date", "name"]).reset_index(drop=True)
 
 

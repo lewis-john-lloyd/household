@@ -136,6 +136,7 @@ function eventsNow(): EventAfter[] {
       id: r.event_id,
       name: r.name || r.event_id,
       date: (r.date || "").slice(0, 10),
+      ends: (r.ends || "").slice(0, 10),
       lines: Number(r.lines) || 0,
       total: Number(r.total) || 0,
       byType: eventSums(r.by_type),
@@ -143,6 +144,16 @@ function eventsNow(): EventAfter[] {
     };
   });
   return eventsAfter(rows, editsInHand());
+}
+
+// What an event's change is called in the list of changes: "event Camp on 2001-09-01", or "from ... to ...".
+function eventSaid(name: string, e: { date: string; ends?: string }): string {
+  return "event " + name + (e.ends && e.ends > e.date ? " from " + e.date + " to " + e.ends : " on " + e.date);
+}
+
+// The days an event spans, in words: its day, or its first day to its last.
+function eventSpan(e: { date: string; ends?: string }): string {
+  return e.date + (e.ends && e.ends > e.date ? " to " + e.ends : "");
 }
 
 function eventSums(text: string): [string, number][] {
@@ -173,7 +184,7 @@ function eventChoice(day: string, value?: string | null, blank?: string) {
   });
   var labels: Record<string, string> = { "": blank || "(no event)" };
   events.forEach(function (e) {
-    labels[e.id] = e.name + " (" + e.date + ")";
+    labels[e.id] = e.name + " (" + eventSpan(e) + ")";
   });
   if (value && names.indexOf(value) < 0) {
     names.push(value);
@@ -204,14 +215,16 @@ function eventChoice(day: string, value?: string | null, blank?: string) {
   return select;
 }
 
-// A name and a day for a new event, under the control that asked for it.
+// A name and the days it spans for a new event, under the control that asked for it. made is given the days in
+// words (eventSpan).
 function newEventForm(after: HTMLElement, day: string, made: (id: string, name: string, date: string) => void) {
   var host = (after.closest("label") || after.closest(".pick-box") || after) as HTMLElement; // under the whole control
   var old = host.parentNode!.querySelector(".new-event");
   if (old) old.remove();
   var form = el("div", null, "new-event edit");
   var name = field(form, "Event's name", textInput("", "wide"));
-  var date = field(form, "The day it happens", dateInput(day || today()));
+  var date = field(form, "Its first day", dateInput(day || today()));
+  var ends = field(form, "Its last day, if it runs longer", dateInput(""));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
   var add = function () {
@@ -221,7 +234,11 @@ function newEventForm(after: HTMLElement, day: string, made: (id: string, name: 
       return;
     }
     if (!isDate(date.value)) {
-      error.textContent = "Give the day it happens.";
+      error.textContent = "Give its first day.";
+      return;
+    }
+    if (ends.value && ends.value < date.value) {
+      error.textContent = "Its last day is before its first.";
       return;
     }
     var id = eventId(
@@ -231,9 +248,11 @@ function newEventForm(after: HTMLElement, day: string, made: (id: string, name: 
         return e.id;
       }),
     );
-    stage({ kind: "event", event_id: id, name: n, date: date.value, was: null }, "event " + n + " on " + date.value); // made here: new
+    var span = { date: date.value, ends: eventEnds(date.value, ends.value) };
+    // made here: new
+    stage({ kind: "event", event_id: id, name: n, date: span.date, ends: span.ends, was: null }, eventSaid(n, span));
     form.remove();
-    made(id, n, date.value);
+    made(id, n, eventSpan(span));
   };
   actions.appendChild(button("Add event", add, "tonal"));
   actions.appendChild(

@@ -5,7 +5,7 @@ import json
 import pandas as pd
 import pytest
 
-from household import budget, categorize, compute, decisions, engine, inbox, people, schema, sheets, tax
+from household import budget, categorize, compute, decisions, engine, inbox, owners, people, schema, sheets, tax
 from household.parsers import ParseError, changes, identify, rowkinds
 from test_inbox import FakeDrive, rows
 from test_sheets import FakeSpreadsheet
@@ -549,8 +549,12 @@ def test_a_change_set_saved_by_a_page_from_before_a_field_keeps_what_the_ledger_
     sheets.append_rows(
         ledger, accounts_, table("accounts", {"account_id": "plan", "type": "ira", "shown_as": "a_plan"})
     )
-    # the page that saved these knew nothing of a person's email or an account's shown name: its `was` leaves
-    # them out, which says nothing of them, and its rows must not blank them
+    events_ = schema.table(schema.LEDGER, "events")
+    lake = {"event_id": "lake", "name": "Lake", "date": "2026-07-04", "ends": "2026-07-08"}
+    sheets.append_rows(ledger, events_, table("events", lake | {"recorded_at": "2026-01-01T00:00:00+00:00"}))
+    renamed = {"kind": "event", "event_id": "lake", "name": "The lake", "date": "2026-07-04"}
+    # the page that saved these knew nothing of a person's email, an account's shown name or an event's last
+    # day: its `was` leaves them out, which says nothing of them, and its rows must not blank them
     old_was = {"name": "Alex", "role": "adult", "birth_date": "", "line_items": ""}
     person = {"kind": "person", "person_id": "alex", "name": "Alex", "role": "adult", "birth_date": "1970-06-01"}
     child = {
@@ -569,7 +573,13 @@ def test_a_change_set_saved_by_a_page_from_before_a_field_keeps_what_the_ledger_
         drive,
         edits,
         "changes_2026-01-31T120000Z.json",
-        doc(person | {"was": old_was}, child, account, category | {"was": was_food}),
+        doc(
+            person | {"was": old_was},
+            child,
+            account,
+            category | {"was": was_food},
+            renamed | {"was": {"name": "Lake", "date": "2026-07-04"}},
+        ),
     )
     (done,) = inbox.process(ledger, drive, "root")
     assert done["status"] == "ingested", done
@@ -586,7 +596,9 @@ def test_a_change_set_saved_by_a_page_from_before_a_field_keeps_what_the_ledger_
     assert now.loc["sam", ["role", "email"]].tolist() == ["child", ""]
     stands = sheets.read_table(ledger, accounts_).iloc[-1]
     assert (stands["owner"], stands["shown_as"]) == ("alex", "a_plan")
-    for t in (people_, accounts_, schema.table(schema.LEDGER, "categories")):
+    happening = owners.events_in_force(sheets.read_table(ledger, events_)).iloc[0]
+    assert happening[["name", "date", "ends"]].tolist() == ["The lake", "2026-07-04", "2026-07-08"]  # still five days
+    for t in (people_, accounts_, events_, schema.table(schema.LEDGER, "categories")):
         assert not (sheets.read_table(ledger, t).astype(str) == schema.CARRY).any().any()  # the mark is never written
 
 
@@ -1213,6 +1225,13 @@ def test_owners_events_and_tags_become_their_ledger_rows():
             {"kind": "owner", "key": "QUILL & INK", "owner": ""},
             {"kind": "event", "event_id": "2026-07-04_lake", "name": " The  lake ".strip(), "date": "2026-07-04"},
             {"kind": "event", "event_id": "2026-08-01_fair", "name": "Fair", "date": "2026-08-01", "remove": "TRUE"},
+            {
+                "kind": "event",
+                "event_id": "2026-09-01_camp",
+                "name": "Camp",
+                "date": "2026-09-01",
+                "ends": "2026-09-03",
+            },
             {"kind": "line", "txn_id": "t1", "field": "owner", "value": "kids"},
             {"kind": "line", "txn_id": "t1", "field": "event", "value": "2026-07-04_lake"},
             {"kind": "line", "txn_id": "t2", "field": "event", "value": ""},
@@ -1225,10 +1244,15 @@ def test_owners_events_and_tags_become_their_ledger_rows():
         ["owner:ACME GROCER", "owner", "approve", "kids"],
         ["owner:QUILL & INK", "owner", "reject", ""],
     ]
-    assert t["events"][["event_id", "name", "date", "removed"]].values.tolist() == [
-        ["2026-07-04_lake", "The lake", "2026-07-04", ""],
-        ["2026-08-01_fair", "Fair", "2026-08-01", "TRUE"],
+    # an event has a first day and may have a last; a page from before it had one leaves the last day out, and
+    # the row then takes what the ledger has (schema.CARRY)
+    assert t["events"][["event_id", "name", "date", "ends", "removed"]].values.tolist() == [
+        ["2026-07-04_lake", "The lake", "2026-07-04", schema.CARRY, ""],
+        ["2026-08-01_fair", "Fair", "2026-08-01", schema.CARRY, "TRUE"],
+        ["2026-09-01_camp", "Camp", "2026-09-01", "2026-09-03", ""],
     ]
+    assert "event 2026-09-01_camp: Camp from 2026-09-01 to 2026-09-03" in result.notes
+    assert "event 2026-07-04_lake: The  lake on 2026-07-04" in result.notes  # one day: said as it was
     assert t["txn_corrections"][["txn_id", "field", "value"]].values.tolist() == [
         ["t1", "owner", "kids"],
         ["t1", "event", "2026-07-04_lake"],
@@ -1454,6 +1478,8 @@ def test_an_owner_or_an_event_that_does_not_fit_is_refused():
         doc(
             {"kind": "event", "event_id": "The Lake", "name": "", "date": "July"},
             {"kind": "line", "txn_id": "t1", "field": "event", "value": "Not An Id"},
+            {"kind": "event", "event_id": "camp", "name": "Camp", "date": "2026-09-03", "ends": "2026-09-01"},
+            {"kind": "event", "event_id": "fair", "name": "Fair", "date": "2026-08-01", "ends": "soon"},
         )
     )
     for reason in (
@@ -1461,6 +1487,8 @@ def test_an_owner_or_an_event_that_does_not_fit_is_refused():
         "name must be 1 to 80",
         "date 'July' is not a date",
         "is not an event's id",
+        "ends 2026-09-01 is before the day it starts, 2026-09-03",
+        "ends 'soon' is not a date",
     ):
         assert reason in why
 
@@ -1495,6 +1523,12 @@ def test_a_person_or_an_event_changed_since_the_page_read_it_is_refused():
         lake | {"was": {"name": "The lake", "date": "2001-07-05"}}
     )
     assert why({"kind": "event", "event_id": "fair", "name": "The fair", "date": "2001-08-01", "was": None}) == ""
+    # the last day is held against the ledger too, once a page sends it; an older page's was leaves it out
+    spans = lake | {"ends": "2001-07-06"}
+    assert why(spans | {"was": {"name": "The lake", "date": "2001-07-04", "ends": ""}}) == ""
+    assert "changed in the ledger since you edited it (ends is '')" in why(
+        spans | {"was": {"name": "The lake", "date": "2001-07-04", "ends": "2001-07-05"}}
+    )
     assert "was must give every field the edit replaces; missing date" in refused(
         doc(lake | {"was": {"name": "The lake"}})
     )

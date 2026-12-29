@@ -251,9 +251,10 @@ household's types that ask name (the `types` records marked asking), from the da
 its **owner**, the line item it was for, and keeps its type beside it. The owner is the first of: a person's
 answer for the line (a `txn_corrections` row, field `owner`), a standing answer for its merchant
 (`proposal_decisions`, kind `owner`), the `default_owner` setting, and failing all three the line stays
-under its type's name and Review asks who it was for. An **event** is a named happening with a day (the
-`events` table) that a line is tagged with by hand (field `event`); the tag changes neither the line's line
-item nor the day it counts on. A category whose record says it ended (`retired`) is asked about again from that day.
+under its type's name and Review asks who it was for. An **event** is a named happening with the days it spans, a first day and for
+a longer one a last (the `events` table), that a line is tagged with by hand (field `event`); the tag changes
+neither the line's line item nor the day it counts on, and the span claims no line: a line is the event's because
+it was tagged, whenever it was paid. A category whose record says it ended (`retired`) is asked about again from that day.
 
 **Why.** With one label, a meal out on a child's tournament weekend was either a meal or the child's
 activity, chosen differently each time, so neither total could be trusted. A line item should say who or

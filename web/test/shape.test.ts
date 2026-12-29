@@ -9,7 +9,7 @@ const compiled = ["shape.js", "lines.js", "budgetview.js"]
   .map((f) => readFileSync(join(__dirname, "..", "src", f), "utf8"))
   .join("\n");
 const shape = new Function(
-  `${compiled}\nreturn { parseRows, periods, toSankeyRows, nodeTotals, parseBudget, parseTransactions, transactionsFor, parseStatus, findLine, flowSummary, reviewLines, subscriptionsPage, chargeLines, budgetChecks, targetInputs, floatingValue, priceChanged, chargeCadence, planPreview, planExtra, planRate, versionNote, compareReleases, spendingOverTime, compileSearch, sortSearch, groupSearch, searchRange, stepRange, rangeLabel, parseAmount, searchSuggest, searchPage, sharePrice, grantKey, equitySteps, giftLines, linesBetween, categoriesOf, budgetBook, budgetView, periodOf, periodDays, shiftPeriod, periodName, quickPicks, lensPeriods };`,
+  `${compiled}\nreturn { parseRows, periods, toSankeyRows, nodeTotals, parseBudget, parseTransactions, transactionsFor, parseStatus, findLine, flowSummary, reviewLines, subscriptionsPage, chargeLines, budgetChecks, targetInputs, floatingValue, priceChanged, chargeCadence, planPreview, planExtra, planRate, versionNote, compareReleases, spendingOverTime, compileSearch, sortSearch, groupSearch, searchRange, stepRange, rangeLabel, parseAmount, searchSuggest, searchPage, sharePrice, grantKey, equityRange, lastVest, priceBand, giftLines, linesBetween, categoriesOf, budgetBook, budgetView, periodOf, periodDays, shiftPeriod, periodName, quickPicks, lensPeriods };`,
 )() as {
   parseRows: (values: unknown[][]) => FlowRow[];
   periods: (rows: FlowRow[]) => string[];
@@ -64,7 +64,16 @@ const shape = new Function(
   chargeCadence: (dates: string[]) => string | null;
   sharePrice: (awardType: string, price: number, grantPrice: number | null) => number;
   grantKey: (grantId: string) => string;
-  equitySteps: (text: string | null) => number[];
+  equityRange: (text: string | null) => number;
+  lastVest: (
+    months: { month: string; symbol: string; price: number; basis: string }[],
+    symbol: string,
+  ) => { month: string; price: number } | null;
+  priceBand: (
+    anchor: number,
+    range: number,
+    worth: (price: number) => number,
+  ) => { lowPrice: number; highPrice: number; low: number; mid: number; high: number };
   giftLines: (values: unknown[][]) => GiftLine[];
   linesBetween: (txns: Txn[], from: string, to: string, categories: string[], types?: string[]) => Txn[];
   categoriesOf: (values: unknown[][], groups: string[]) => string[];
@@ -1380,14 +1389,30 @@ test("the page's cadence preview finds the engine's cadence, from the fixture bo
   for (const c of doc.cases) assert.equal(shape.chargeCadence(c.dates), c.cadence, c.why);
 });
 
-test("equity: a share's worth, a grant's setting name and the price steps, as equity.py and settings have them", () => {
+test("equity: a share's worth, a grant's setting name and the price range, as equity.py and settings have them", () => {
   assert.equal(shape.sharePrice("RSU", 50, 40), 50);
   assert.equal(shape.sharePrice("option", 50, 40), 10); // an option is worth what the price is over its grant price
   assert.equal(shape.sharePrice("NSO", 30, 40), 0);
   assert.equal(shape.grantKey("C-1234 A"), "c_1234_a"); // settings.symbol_key
-  assert.deepEqual(shape.equitySteps(null), [5, 10, 20]);
-  assert.deepEqual(shape.equitySteps("20, $5, x, 5, -1"), [5, 20]); // leak-guard: allow (made up)
-  assert.deepEqual(shape.equitySteps("nothing"), [5, 10, 20]);
+  // the range is a share of the price, as a fraction or a percent; anything else is the default
+  assert.equal(shape.equityRange(null), 0.2);
+  assert.equal(shape.equityRange("0.1"), 0.1);
+  assert.equal(shape.equityRange("25%"), 0.25);
+  for (const bad of ["nothing", "0", "-10%", "150%", ""]) assert.equal(shape.equityRange(bad), 0.2, bad);
+  // the last vest is the latest month valued at its vest's own price, for that symbol
+  const months = [
+    { month: "2001-02", symbol: "ACME", price: 40, basis: "vested" },
+    { month: "2001-03", symbol: "ACME", price: 50, basis: "vested" },
+    { month: "2001-04", symbol: "ACME", price: 60, basis: "latest" },
+    { month: "2001-05", symbol: "OTHER", price: 70, basis: "vested" },
+  ];
+  assert.deepEqual(shape.lastVest(months, "ACME"), { month: "2001-03", price: 50 });
+  assert.equal(shape.lastVest(months, "NONE"), null);
+  // a share award moves the same both ways; an option is worth nothing under its grant price
+  const award = shape.priceBand(50, 0.2, (p) => 10 * shape.sharePrice("RSU", p, null));
+  assert.deepEqual(award, { lowPrice: 40, highPrice: 60, low: 400, mid: 500, high: 600 });
+  const option = shape.priceBand(50, 0.2, (p) => 10 * shape.sharePrice("NSO", p, 45));
+  assert.deepEqual([option.low, option.mid, option.high], [0, 50, 150]);
 });
 
 test("gift lines name each gift's recipient, for a recipient to open to its gifts", () => {

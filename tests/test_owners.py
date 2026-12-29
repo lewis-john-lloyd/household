@@ -244,7 +244,15 @@ def test_an_event_s_cost_by_type_and_by_who_paid():
                 "removed": "",
                 "recorded_at": "2",
             },
-            {"event_id": "fair", "name": "Fair", "date": "2026-08-01", "note": "", "removed": "", "recorded_at": "1"},
+            {
+                "event_id": "fair",
+                "name": "Fair",
+                "date": "2026-08-01",
+                "ends": "2026-08-03",
+                "note": "",
+                "removed": "",
+                "recorded_at": "1",
+            },
             {"event_id": "gone", "name": "Gone", "date": "2026-01-01", "note": "", "removed": "", "recorded_at": "1"},
             {
                 "event_id": "gone",
@@ -260,6 +268,12 @@ def test_an_event_s_cost_by_type_and_by_who_paid():
     totals = owners.event_totals(categorize.actual_rows(out), events).set_index("event_id")
     assert list(totals.index) == ["lake", "fair"]
     assert (totals.at["lake", "name"], totals.at["lake", "date"]) == ("The lake", "2026-03-02")
+    # an event spans its first day to its last; one with no last day is a single day
+    assert (totals.at["fair", "date"], totals.at["fair", "ends"], totals.at["lake", "ends"]) == (
+        "2026-08-01",
+        "2026-08-03",
+        "",
+    )
     assert (totals.at["lake", "lines"], totals.at["lake", "total"]) == (3, 310.0)
     assert json.loads(totals.at["lake", "by_type"]) == {"gifts": 200.0, "food": 50.0, "hobby": 40.0, "household": 20.0}
     assert json.loads(totals.at["lake", "by_line_item"]) == {

@@ -1,7 +1,8 @@
 // Books's Events: the named happenings lines are tagged with (a trip, a tournament, a party), each with what
-// it cost by what was bought and by the line items that paid. An event is a name and the day it happens; a line
-// is tagged by hand, on its own page, in Review or many at once in Search. A tag never changes where a line is
-// filed or the day it counts on (owners.py), so an event's cost is every line tagged with it whenever it was paid.
+// it cost by what was bought and by the line items that paid. An event is a name and the days it spans, its
+// first day to its last (one day when it has no last day); a line is tagged by hand, on its own page, in Review
+// or many at once in Search. A tag never changes where a line is filed or the day it counts on (owners.py), and
+// the span says nothing about its lines: an event's cost is every line tagged with it whenever it was paid.
 
 var EVENT_FIELDS: ListField<EventAfter>[] = [
   {
@@ -40,7 +41,7 @@ function eventWas(id: string): Record<string, string> | null {
   var r = ((editor && editor.events) || []).filter(function (x) {
     return x.event_id === id;
   })[0];
-  return r ? { name: r.name || "", date: (r.date || "").slice(0, 10) } : null;
+  return r ? { name: r.name || "", date: (r.date || "").slice(0, 10), ends: (r.ends || "").slice(0, 10) } : null;
 }
 
 function eventTarget(id: string) {
@@ -62,7 +63,7 @@ function drawEvents(body: HTMLElement) {
     },
     sub: function (e) {
       return (
-        e.date +
+        eventSpan(e) +
         ", " +
         cents.format(e.total) +
         ", " +
@@ -94,7 +95,7 @@ function drawEvents(body: HTMLElement) {
       var total = el("span", cents.format(e.total));
       if (e.tagged || e.untagged) unrunMark(total, e.unrun);
       facts(panel, [
-        ["Happens", e.date],
+        ["Happens", eventSpan(e) + (e.ends ? ", " + eventDays(e.date, e.ends) + " days" : "")],
         ["Cost", total],
         ["Lines", e.lines.toLocaleString("en-US") + eventPending(e)],
       ]);
@@ -120,10 +121,22 @@ function drawEvents(body: HTMLElement) {
           "text",
         ),
       );
+      // changing or removing an event is rare: the form comes when it is asked for, and stays while its change waits
+      var asks = "event-form-" + e.id;
+      var open = askedFor[asks] || !!staged[eventTarget(e.id)];
+      if (!open) panel.appendChild(askButton(asks, "Change or remove", done));
       eventSums_(panel, "By what was bought", e.byType, e.total);
       eventSums_(panel, "By who paid", e.byLineItem, e.total);
-      var change = section(panel, "Name and day", "The day places it in a year and puts it first when tagging lines near it.");
+      if (!open) return;
+      var change = section(
+        panel,
+        "Name and days",
+        "Its first day places it in a year. Lines dated in or near its days are offered it first when tagging; " +
+          "a line paid long before or after is tagged with it all the same.",
+      );
+      change.id = asks;
       change.appendChild(eventForm(e, done));
+      if (!staged[eventTarget(e.id)]) change.appendChild(askClose(asks, done));
     },
   });
 }
@@ -148,12 +161,13 @@ function eventSums_(panel: HTMLElement, title: string, sums: [string, number][],
   box.appendChild(table);
 }
 
-// A new event, or an event's name and day; removing one takes it out of the list and leaves its lines' tags
+// A new event, or an event's name and days; removing one takes it out of the list and leaves its lines' tags
 // pointing at nothing, which the next run drops from every total.
 function eventForm(e: EventAfter | null, done: () => void) {
   var form = el("form", null, "edit");
   var name = field(form, "Name", textInput(e ? e.name : "", "wide"));
-  var date = field(form, "The day it happens", dateInput(e ? e.date : today()));
+  var date = field(form, "First day", dateInput(e ? e.date : today()));
+  var ends = field(form, "Last day, if it runs longer", dateInput(e ? e.ends : ""));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
   var keep = el("button", e ? "Keep" : "Add event", "filled");
@@ -167,10 +181,15 @@ function eventForm(e: EventAfter | null, done: () => void) {
       return;
     }
     if (!isDate(date.value)) {
-      error.textContent = "Give the day it happens.";
+      error.textContent = "Give its first day.";
       return;
     }
-    if (e && n === e.name && date.value === e.date) {
+    if (ends.value && ends.value < date.value) {
+      error.textContent = "Its last day is before its first.";
+      return;
+    }
+    var last = eventEnds(date.value, ends.value); // the same day is an event of one day
+    if (e && n === e.name && date.value === e.date && last === e.ends) {
       error.textContent = "Nothing changed.";
       return;
     }
@@ -183,7 +202,10 @@ function eventForm(e: EventAfter | null, done: () => void) {
             return x.id;
           }),
         );
-    stage({ kind: "event", event_id: id, name: n, date: date.value, was: eventWas(id) }, "event " + n + " on " + date.value);
+    stage(
+      { kind: "event", event_id: id, name: n, date: date.value, ends: last, was: eventWas(id) },
+      eventSaid(n, { date: date.value, ends: last }),
+    );
     if (!e) selected[editTab] = id;
     done();
   };
@@ -205,7 +227,7 @@ function eventForm(e: EventAfter | null, done: () => void) {
         "Remove event",
         function () {
           stage(
-            { kind: "event", event_id: e.id, name: e.name, date: e.date, remove: "TRUE", was: eventWas(e.id) },
+            { kind: "event", event_id: e.id, name: e.name, date: e.date, ends: e.ends, remove: "TRUE", was: eventWas(e.id) },
             "event " + e.name + ": removed",
           );
           selected[editTab] = null;

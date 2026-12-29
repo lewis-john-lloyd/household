@@ -3143,7 +3143,7 @@ test("performance: ten years of a household's spending draws and redraws quickly
     }
     months.sort(function (a, b) { return a.month < b.month ? -1 : 1; });
     window.__answers.getEquity = { symbols: [{ symbol: "ACME", price: 50, price_date: "2026-11-12", held: 3000, basis: 90000, value: 150000,
-      gain: 60000, unvested: 4800, unvested_value: 200000 }], grants: grants, months: months, steps: [5, 10, 20], stepsSet: null };
+      gain: 60000, unvested: 4800, unvested_value: 200000 }], grants: grants, months: months, range: 0.2, rangeSet: null };
     window.__answers.getBudgetBook = { tracked: [], charges: [], checks: [], inputs: inputs, book: { groups: groups, recurring: [], days: days, targets: targets } };
     // ten years of lines to search: about 20,000, each with every field
     var lines = [], payees = ["ACME GROCER", "BLUE PUMP FUEL", "PAGE TURNER BOOKS", "QUILL & INK", "WILLOW ST"];
@@ -3374,7 +3374,7 @@ test("a tax line's estimate is changed where it shows, as the whole figure in pl
   await page.close();
 });
 
-test("equity: shares held and to vest, at the price and steps either side, each grant's price set in place", async () => {
+test("equity: shares held and to vest, a range around the last vest's price, each grant's price set in place", async () => {
   const month = (m, grant_id, shares, price, basis) => ({
     month: m,
     grant_id,
@@ -3445,8 +3445,8 @@ test("equity: shares held and to vest, at the price and steps either side, each 
           month("2027-02", "g1", 10, 50, "latest"),
           { ...month("2027-07", "o1", 10, 50, "latest"), value: 100 },
         ],
-        steps: [5, 10, 20],
-        stepsSet: null,
+        range: 0.2,
+        rangeSet: null,
       }) +
       "; window.__answers.getEditor.people = [{ person_id: 'sam', name: 'Sam', role: 'adult', birth_date: '', line_items: '' }];" +
       "window.__answers.getEditor.jobs = [" +
@@ -3466,15 +3466,24 @@ test("equity: shares held and to vest, at the price and steps either side, each 
   await page.waitForSelector("#equity-body .a2-headline");
   assert.equal(await page.textContent("#equity-body .a2-headline"), "30 shares held, 30 shares still to vest");
   assert.match(await page.textContent("#equity-body .a2-eyebrow"), /^ACME at \$50\.00, Nov 12, 2026$/); // leak-guard: allow (made up)
-  // the price and three steps either side: the gain on the shares held, and the value still to vest
-  const rows = await page.$$eval("#equity-body .equity-steps tr[data-move]", (rs) =>
-    rs.map((r) => [r.dataset.move, ...Array.from(r.querySelectorAll("td")).map((td) => td.textContent)]),
+  // one figure and a range in place of a table: what is still to vest at the last vest's price (the latest month
+  // valued at its vest's own price), give or take the range, with today's price marked inside it
+  const band = "#equity-body .equity-range";
+  assert.equal(await page.locator(`${band} table`).count(), 0);
+  assert.equal(await page.textContent(`${band} .range-what`), "Still to vest, 30 shares");
+  // an option is in the mix, worth nothing under its grant price: the two sides are given apart
+  assert.equal(await page.textContent(`${band} .range-figure`), "$950-$230 / +$270"); // leak-guard: allow (made up)
+  assert.equal(await page.textContent(`${band} .range-at`), "at the last vest's $45.00 a share (Aug 2026), give or take 20%"); // leak-guard: allow (made up)
+  assert.deepEqual(await page.$$eval(`${band} .range-ends > div`, (ds) => ds.map((x) => x.textContent)), [
+    "$720at $36.00", // leak-guard: allow (made up)
+    "$1,220at $54.00", // leak-guard: allow (made up)
+  ]);
+  assert.equal(await page.textContent(`${band} .range-today`), "Today, $50.00: $1,100, up 11.1% on the last vest"); // leak-guard: allow (made up)
+  assert.equal(await page.$eval(`${band} .range-now`, (x) => x.style.left), "77.8%");
+  assert.equal(
+    await page.textContent(`${band} .range-held`),
+    "Gain on the 30 shares held, over their basis of $1,200: +$150 \u00b1 $270 at the same prices, from -$120 to +$420; today +$300.", // leak-guard: allow (made up)
   );
-  assert.equal(rows.length, 7);
-  assert.deepEqual(rows[3], ["0", "$50.00, now", "", "+$300", "$1,100"]); // leak-guard: allow (made up)
-  assert.deepEqual(rows[5], ["10", "$60.00", "+$10 a share", "+$600", "$1,400"]); // an option's shares at 20 over its 40 // leak-guard: allow (made up)
-  assert.deepEqual(rows[0], ["-20", "$30.00", "-$20 a share", "-$300", "$600"]); // the option is worth nothing at 30 // leak-guard: allow (made up)
-  assert.equal(await page.getAttribute("#equity-body .equity-steps tr[data-move='-20'] td:nth-child(3)", "class"), "num over");
   // a grant with no price says so; its price is set in place, on the grant's own record
   assert.match(await page.textContent("#equity-body tr[data-grant='g1']"), /No grant price entered/);
   const g1 = "#equity-body .setting-control[data-record='grant_about|g1|grant_price']";
@@ -3549,8 +3558,19 @@ test("equity: shares held and to vest, at the price and steps either side, each 
     was: null,
   });
   assert.match(await page.textContent("#equity-body tr[data-grant='o1']"), /from the award page.*\$10\.00 a share over it/s); // leak-guard: allow (made up)
-  // the steps are a setting too
-  assert.equal(await page.locator("#equity-body .setting-control[data-setting='equity_price_steps']").count(), 1);
+  // the range is a setting changed in place, and a change in hand moves the card at once
+  const rangeSet = "#equity-body .setting-control[data-setting='equity_price_range']";
+  assert.match(await page.textContent(rangeSet), /^20%equity_price_range/);
+  await page.click(`${rangeSet} button:has-text('Change')`);
+  await page.fill(`${rangeSet} input`, "10%");
+  await page.click(`${rangeSet} button:text-is('Keep')`);
+  assert.equal(await page.textContent(`${band} .range-at`), "at the last vest's $45.00 a share (Aug 2026), give or take 10%"); // leak-guard: allow (made up)
+  assert.match(await page.textContent(`${band} .range-today`), /up 11\.1% on the last vest, outside the range$/);
+  assert.equal(await page.$eval(`${band} .range-now`, (x) => x.style.left), "100%");
+  assert.match(await page.textContent(rangeSet), /set to 10%, waiting to be saved/);
+  await page.click(`${rangeSet} button:has-text('Change')`);
+  await page.click(`${rangeSet} button:text-is('Undo')`);
+  assert.equal(await page.textContent(`${band} .range-at`), "at the last vest's $45.00 a share (Aug 2026), give or take 20%"); // leak-guard: allow (made up)
   // the months vesting over the grants' lives: a bar a month from the first vest to the last, and as a table
   assert.equal(await page.locator("#equity-body .vesting-chart g.vest-month").count(), 27); // May 2025 to Jul 2027
   await page.hover("#equity-body .vesting-chart g.vest-month >> nth=-1");
@@ -3562,9 +3582,7 @@ test("equity: shares held and to vest, at the price and steps either side, each 
 });
 
 test("equity: no grants yet says how to add them", async () => {
-  const page = await open(
-    "window.__answers.getEquity = { symbols: [], grants: [], months: [], steps: [5, 10, 20], stepsSet: null };",
-  );
+  const page = await open("window.__answers.getEquity = { symbols: [], grants: [], months: [], range: 0.2, rangeSet: null };");
   await page.click("#view-pay");
   await page.click("#group-tabs button[data-tab='equity']");
   await page.waitForSelector("#equity-body p.support");
@@ -4068,8 +4086,8 @@ test("equity: supplemental withholding is one card, its rate the knob the Taxes 
           month("2026-12", 10, "latest"),
           month("2027-02", 10, "latest"),
         ],
-        steps: [5, 10, 20],
-        stepsSet: null,
+        range: 0.2,
+        rangeSet: null,
         plan,
         // the rate over time, as compute read it from the stubs of the job that pays the vests (and another job's)
         rates: [
@@ -4205,8 +4223,8 @@ test("equity: with no vests left this year the rate and its elections still show
         ],
         grants: [grant("g1", null), grant("g2", 40)],
         months: [{ month: "2026-11", grant_id: "g1", symbol: "ACME", shares: 10, price: 50, value: 500, basis: "vested" }],
-        steps: [5, 10, 20],
-        stepsSet: null,
+        range: 0.2,
+        rangeSet: null,
         plan,
       }) +
       ";",
@@ -6003,6 +6021,9 @@ test("review asks who a line of an owned type was for: a tap for the merchant, i
   await page.click(".md-row:has-text('0042')");
   await page.selectOption(".md-detail label:has-text('Part of an event') select", "+new");
   await page.fill(".md-detail .new-event label:has-text('name') input", "Science fair");
+  // made on the line's day, with a last day to give when it runs longer
+  assert.equal(await page.inputValue(".md-detail .new-event label:has-text('first day') input"), "2001-03-04");
+  assert.equal(await page.inputValue(".md-detail .new-event label:has-text('last day') input"), "");
   await page.click(".md-detail .new-event button:text-is('Add event')");
   assert.equal(await page.inputValue(".md-detail label:has-text('Part of an event') select"), "2001-03-04_science_fair");
   await page.click(".md-detail .owner-chips button:text-is('Kids')");
@@ -6015,7 +6036,7 @@ test("review asks who a line of an owned type was for: a tap for the merchant, i
   await page.waitForFunction(() => window.__calls.some((c) => c.name === "saveChanges"));
   const sent = await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]);
   assert.deepEqual(sent.slice(3), [
-    { kind: "event", event_id: "2001-03-04_science_fair", name: "Science fair", date: "2001-03-04", was: null },
+    { kind: "event", event_id: "2001-03-04_science_fair", name: "Science fair", date: "2001-03-04", ends: "", was: null },
     { kind: "line", txn_id: "t9", field: "owner", value: "kids" },
     { kind: "line", txn_id: "t9", field: "event", value: "2001-03-04_science_fair" },
   ]);
@@ -6114,30 +6135,53 @@ test("events: each with what it cost by type and by who paid; added, renamed and
   await page.click(".md-row:has-text('The lake')");
   assert.match(await page.textContent(".md-detail"), /By what was boughtHobby\$70\.0078%Household\$20\.0022%/); // leak-guard: allow (made up)
   assert.match(await page.textContent(".md-detail"), /By who paidKids\$60\.0067%Household\$20\.0022%Family\$10\.0011%/); // leak-guard: allow (made up)
+  // an event of one day says its day; its form is not on the page until it is asked for
+  assert.match(await page.textContent(".md-detail"), /Happens2001-03-02Cost/);
+  assert.equal(await page.locator(".md-detail form").count(), 0);
+  await page.click(".md-detail button:has-text('Change or remove')");
+  await page.click(".md-detail button:text-is('Close')");
+  assert.equal(await page.locator(".md-detail form").count(), 0);
+  await page.click(".md-detail button:has-text('Change or remove')");
+  // an event spans days: a last day before the first is refused, and one after it is the event's span
   await page.fill(".md-detail label:has-text('Name') input", "Lake week");
+  await page.fill(".md-detail label:has-text('Last day') input", "2001-03-01");
   await page.click(".md-detail button:text-is('Keep')");
-  assert.deepEqual(await staged(page), ["event Lake week on 2001-03-02"]);
-  assert.match(await page.textContent(".md-row.selected, .md-row[aria-current='true']"), /Lake week/); // shows at once
+  assert.equal(await page.textContent(".md-detail form .error"), "Its last day is before its first.");
+  await page.fill(".md-detail label:has-text('Last day') input", "2001-03-08");
+  await page.click(".md-detail button:text-is('Keep')");
+  assert.deepEqual(await staged(page), ["event Lake week from 2001-03-02 to 2001-03-08"]);
+  assert.match(await page.textContent(".md-row.selected, .md-row[aria-current='true']"), /Lake week2001-03-02 to 2001-03-08, /); // shows at once
+  assert.match(await page.textContent(".md-detail"), /Happens2001-03-02 to 2001-03-08, 7 daysCost/);
+  assert.equal(await page.locator(".md-detail form").count(), 1); // the form stays while its change waits, with its Undo
   await page.click(".md-add button:has-text('New event'), button:has-text('New event')");
   await page.fill(".md-detail label:has-text('Name') input", "Camp");
-  await page.fill(".md-detail label:has-text('The day it happens') input", "2001-09-01");
+  await page.fill(".md-detail label:has-text('First day') input", "2001-09-01");
   await page.click(".md-detail button:text-is('Add event')");
   assert.equal(await heading(page), "Camp");
   await page.click(".md-row:has-text('Fair')");
+  await page.click(".md-detail button:has-text('Change or remove')");
   await page.click(".md-detail button:has-text('Remove event')");
   assert.deepEqual(await page.$$eval(".md-row", (r) => r.map((x) => x.textContent.replace(/20.*$/, ""))), ["Camp", "Lake week"]);
   await page.click("#pending-save");
   await page.waitForFunction(() => window.__calls.some((c) => c.name === "saveChanges"));
   assert.deepEqual(await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]), [
-    { kind: "event", event_id: "lake", name: "Lake week", date: "2001-03-02", was: { name: "The lake", date: "2001-03-02" } },
-    { kind: "event", event_id: "2001-09-01_camp", name: "Camp", date: "2001-09-01", was: null },
+    {
+      kind: "event",
+      event_id: "lake",
+      name: "Lake week",
+      date: "2001-03-02",
+      ends: "2001-03-08",
+      was: { name: "The lake", date: "2001-03-02", ends: "" },
+    },
+    { kind: "event", event_id: "2001-09-01_camp", name: "Camp", date: "2001-09-01", ends: "", was: null },
     {
       kind: "event",
       event_id: "fair",
       name: "Fair",
       date: "2001-08-01",
+      ends: "",
       remove: "TRUE",
-      was: { name: "Fair", date: "2001-08-01" },
+      was: { name: "Fair", date: "2001-08-01", ends: "" },
     },
   ]); // each with the event as the page read it, for the save to hold against the ledger
   assert.deepEqual(page.errors, []);
@@ -6649,7 +6693,7 @@ test("wealth: the allocation targets are changed as shares that add to 100; pay:
   const page = await open(
     `window.__answers.getInvestments = ${JSON.stringify(Object.assign({}, INVESTMENTS, { allocation }))};` +
       `window.__answers.getEditor.allocation = ${JSON.stringify(targets)};` +
-      "window.__answers.getEquity = { symbols: [], grants: [], months: [], steps: [5, 10, 20], stepsSet: null };" +
+      "window.__answers.getEquity = { symbols: [], grants: [], months: [], range: 0.2, rangeSet: null };" +
       "window.__location = { parameter: { view: 'investments', tab: 'allocation' } };",
   );
   await page.waitForSelector("#investments-body .targets-edit");

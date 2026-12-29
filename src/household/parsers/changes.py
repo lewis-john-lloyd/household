@@ -179,7 +179,7 @@ KINDS = {
     "category_type": ({"category", "type"}, set()),
     "merchant_type": ({"key", "type"}, set()),
     "type_merge": ({"type", "same_as"}, set()),
-    "event": ({"event_id", "name", "date"}, {"note", "remove", "was"}),
+    "event": ({"event_id", "name", "date"}, {"ends", "note", "remove", "was"}),
     "person": ({"person_id", "name", "role"}, {"birth_date", "line_items", "email", "note", "remove", "was"}),
     "recipient_merge": ({"key", "same_as"}, set()),
     "looks_right": ({"check", "looks_right"}, set()),
@@ -230,7 +230,7 @@ WAS_FIELDS = {
     "security": ("name", "asset_class", "expense_ratio", "quote", "wash_group", "proxy"),
     "parameter": ("value",),
     "estimate": ("value",),
-    "event": ("name", "date"),
+    "event": ("name", "date", "ends"),
     "person": ("name", "role", "birth_date", "line_items", "email"),
 }
 
@@ -240,6 +240,7 @@ LATER_FIELDS = {
     "category": ("counts_as", "offered", "retired"),
     "security": ("proxy",),
     "person": ("email",),
+    "event": ("ends",),
     "account": rowkinds.ACCOUNT_FACTS,
 }
 
@@ -453,6 +454,11 @@ def _values(kind, e):
             out.append(f"name must be 1 to {EVENT_NAME} characters on one line")
         if not _date(e["date"]):
             out.append(f"date {e['date']!r} is not a date (YYYY-MM-DD)")
+        ends = e.get("ends", "")
+        if ends and not _date(ends):
+            out.append(f"ends {ends!r} is not a date (YYYY-MM-DD)")
+        elif ends and _date(e["date"]) and ends < e["date"]:
+            out.append(f"ends {ends} is before the day it starts, {e['date']}")
         if e.get("remove", "") not in ("", "TRUE"):
             out.append("remove must be TRUE or left out")
     if kind == "person":
@@ -775,7 +781,10 @@ def _describe(e):
         return f"merchant {e['key']}: " + (f"the same as {e['same_as']}" if e["same_as"].strip() else "on its own")
     if kind == "event":
         return f"event {e['event_id']}: " + (
-            "removed" if e.get("remove") == "TRUE" else f"{e['name'].strip()} on {e['date']}"
+            "removed"
+            if e.get("remove") == "TRUE"
+            else f"{e['name'].strip()} "
+            + (f"from {e['date']} to {e['ends']}" if e.get("ends", "") > e["date"] else f"on {e['date']}")
         )
     if kind == "person":
         if e.get("remove") == "TRUE":
@@ -1008,6 +1017,7 @@ def _rows(edits, at):
                     "note": e.get("note", "") or f"from the views {at[:10]}",
                     "removed": e.get("remove", ""),
                     "recorded_at": at,
+                    "ends": rowkinds.later(e, "ends"),
                 },
             )
         elif kind == "person":
@@ -1282,7 +1292,7 @@ def _current(e, read):
         if hit.empty:
             return None
         row = hit.iloc[0]
-        return {f: str(row[f])[:10] if f == "date" else str(row[f]) for f in WAS_FIELDS[kind]}
+        return {f: str(row[f])[:10] if f in ("date", "ends") else str(row[f]) for f in WAS_FIELDS[kind]}
     if kind == "estimate":  # the figure in force: its parts added up, as the projection reads it
         total = tax.estimate_total(read("return_facts"), e["year"], e["key"], e.get("person", ""))
         return None if total is None else {"value": str(total)}

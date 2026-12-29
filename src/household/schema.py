@@ -365,10 +365,11 @@ LEDGER = (
         "home_tests",
         ("date", "property_id", "test", "location", "result", "unit", "by", "link", "note", "removed", "recorded_at"),
     ),
-    # named happenings lines are tagged with (owners.py): a trip, a tournament, a party, each with the day it
-    # happens. The latest row for an event_id stands; one marked removed takes it out. A line's tag is a
-    # txn_corrections row (field event).
-    Table("events", ("event_id", "name", "date", "note", "removed", "recorded_at")),
+    # named happenings lines are tagged with (owners.py): a trip, a tournament, a party, each with the days it
+    # spans: date is its first day and ends its last, blank for an event of one day. The span says when it
+    # happens and nothing about its lines, which are tagged by hand whenever they were paid. The latest row for
+    # an event_id stands; one marked removed takes it out. A line's tag is a txn_corrections row (field event).
+    Table("events", ("event_id", "name", "date", "note", "removed", "recorded_at", "ends")),
     # the household's people (people.py): each an adult or a child, with a birth date and the line items that
     # are theirs alone, separated by commas. The latest row for a person_id stands; one marked removed takes
     # the person out.
@@ -723,7 +724,7 @@ REPORTS = (
     # spend moved from category to type on a day (the views take it off the one and add it to the other)
     Table("daily_types", ("date", "category", "type", "spend", "one_off", "run_id")),
     # each event with what it cost (owners.event_totals): by_type and by_line_item are JSON {name: amount}
-    Table("events", ("event_id", "name", "date", "lines", "total", "by_type", "by_line_item", "run_id")),
+    Table("events", ("event_id", "name", "date", "ends", "lines", "total", "by_type", "by_line_item", "run_id")),
     # the types the household keeps, with what is of each (linetypes.table)
     Table("types", ("type", "asks", "lines", "total", "categories", "merchants", "run_id")),
     # each merchant seen since review began, how its lines are decided and what was said of it (merchants.table)
@@ -1528,6 +1529,7 @@ CARRIED: dict[str, tuple[list[str], tuple[str, ...]]] = {
     "categories": (["category"], ("counts_as", "offered", "retired")),
     "securities": (["symbol"], ("proxy",)),
     "people": (["person_id"], ("email",)),
+    "events": (["event_id"], ("ends",)),
 }
 
 

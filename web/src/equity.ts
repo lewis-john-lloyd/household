@@ -1,7 +1,8 @@
 // The Equity page's data (compute's equity.py tables): each grant, its vesting month by month over its life, and
-// per symbol the price, the shares held and the shares still to vest. The page moves the price by the
-// equity_price_steps setting and works the gains and values out from these, the same way equity.py does
-// (sharePrice, grantKey and equitySteps are in budgetview.ts, which the page shares).
+// per symbol the price, the shares held and the shares still to vest. The page gives what is still to vest at
+// the last vest's price and the equity_price_range share either side of it, worked out from these the same way
+// equity.py values a share (sharePrice, grantKey, equityRange, lastVest and priceBand are in budgetview.ts,
+// which the page shares).
 
 interface EquityGrant {
   grant_id: string;
@@ -47,8 +48,8 @@ interface EquityPage {
   symbols: EquitySymbol[];
   grants: EquityGrant[];
   months: EquityMonth[];
-  steps: number[]; // dollars a share the page moves the price by, up and down (equity_price_steps)
-  stepsSet: string | null; // the setting as stored, or null when it is the default
+  range: number; // the share of the last vest's price the page moves it by, up and down (equity_price_range)
+  rangeSet: string | null; // the setting as stored, or null when it is the default
   plan: Record<string, string>[]; // the latest year's federal withholding plan: the vest rate and top rate
   rates?: Record<string, string>[]; // the supplemental rate over time: from the stubs, and the elections recorded
 }
@@ -109,10 +110,10 @@ function equityPage(tabs: Record<string, unknown[][]>): EquityPage {
       unvested: num(r.unvested),
       unvested_value: maybe(r.unvested_value),
     }));
-  const set = rows("editor_parameters").filter((r) => r.key === "equity_price_steps" && r.source !== "not set")[0];
+  const set = rows("editor_parameters").filter((r) => r.key === "equity_price_range" && r.source !== "not set")[0];
   const planRows = rows("withholding_plan").filter((r) => r.return === "federal");
   const year = planRows.reduce((y, r) => (r.year > y ? r.year : y), "");
   const plan = planRows.filter((r) => r.year === year);
   const rates = rows("supplemental_rates");
-  return { symbols, grants, months, steps: equitySteps(set ? set.value : null), stepsSet: set ? set.value : null, plan, rates };
+  return { symbols, grants, months, range: equityRange(set ? set.value : null), rangeSet: set ? set.value : null, plan, rates };
 }

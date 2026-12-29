@@ -92,8 +92,8 @@ SETTINGS = {
     "hsa_spending_categories": "Categories or groups the HSA pays for in retirement, separated by commas (default "
     "medical); it pays Medicare premiums too",
     "retirement_monte_carlo_runs": "How many Monte Carlo runs (default 1000)",
-    "equity_price_steps": "The dollars a share Pay's Equity moves the price up and down by, separated by commas "
-    "(default 5, 10, 20)",
+    "equity_price_range": "How far Pay's Equity moves the last vest's price up and down, as a share of it "
+    "(default 0.2, or 20%)",
     "payplan_monthly_spending": "What the household spends a month, for next year's pay plan; unset, the "
     "budget's targets (the last 12 full months when there is no budget)",
     "payplan_start_cash": "Cash on hand as next year opens, for the pay plan: spent before any share is sold",
@@ -142,7 +142,12 @@ NUMBERS = (
     "payplan_monthly_spending",
     "payplan_start_cash",
 )
-SHARES = ("home_sale_cost_rate", "retirement_success_target", "social_security_cut")  # 0.5, or 50%
+SHARES = (
+    "home_sale_cost_rate",
+    "retirement_success_target",
+    "social_security_cut",
+    "equity_price_range",
+)  # 0.5, or 50%
 DEADLINES = ("lpfsa_claim_deadline", "dcfsa_claim_deadline")
 ADDRESS = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 PHRASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 &'.,!#-]{0,59}")
@@ -266,6 +271,7 @@ RETIRED = {
     "property_tax_paid_next_year": "the day each bill was paid is kept on Home, Property tax",
     "birth_date": "birth dates are kept under Setup, Household",
     "household_adults": "the adults are the people listed as adults under Setup, Household",
+    "equity_price_steps": "Pay's Equity gives a range around the last vest's price, set by equity_price_range",
 }
 # Settings that were facts about a thing the ledger has a record of, each with where the fact is kept now. Ingest
 # carries one still found here to its record and clears it (facts.move); one it cannot carry is said.
@@ -339,7 +345,7 @@ GROUPS = {
     ),
     "Books": ("owned_from", "default_owner", "order_payee", "transfer_account", "unpaired_transfer_guess"),
     "Home": ("home_value_basis", "home_sale_cost_rate"),
-    "Investments and equity": ("equity_price_steps",),
+    "Investments and equity": ("equity_price_range",),
     "Retirement": (
         "retirement_year",
         "retirement_strategy",
@@ -460,7 +466,6 @@ KIND = {
     "home_value_basis": "name",
     "wash_sale_symbols": "text",
     "retirement_strategy": "text",
-    "equity_price_steps": "numbers",
     "retirement_cagrs": "numbers",
     "retirement_spending": "spending",
     "page_order": "order",

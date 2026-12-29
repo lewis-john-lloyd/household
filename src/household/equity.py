@@ -14,9 +14,9 @@ ledger has it, else at the latest price; a month to come at the latest price. Th
 lots of the grants' symbols (lots.py), with their basis, so the gain is what selling them all at the price
 would make.
 
-The Equity page moves the price by the equity_price_steps setting (default 5, 10 and 20 dollars a share, up
-and down) and shows the gain on the shares held and the value still to vest at each; the arithmetic is the
-page's, from these tables.
+The Equity page gives the value still to vest, and the gain on the shares held, at the last vest's price and
+at the equity_price_range share of it either side (default 20%), with the latest price marked inside that
+range; the arithmetic is the page's, from these tables.
 """
 
 import pandas as pd

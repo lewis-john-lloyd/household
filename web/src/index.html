@@ -505,7 +505,21 @@
       .equity-table tr.now td { font-weight: 600; background: var(--surface-container); }
       .equity-table tr.now td:first-child { border-radius: 8px 0 0 8px; padding-left: 8px; }
       .equity-table td.over { color: var(--error); }
-      .equity-steps .equity-table td:first-child, .equity-steps .equity-table th:first-child { padding-left: 8px; }
+      .equity-range .range-what { margin-bottom: 0; }
+      .range-figure { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+      .range-figure strong { font-size: 28px; line-height: 36px; font-weight: 400; }
+      .range-figure span { font-size: 16px; color: var(--muted); }
+      .equity-range .range-at { margin-top: 0; }
+      .range-bar, .range-ends { max-width: 560px; }
+      .range-bar { position: relative; height: 22px; margin: 16px 0 4px; }
+      .range-bar::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 4px; border-radius: 2px; background: var(--line); }
+      .range-anchor { position: absolute; left: 50%; top: 3px; width: 2px; height: 16px; margin-left: -1px; background: var(--ink); }
+      .range-now { position: absolute; top: 5px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 2px var(--surface-low); }
+      .range-ends { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+      .range-ends > div:last-child { text-align: right; }
+      .range-ends .support { margin: 0; }
+      .range-today { margin: 12px 0 0; }
+      .range-today::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); margin-right: 6px; }
       .equity-grants .setting-control { flex-wrap: wrap; }
       .equity-grants .item-panel-head h2 { margin: 0; }
       .equity-tax .plan-knob { margin: 4px 0; }
@@ -822,7 +836,6 @@
       @media (max-width: 600px) {
         .equity-table { font-size: 13px; }
         .equity-table td, .equity-table th { padding-right: 8px; }
-        .equity-steps .equity-table th:nth-child(2), .equity-steps .equity-table td:nth-child(2) { display: none; }
         .equity-tax .equity-table th:nth-child(2), .equity-tax .equity-table td:nth-child(2) { display: none; }
         .equity-tax .equity-table { table-layout: fixed; }
         .equity-tax .equity-table th, .equity-tax .equity-table td { white-space: normal; }

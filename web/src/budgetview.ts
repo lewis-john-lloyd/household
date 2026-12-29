@@ -436,7 +436,7 @@ function chargeCadence(dates: string[]): string | null {
 
 // ---- equity (equity.ts), shared with the page ----
 
-const EQUITY_STEPS_DEFAULT = [5, 10, 20];
+const EQUITY_RANGE_DEFAULT = 0.2;
 const OPTION_TYPES = ["OPTION", "ISO", "NSO", "NQ"]; // equity.OPTIONS
 
 /** What one share of a grant is worth at a price: an option's spread over its grant price, else the price
@@ -453,15 +453,35 @@ function grantKey(grantId: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
-/** The equity_price_steps setting as dollar steps: positive numbers, smallest first, at most six; the default
- * when it is unset or has none. */
-function equitySteps(text: string | null): number[] {
-  const steps = String(text || "")
-    .split(",")
-    .map((s) => Number(s.replace(/[$\s]/g, "")))
-    .filter((n) => isFinite(n) && n > 0);
-  const unique = Array.from(new Set(steps)).sort((a, b) => a - b);
-  return unique.length ? unique.slice(0, 6) : EQUITY_STEPS_DEFAULT.slice();
+/** The equity_price_range setting as a fraction of the price: 0.2 or 20%, above zero and at most 1; the default
+ * when it is unset or does not read. */
+function equityRange(text: string | null): number {
+  const t = String(text || "").trim();
+  const n = /%$/.test(t) ? Number(t.slice(0, -1)) / 100 : Number(t);
+  return t !== "" && isFinite(n) && n > 0 && n <= 1 ? n : EQUITY_RANGE_DEFAULT;
+}
+
+/** A symbol's latest vest with a fair market value on record (equity_vesting's basis "vested"): its month and
+ * price, or null when no vest has one yet. */
+function lastVest(
+  months: { month: string; symbol: string; price: number; basis: string }[],
+  symbol: string,
+): { month: string; price: number } | null {
+  let last: { month: string; price: number } | null = null;
+  months.forEach((m) => {
+    if (m.symbol !== symbol || m.basis !== "vested" || !(m.price > 0)) return;
+    if (!last || m.month > last.month) last = { month: m.month, price: m.price };
+  });
+  return last;
+}
+
+/** The prices a share of range either side of an anchor, and what something is worth at each end and at the
+ * anchor. A share award moves the same both ways; an option does not, since it is worth nothing under its
+ * grant price. */
+function priceBand(anchor: number, range: number, worth: (price: number) => number) {
+  const lowPrice = Math.max(anchor * (1 - range), 0);
+  const highPrice = anchor * (1 + range);
+  return { lowPrice, highPrice, low: worth(lowPrice), mid: worth(anchor), high: worth(highPrice) };
 }
 
 // The withholding plan's two knobs, previewed on the Taxes and Equity pages before a run: future vests

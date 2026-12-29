@@ -7,7 +7,7 @@ import { join } from "node:path";
 const read = (name: string) => readFileSync(join(__dirname, "..", "src", name + ".js"), "utf8");
 const page = new Function(
   ["shape", "lines", "budgetview", "edits", "wealth", "medical", "afteredits"].map(read).join("\n") +
-    "\nreturn { homePage, medicalPage, medicalAfter, homeTestsAfter, homeProjectsAfter, monthsOn, eventsAfter, eventsNear, peopleAfter, ageOn, merchantsAfter, inSavedOrder, orderKeys };",
+    "\nreturn { homePage, medicalPage, medicalAfter, homeTestsAfter, homeProjectsAfter, monthsOn, eventsAfter, eventsNear, eventDays, eventEnds, peopleAfter, ageOn, merchantsAfter, inSavedOrder, orderKeys };",
 )() as {
   homePage: (tabs: Record<string, unknown[][]>) => HomePage;
   medicalPage: (tabs: Record<string, unknown[][]>) => MedicalPage;
@@ -21,11 +21,13 @@ const page = new Function(
   ) => HomeProjectsAfter;
   monthsOn: (day: string, months: number) => string;
   eventsAfter: (
-    events: Omit<EventAfter, "unrun" | "tagged" | "untagged">[],
+    events: (Omit<EventAfter, "unrun" | "tagged" | "untagged" | "ends"> & { ends?: string })[],
     edits: EditInHand[],
     was?: Record<string, string>,
   ) => EventAfter[];
-  eventsNear: <E extends { name: string; date: string }>(events: E[], day: string) => E[];
+  eventsNear: <E extends { name: string; date: string; ends?: string }>(events: E[], day: string) => E[];
+  eventDays: (date: string, ends: string) => number;
+  eventEnds: (date: string, ends: string | undefined) => string;
   peopleAfter: (people: Omit<PersonAfter, "unrun">[], edits: EditInHand[]) => PersonAfter[];
   ageOn: (born: string, day: string) => number | null;
   merchantsAfter: (rows: Record<string, string>[], edits: EditInHand[]) => MerchantAfter[];
@@ -359,6 +361,40 @@ test("events: one added, renamed or removed shows at once, and lines tagged sinc
   );
 });
 
+test("events: an event spans its first day to its last, and a line dated inside the span is no distance from it", () => {
+  const ran = [
+    { id: "lake", name: "Lake", date: "2026-07-04", ends: "2026-07-20", lines: 0, total: 0, byType: [], byLineItem: [] },
+    { id: "fair", name: "Fair", date: "2026-07-22", lines: 0, total: 0, byType: [], byLineItem: [] },
+  ];
+  // the 19th is a day of the lake, though the fair's one day is nearer than the lake's first
+  assert.deepEqual(
+    page.eventsNear(ran, "2026-07-19").map((e) => e.id),
+    ["lake", "fair"],
+  );
+  // outside both, the nearer end decides: the lake's last day is nearer the 21st than its first would be
+  assert.deepEqual(
+    page.eventsNear(ran, "2026-07-21").map((e) => e.id),
+    ["fair", "lake"], // a tie at one day each, then by name
+  );
+  assert.deepEqual(
+    page.eventsNear(ran, "2026-08-30").map((e) => e.id),
+    ["fair", "lake"],
+  );
+  assert.equal(page.eventDays("2026-07-04", "2026-07-20"), 17); // both ends counted
+  assert.equal(page.eventDays("2026-07-04", ""), 1);
+  assert.equal(page.eventEnds("2026-07-04", "2026-07-04"), ""); // the same day is an event of one day
+  assert.equal(page.eventEnds("2026-07-04", undefined), "");
+  // an edit that gives a last day sets it, one from a page before events had one keeps what the event has, and
+  // one that blanks it makes the event one day
+  const edit = (more: Record<string, string>) =>
+    page.eventsAfter(ran, inHand([{ kind: "event", event_id: "lake", name: "Lake", date: "2026-07-04", ...more }], false));
+  const lake = (es: EventAfter[]) => es.filter((e) => e.id === "lake")[0].ends;
+  assert.equal(lake(page.eventsAfter(ran, [])), "2026-07-20");
+  assert.equal(lake(edit({ ends: "2026-07-06" })), "2026-07-06");
+  assert.equal(lake(edit({})), "2026-07-20");
+  assert.equal(lake(edit({ ends: "" })), "");
+});
+
 // The three below are held to the engine: tests/test_after_edits.py works out each list before and after the
 // edits and writes both, and the page's own working of the same edits has to give the same.
 const tabRows = (tab: unknown[][]): Record<string, string>[] => {
@@ -393,16 +429,18 @@ test("events: the page lists the events after the edits as the engine does, from
     id: r.event_id,
     name: r.name,
     date: r.date,
+    ends: r.ends,
     lines: Number(r.lines),
     total: Number(r.total),
     byType: Object.entries(JSON.parse(r.by_type)) as [string, number][],
     byLineItem: Object.entries(JSON.parse(r.by_line_item)) as [string, number][],
   });
   const got = page.eventsAfter(tabRows(doc.before.events).map(event), inHand(doc.edits, false));
-  const said = (e: { id: string; name: string; date: string; lines: number; total: number }) => [
+  const said = (e: { id: string; name: string; date: string; ends?: string; lines: number; total: number }) => [
     e.id,
     e.name,
     e.date,
+    e.ends || "",
     e.lines,
     e.total,
   ];

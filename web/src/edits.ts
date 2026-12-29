@@ -34,7 +34,7 @@ interface EditorData {
   payCheck: Row[]; // runs of paychecks beside comp_events that disagree or have no row in force
   subscriptions: Row[]; // yours, then recurring charges not marked, then the ones you said are not
   alerts: Row[]; // every alert the weekly emails can send (nudges.py): key, section, name, dates, who gets it
-  events: Row[]; // each event with what it cost (owners.py): event_id, name, date, lines, total, by_type, by_line_item
+  events: Row[]; // each event with what it cost (owners.py): event_id, name, date, ends, lines, total, by_type, by_line_item
   types: Row[]; // the types the household keeps (linetypes.py): type, asks, lines, total, categories, merchants
   people: Row[]; // the household's people (people.py): person_id, name, role, birth_date, line_items
   accounts: Row[]; // each account as the ledger has it (editor_accounts)
@@ -96,7 +96,7 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
   type_merge: [["type", "same_as"], []],
   event: [
     ["event_id", "name", "date"],
-    ["note", "remove", "was"],
+    ["ends", "note", "remove", "was"],
   ],
   person: [
     ["person_id", "name", "role"],
@@ -169,7 +169,7 @@ const WAS_FIELDS: Record<string, string[]> = {
   security: ["name", "asset_class", "expense_ratio", "quote", "wash_group", "proxy"],
   estimate: ["value"],
   // a record two people can change: its `was` is the record as the page read it, null for a new one
-  event: ["name", "date"],
+  event: ["name", "date", "ends"],
   person: ["name", "role", "birth_date", "line_items", "email"],
   account: [
     "institution",
@@ -619,6 +619,9 @@ function editProblems(edit: Edit): string[] {
     if (!EVENT_ID.test(String(edit.event_id ?? ""))) out.push("event_id must be lower case letters, digits, - and _");
     if (!String(edit.name ?? "").trim()) out.push("name is empty");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(edit.date ?? ""))) out.push("date is not a date (YYYY-MM-DD)");
+    const ends = String(edit.ends ?? "");
+    if (ends && !/^\d{4}-\d{2}-\d{2}$/.test(ends)) out.push("ends is not a date (YYYY-MM-DD)");
+    else if (ends && ends < String(edit.date ?? "")) out.push("its last day is before its first");
   }
   if (edit.kind === "category_type" || edit.kind === "merchant_type" || edit.kind === "type_merge") {
     const named = [edit.type].concat(edit.kind === "type_merge" ? [edit.same_as] : []);

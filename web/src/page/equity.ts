@@ -1,6 +1,6 @@
-// The Equity page: the grants' shares held and still to vest, what they come to at the latest price and at
-// prices a step or more either side of it (the equity_price_steps setting), each grant with its price at grant
-// (set per grant, the grant_price:<grant> setting), and the value vesting each month over the grants' lives.
+// The Equity page: the grants' shares held and still to vest, what is still to vest at the last vest's price
+// and a share of it either side (the equity_price_range setting), each grant with its price at grant (set per
+// grant, on the grant's own record), and the value vesting each month over the grants' lives.
 // The numbers are compute's (equity.py); the page moves the price, the same arithmetic as equity.py.
 
 var equityData: EquityPage | null = null;
@@ -47,7 +47,7 @@ function drawEquity() {
     var box = el("section", null, "equity-symbol");
     box.appendChild(equityHead(s, grants));
     if (s.price == null) empty(box, "No price for " + s.symbol + " yet: compute values the shares once prices has a close.");
-    else box.appendChild(equitySteps_(s, grants, d));
+    else box.appendChild(equityRangePanel(s, grants, d));
     // supplemental withholding is one card on the page: its rate and elections with the first symbol that has
     // vests still to come, and for any other such symbol only the table, at the same rate
     var tax = vestTaxPanel(s, grants, d, !rateShown);
@@ -357,55 +357,115 @@ function equityHead(s: EquitySymbol, grants: EquityGrant[]) {
   return head;
 }
 
-// The gain on the shares held and the value still to vest at the latest price and a step or more either side,
-// with the arithmetic in words and the steps a setting changed in place.
-function equitySteps_(s: EquitySymbol, grants: EquityGrant[], d: EquityPage) {
-  var panel = el("section", null, "panel equity-steps");
+// What is still to vest as one figure and a range: at the last vest's price, and the equity_price_range share of
+// it either side, with today's price marked inside the range. The gain on shares held is said the same way.
+// The range is a setting changed in place, and a change in hand moves the card at once.
+function equityRangePanel(s: EquitySymbol, grants: EquityGrant[], d: EquityPage) {
+  var panel = el("section", null, "panel equity-range");
   panel.appendChild(el("h2", "At other prices"));
   var price = s.price as number;
-  var moves = d.steps
-    .slice()
-    .reverse()
-    .map(function (x) {
-      return -x;
-    })
-    .concat([0], d.steps);
-  var table = el("table", null, "txns equity-table");
-  var head = el("tr");
-  ["Share price", "Change", "Gain on shares held", "Still to vest, worth"].forEach(function (h, i) {
-    head.appendChild(el("th", h, i ? "num" : "text"));
-  });
-  table.appendChild(head);
-  moves.forEach(function (move) {
-    var p = Math.max(price + move, 0);
-    var gain = s.held * p - s.basis;
-    var unvested = grants.reduce(function (t, g) {
+  var vest = lastVest(d.months || [], s.symbol);
+  var anchor = vest ? vest.price : price;
+  var inHand = edited(editTarget({ kind: "parameter", key: "equity_price_range" }));
+  var range = inHand ? equityRange(String((inHand.edit as Record<string, string>).value)) : d.range;
+  var unvested = function (p: number) {
+    return grants.reduce(function (t, g) {
       return t + g.unvested * sharePrice(g.award_type, p, g.grant_price);
     }, 0);
-    var row = el("tr", null, move === 0 ? "now" : "");
-    row.dataset.move = String(move);
-    cell(row, cents.format(p) + (move === 0 ? ", now" : ""), "text");
-    cell(row, move === 0 ? "" : signedMoney(move) + " a share", "num");
-    cell(row, signedMoney(gain), "num" + (gain < -0.5 ? " over" : ""));
-    cell(row, money.format(unvested), "num");
-    table.appendChild(row);
-  });
-  panel.appendChild(table);
+  };
+  // a figure, then how far it moves: one amount when both ways are the same, else down and up apart
+  var spread = function (b: { low: number; mid: number; high: number }) {
+    var down = b.mid - b.low;
+    var up = b.high - b.mid;
+    return Math.abs(down - up) < 0.5 ? "\u00b1 " + money.format(up) : signedMoney(-down) + " / " + signedMoney(up);
+  };
+  var band = priceBand(anchor, range, unvested);
+  panel.appendChild(el("p", "Still to vest, " + shares(s.unvested), "support range-what"));
+  var figure = el("div", null, "range-figure");
+  figure.appendChild(el("strong", money.format(band.mid)));
+  figure.appendChild(el("span", spread(band)));
+  panel.appendChild(figure);
+  var around = "give or take " + ratePercent(range) + "%";
   panel.appendChild(
     el(
       "p",
-      "Gain: the " +
-        shares(s.held) +
-        " held at the price, less their basis of " +
-        money.format(s.basis) +
-        ". Still to vest: each grant's unvested shares at the price; an option's at what the price is over its grant " +
-        "price.",
-      "support",
+      vest
+        ? "at the last vest's " + cents.format(anchor) + " a share (" + monthName(vest.month) + "), " + around
+        : "at today's " + cents.format(anchor) + " a share, " + around + ". No vest has a price on record yet.",
+      "support range-at",
+    ),
+  );
+  var at = band.highPrice > band.lowPrice ? (price - band.lowPrice) / (band.highPrice - band.lowPrice) : 0.5;
+  var bar = el("div", null, "range-bar");
+  bar.setAttribute("aria-hidden", "true"); // the words beside it say all it shows
+  bar.appendChild(el("span", null, "range-anchor"));
+  if (vest) {
+    var dot = el("span", null, "range-now");
+    dot.style.left = Math.round(Math.min(Math.max(at, 0), 1) * 1000) / 10 + "%";
+    bar.appendChild(dot);
+  }
+  panel.appendChild(bar);
+  var ends = el("div", null, "range-ends");
+  [
+    [band.low, band.lowPrice],
+    [band.high, band.highPrice],
+  ].forEach(function (e) {
+    var end = el("div");
+    end.appendChild(el("div", money.format(e[0])));
+    end.appendChild(el("div", "at " + cents.format(e[1]), "support"));
+    ends.appendChild(end);
+  });
+  panel.appendChild(ends);
+  var move = anchor > 0 ? price / anchor - 1 : 0;
+  var moved =
+    Math.abs(move) < 0.0005
+      ? "the same as the last vest"
+      : (move > 0 ? "up " : "down ") + Math.round(Math.abs(move) * 1000) / 10 + "% on the last vest";
+  if (vest)
+    panel.appendChild(
+      el(
+        "p",
+        "Today, " +
+          cents.format(price) +
+          ": " +
+          money.format(unvested(price)) +
+          ", " +
+          moved +
+          (at < 0 || at > 1 ? ", outside the range" : ""),
+        "range-today",
+      ),
+    );
+  var gain = function (p: number) {
+    return s.held * p - s.basis;
+  };
+  var held = priceBand(anchor, range, gain);
+  panel.appendChild(
+    el(
+      "p",
+      s.held > 0
+        ? "Gain on the " +
+            shares(s.held) +
+            " held, over their basis of " +
+            money.format(s.basis) +
+            ": " +
+            signedMoney(held.mid) +
+            " " +
+            spread(held) +
+            " at the same prices, from " +
+            signedMoney(held.low) +
+            " to " +
+            signedMoney(held.high) +
+            (vest ? "; today " + signedMoney(gain(price)) : "") +
+            "."
+        : "No shares held, so no gain to show.",
+      "support range-held",
     ),
   );
   var steps = el("p", null, "support");
-  steps.appendChild(document.createTextNode("Steps, in dollars a share: "));
-  steps.appendChild(settingControl("equity_price_steps", d.stepsSet != null ? d.stepsSet : d.steps.join(", ")));
+  steps.appendChild(document.createTextNode("Range, as a share of the last vest's price: "));
+  steps.appendChild(
+    settingControl("equity_price_range", d.rangeSet != null ? d.rangeSet : ratePercent(d.range) + "%", drawEquity),
+  );
   panel.appendChild(steps);
   return panel;
 }

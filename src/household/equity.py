@@ -2,8 +2,11 @@
 
 Each grant's schedule in force (parsers/schwab_awards.in_force: the latest document's rows) gives what it
 granted, what has vested by today and what is still to vest, month by month for the grant's whole life. A
-grant's price is the grant_price:<grant id> setting when it is set, else the price on the award page; an
-option's shares are worth what the price is over its grant (exercise) price, a share award's the price.
+grant's own record (the ledger's grants) says what its documents do not: whose it is and at which job, the
+company's name when it has no ticker, and a price that stands over the award page's. An option's shares are
+worth what the price is over its grant (exercise) price, a share award's the price. A grant with no record
+is taken to be the one job's that the pay stubs show vests at, when it is a share award and there is one
+such job; whose an option is, no stub says.
 
 The price everything is valued at is the symbol's latest close (prices), or a vest's fair market value when
 that is newer. A month already vested is valued at its vest's fair market value (equity_vests) when the
@@ -18,7 +21,7 @@ page's, from these tables.
 
 import pandas as pd
 
-from . import settings
+from . import records, settings
 from .parsers import schwab_awards
 
 OPTIONS = ("OPTION", "ISO", "NSO", "NQ")  # award types worth only what the price is over their grant price
@@ -28,7 +31,11 @@ GRANT_COLUMNS = [
     "award_type",
     "award_date",
     "grant_price",
-    "price_from",  # setting (grant_price:<grant id>), award page, or blank when neither has one
+    "price_from",  # record (the grant's own), award page, or blank when neither has one
+    "person",
+    "employer",
+    "name",  # the company, for a grant with no ticker
+    "owner_from",  # record, stubs (the one job that vests), or blank when no one is known to own it
     "granted",
     "vested",
     "unvested",
@@ -84,9 +91,11 @@ def _schedule(schedule):
     return s
 
 
-def grants(schedule, params, today):
+def grants(schedule, params, today, about=None, vesting_job=None):
     """Each grant in force (GRANT_COLUMNS): its shares granted, vested by today and still to vest, its next and
-    last vest, and its grant price with where it comes from."""
+    last vest, its grant price with where it comes from, and whose it is. about: the ledger's grants (each
+    grant's own record); vesting_job: (person, employer) of the one job the stubs show vests at, or None."""
+    known = records.lookup(about, records.RECORDS["grant_about"]) if about is not None else {}
     s = _schedule(schedule)
     if s.empty:
         return pd.DataFrame(columns=GRANT_COLUMNS)
@@ -98,11 +107,19 @@ def grants(schedule, params, today):
         page = pd.to_numeric(pd.Series([first.get("grant_price", "")]), errors="coerce").iloc[0]
         price, origin = None, ""
         try:
-            price, origin = (float(said.replace(",", "").replace("$", "")), "setting") if said else (None, "")
+            price, origin = (float(said.replace(",", "").replace("$", "")), "record") if said else (None, "")
         except ValueError:
             price, origin = None, ""
         if price is None and pd.notna(page) and page > 0:
             price, origin = float(page), "award page"
+        mine = known.get(gid, {})
+        person, employer, owner = (
+            mine.get("person", ""),
+            mine.get("employer", ""),
+            "record" if mine.get("person") else "",
+        )
+        if not person and vesting_job and first["award_type"].upper() not in OPTIONS:
+            (person, employer), owner = vesting_job, "stubs"
         out.append(
             {
                 "grant_id": gid,
@@ -111,6 +128,10 @@ def grants(schedule, params, today):
                 "award_date": str(first["award_date"])[:10],
                 "grant_price": "" if price is None else round(price, 4),
                 "price_from": origin,
+                "person": person,
+                "employer": employer,
+                "name": mine.get("name", ""),
+                "owner_from": owner,
                 "granted": round(float(g["shares"].sum()), 4),
                 "vested": round(float(done["shares"].sum()), 4),
                 "unvested": round(float(left["shares"].sum()), 4),

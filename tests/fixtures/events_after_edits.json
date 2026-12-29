@@ -1,0 +1,86 @@
+{
+ "about": "The events and what each cost before and after the edits, as owners.py works them out (tests/test_after_edits.py). The lines are as the last run tagged them: an edit of an event moves no line.",
+ "edits": [
+  {
+   "kind": "event",
+   "event_id": "lake",
+   "name": "The lake",
+   "date": "2001-07-05"
+  },
+  {
+   "kind": "event",
+   "event_id": "fair",
+   "name": "Fair",
+   "date": "2001-08-01",
+   "remove": "TRUE"
+  },
+  {
+   "kind": "event",
+   "event_id": "2001-09-01_camp",
+   "name": "Camp",
+   "date": "2001-09-01"
+  }
+ ],
+ "before": {
+  "events": [
+   [
+    "event_id",
+    "name",
+    "date",
+    "lines",
+    "total",
+    "by_type",
+    "by_line_item"
+   ],
+   [
+    "lake",
+    "Lake",
+    "2001-07-04",
+    2,
+    80.0,
+    "{\"hobby\": 60.0, \"household\": 20.0}",
+    "{\"kids\": 60.0, \"household\": 20.0}"
+   ],
+   [
+    "fair",
+    "Fair",
+    "2001-08-01",
+    1,
+    10.0,
+    "{\"hobby\": 10.0}",
+    "{\"family\": 10.0}"
+   ]
+  ]
+ },
+ "after": {
+  "events": [
+   [
+    "event_id",
+    "name",
+    "date",
+    "lines",
+    "total",
+    "by_type",
+    "by_line_item"
+   ],
+   [
+    "lake",
+    "The lake",
+    "2001-07-05",
+    2,
+    80.0,
+    "{\"hobby\": 60.0, \"household\": 20.0}",
+    "{\"kids\": 60.0, \"household\": 20.0}"
+   ],
+   [
+    "2001-09-01_camp",
+    "Camp",
+    "2001-09-01",
+    0,
+    0.0,
+    "{}",
+    "{}"
+   ]
+  ]
+ }
+}

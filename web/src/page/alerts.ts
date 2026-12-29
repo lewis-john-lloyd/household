@@ -1,12 +1,17 @@
 // Status, Alerts: every alert the weekly emails can send, by section, each with who gets it, and the people
-// they go to. Who gets what is two kinds of household setting, staged like any other: alert_recipient:<name>
-// (an address) and alert_to:<alert> (names separated by commas, or none). nudges.py lists the alerts.
+// they go to. The people are the household's (Setup, Household): one who has an address can be emailed, and the
+// address is kept on the person's own record. Who gets an alert is a household setting, staged like any other:
+// alert_to:<alert> (people separated by commas, or none). nudges.py lists the alerts.
 
 var ALERT_SECTIONS = ["Taxes and benefits", "Books upkeep", "Spending", "Home", "System"];
 var ALERT_LIVE = ["inbox", "compute", "email"]; // found by the weekly script when it runs, not by compute
 
-// A recipient's name from its setting's last part: "sam_lee" is Sam Lee.
+// A person's name as the household has it, or made from their id ("sam_lee" is Sam Lee) for one it does not list.
 function recipientName(id: string) {
+  var known = peopleNow().filter(function (p) {
+    return p.id === id;
+  })[0];
+  if (known && known.name) return known.name;
   return id
     .split("_")
     .filter(Boolean)
@@ -14,15 +19,6 @@ function recipientName(id: string) {
       return w.charAt(0).toUpperCase() + w.slice(1);
     })
     .join(" ");
-}
-
-// A typed name as a setting's last part: lower case letters, digits and _.
-function personId(name: string) {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
 }
 
 // A setting's row in the ledger, or null when it isn't set there.
@@ -54,25 +50,12 @@ function stageSetting(key: string, value: string, text: string) {
   stage({ kind: "parameter", key: key, value: value, was: row ? { value: row.value } : null }, text);
 }
 
-// Everyone alerts can go to, as it will be: {name: address}, the stored, saved and staged settings together.
+// Everyone alerts can go to, as it will be: {person: address}, the household's people who have an address.
 function alertPeople(): Record<string, string> {
-  var ids: Record<string, boolean> = {};
-  (editor!.parameters || []).forEach(function (p) {
-    if (p.key.indexOf("alert_recipient:") === 0) ids[p.key.slice(16)] = true;
-  });
-  Object.keys(staged)
-    .concat(Object.keys(savedEdits))
-    .forEach(function (t) {
-      var m = /^parameter\|alert_recipient:(.+)$/.exec(t);
-      if (m) ids[m[1]] = true;
-    });
   var out: Record<string, string> = {};
-  Object.keys(ids)
-    .sort()
-    .forEach(function (id) {
-      var v = settingNow("alert_recipient:" + id);
-      if (v) out[id] = v;
-    });
+  peopleNow().forEach(function (p) {
+    if (p.email) out[p.id] = p.email;
+  });
   return out;
 }
 
@@ -298,98 +281,90 @@ function drawAlerts(body: HTMLElement) {
   });
 }
 
-// The people alerts go to: each with its address to change or remove, and a form to add one.
+// The household's people, each with the address the emails reach them at, to set, change or take away. Who is
+// in the household is kept under Setup, Household: this is the same list.
 function drawAlertPeople(page: HTMLElement, people: Record<string, string>) {
   var box = el("section", null, "card alert-people");
   box.appendChild(el("h3", "People"));
-  var ids = Object.keys(people);
-  if (!ids.length) empty(box, "No one to email yet.", "Add a person, then choose the alerts they get.");
+  var everyone = peopleNow();
+  if (!everyone.length) empty(box, "No one is listed in the household yet.", "Add its people under Setup, Household.");
   var list = el("ul", null, "alert-list");
-  ids.forEach(function (id) {
+  everyone.forEach(function (p) {
     var li = el("li", null, "alert-row person");
-    li.dataset.person = id;
+    li.dataset.person = p.id;
     var shown = function () {
       li.textContent = "";
       var what = el("div", null, "alert-what");
-      what.appendChild(el("strong", recipientName(id)));
-      what.appendChild(el("span", people[id], "support"));
-      var note = changeNote("parameter|alert_recipient:" + id);
+      what.appendChild(el("strong", p.name));
+      what.appendChild(el("span", people[p.id] || "No address: not emailed", "support"));
+      var note = changeNote(personTarget(p.id));
       if (note) what.appendChild(el("span", note, "md-staged"));
       li.appendChild(what);
       var acts = el("div", null, "actions");
       acts.appendChild(
         button(
-          "Change",
+          people[p.id] ? "Change" : "Add an address",
           function () {
             li.textContent = "";
-            li.appendChild(personForm(id, people[id], shown));
+            li.appendChild(addressForm(p, people[p.id] || "", shown));
           },
           "text",
         ),
       );
-      acts.appendChild(
-        button(
-          "Remove",
-          function () {
-            removePerson(id);
-            redrawEditor();
-          },
-          "text",
-        ),
-      );
+      if (people[p.id])
+        acts.appendChild(
+          button(
+            "Stop emailing",
+            function () {
+              moveAlerts(p.id, null);
+              stagePersonEmail(p, "");
+              redrawEditor();
+            },
+            "text",
+          ),
+        );
       li.appendChild(acts);
     };
     shown();
     list.appendChild(li);
   });
   box.appendChild(list);
-  var add = el("div", null, "actions");
-  add.appendChild(
+  var more = el("p", null, "support");
+  more.appendChild(document.createTextNode("These are the household's people. Someone new is added here:"));
+  more.appendChild(
     button(
-      "Add a person",
+      "Setup, Household",
       function () {
-        add.textContent = "";
-        add.appendChild(
-          personForm("", "", function () {
-            redrawEditor();
-          }),
-        );
+        openEdit("people");
       },
-      "tonal",
+      "text",
     ),
   );
-  box.appendChild(add);
+  box.appendChild(more);
   page.appendChild(box);
 }
 
-// A person's name and address, new or changed: a new name moves their alerts to it.
-function personForm(id: string, address: string, cancel: () => void) {
-  var form = el("form", null, "edit person-form");
-  var name = field(form, "Name", textInput(id ? recipientName(id) : "", "", "Sam"));
-  var mail = field(form, "Email", textInput(address, "wide", "sam@example.com"));
+// A person's address, new or changed.
+function addressForm(p: PersonAfter, address: string, cancel: () => void) {
+  var form = el("form", null, "edit person-form") as HTMLFormElement;
+  form.noValidate = true; // what is wrong with an address is said here, in the page's own words
+  var mail = field(form, "Email for " + p.name, textInput(address, "wide", "sam@example.com"));
   mail.type = "email";
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
-  actions.appendChild(
-    button(id ? "Keep" : "Add", function () {
-      var next = personId(name.value);
-      var to = mail.value.trim();
-      var others = alertPeople();
-      if (!next) error.textContent = "A name is letters and digits.";
-      else if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(to))
-        error.textContent = "That is not one email address.";
-      else if (next !== id && others[next]) error.textContent = recipientName(next) + " is already here.";
-      else {
-        stageSetting("alert_recipient:" + next, to, "email alerts to " + recipientName(next) + " at " + to);
-        if (id && next !== id) {
-          moveAlerts(id, next);
-          stageSetting("alert_recipient:" + id, "", "stop emailing alerts to " + recipientName(id));
-        }
-        redrawEditor();
-        return;
-      }
-    }),
-  );
+  var keep = el("button", "Keep", "filled");
+  keep.type = "submit";
+  actions.appendChild(keep);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    var to = mail.value.trim();
+    if (valueProblem("email", to) || !to) {
+      error.textContent = "That is not one email address.";
+      return;
+    }
+    stagePersonEmail(p, to);
+    redrawEditor();
+  };
   actions.appendChild(button("Cancel", cancel, "text"));
   form.appendChild(actions);
   form.appendChild(error);
@@ -421,9 +396,4 @@ function moveAlerts(from: string, to: string | null) {
         });
       setRoute(k[0], k[1], false, names);
     });
-}
-
-function removePerson(id: string) {
-  moveAlerts(id, null);
-  stageSetting("alert_recipient:" + id, "", "stop emailing alerts to " + recipientName(id));
 }

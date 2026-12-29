@@ -24,7 +24,7 @@ def test_the_setting_gives_old_and_new_ids_and_a_bad_one_is_noted():
     got, notes = engine.renamed_accounts(params(**{"account_renamed:a_plan_old": "Acme Plan"}))
     assert got == {} and "isn't an account id" in notes[0]
     got, notes = engine.renamed_accounts(params(**{"account_renamed:x": "same", "account_renamed:y": "same"}))
-    assert got == {} and "same new name" in notes[0]
+    assert got == {} and "under the same name" in notes[0]
     assert settings.check(params(**{"account_renamed:a_plan_old": "Acme Plan"}))
 
 

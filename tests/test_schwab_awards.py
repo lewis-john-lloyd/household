@@ -77,7 +77,7 @@ def test_the_awards_page_reads_as_each_grants_vesting_schedule():
         "award_date": "2026-03-04",
         "symbol": "ACME",
         "award_type": "RSU",
-        "grant_price": 0,
+        "grant_price": "",  # a share award has no price: the page's 0.00 is not kept as one
         "expires": "",
         "vest_date": "2026-08-25",
         "shares": 5,

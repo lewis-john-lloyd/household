@@ -11,8 +11,9 @@ the taxable accounts take the household's taxable savings (setting retirement_ta
 of shares that vested). Social Security credits each year worked at the last posted year's earnings.
 
 From the retirement year on, each year:
-  1. Spending is the last 12 months' actual spending (the categories that are spending: not income, savings,
-     transfers or retirement_leave_out), each category or group replaced from a year on by the
+  1. Spending is what the budget plans to spend, category by category (its targets for the year; a category
+     it has no target for counts at the last 12 months' actual spending), of the categories that are spending
+     (not income, savings, transfers or retirement_leave_out), each category or group replaced from a year on by the
      retirement_spending:<name> settings, less each loan's payments after its payoff, plus health cover:
      retirement_health_pre65 a year for the household (half for each adult under 65), and from 65 Medicare
      Part B, the income-related surcharges (IRMAA, from the return two years before) and

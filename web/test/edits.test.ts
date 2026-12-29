@@ -6,7 +6,7 @@ import { join } from "node:path";
 // edits.ts is an Apps Script file like shape.ts: evaluate the compiled file and pick its functions out.
 const compiled = readFileSync(join(__dirname, "..", "src", "edits.js"), "utf8");
 const edits = new Function(
-  `${compiled}\nreturn { records, latestComputeRun, editorData, editProblems, editTarget, changeSet, waitingChangeSets, savedRecord, laterThan, requestId, appliedAnyway, eventId, newPersonId };`,
+  `${compiled}\nreturn { records, latestComputeRun, editorData, editProblems, editTarget, changeSet, waitingChangeSets, savedRecord, laterThan, requestId, appliedAnyway, eventId, newPersonId, recordId, recordsByKind };`,
 )() as {
   records: (values: unknown[][]) => Row[];
   latestComputeRun: (runLog: unknown[][]) => string;
@@ -25,6 +25,8 @@ const edits = new Function(
   appliedAnyway: (discarded: Record<string, Discarded>, changesWritten: unknown[][]) => AppliedAnyway[];
   eventId: (name: string, date: string, taken: string[]) => string;
   newPersonId: (name: string, taken: string[]) => string;
+  recordId: (kind: string, edit: Row) => string;
+  recordsByKind: (rows: Row[]) => Record<string, Record<string, Row>>;
 };
 
 const RUN_LOG: unknown[][] = [
@@ -98,13 +100,30 @@ test("editorData gathers the editor tabs and only the stubs still unexplained", 
 
 test("an edit's shape is checked as the engine checks it", () => {
   assert.deepEqual(edits.editProblems({ kind: "payee", key: "ACME GROCER", category: "food" }), []);
-  // an alert recipient is one address, as ingest refuses otherwise; blank removes the person
-  const recipient = (value: string) => ({ kind: "parameter", key: "alert_recipient:sam", value, was: null });
+  // where the emails reach a person is one address, kept on the person; blank takes it away
+  const recipient = (email: string) => ({ kind: "person", person_id: "sam", name: "Sam", role: "adult", email, was: null });
   assert.deepEqual(edits.editProblems(recipient("sam@example.com")), []);
   assert.deepEqual(edits.editProblems(recipient("")), []);
-  assert.deepEqual(edits.editProblems(recipient("sam@example.com, alex@example.com")), [
-    'value "sam@example.com, alex@example.com": an alert recipient is one email address',
+  assert.deepEqual(edits.editProblems(recipient("sam@example.com, alex@example.com")), ["email is not one email address"]);
+  // a record goes whole, each field held to its kind, and is found again by its key
+  const job = { kind: "job_terms", person: "alex", employer: "Acme Widgets", match_rate: "50%", was: null };
+  assert.deepEqual(edits.editProblems(job), []);
+  assert.deepEqual(edits.editProblems({ ...job, match_rate: "half", ended: "June" }), [
+    "ended is not a date (YYYY-MM-DD)",
+    "match_rate is not a share (0.5, or 50%)",
   ]);
+  assert.equal(edits.editTarget(job), "job_terms|alex|Acme Widgets");
+  assert.equal(
+    edits.recordId("election", { person: "alex", employer: "Acme Widgets", effective: "2026-06-01" }),
+    "alex|Acme Widgets|2026-06-01",
+  );
+  // a loan's parts, a step an edit: the opening names interest and principal, a later one the escrow alone
+  const split = (from_month: string, parts: string) => ({ kind: "loan_split", loan_id: "home_loan", from_month, parts });
+  assert.deepEqual(edits.editProblems(split("", "misc=interest, household=principal, gifts=50")), []);
+  assert.deepEqual(edits.editProblems(split("2027-01", "gifts=70")), []);
+  assert.deepEqual(edits.editProblems(split("", "gifts=50")), ["the opening split names interest and principal once each"]);
+  assert.deepEqual(edits.editProblems(split("2027-01", "misc=interest")), ["a later step gives the escrow parts alone"]);
+  assert.deepEqual(edits.editProblems(split("2027-01", "")), []); // a step taken back
   const full = {
     effective: "2026-01-01",
     category: "kids",
@@ -414,11 +433,11 @@ test("a person edit is checked as ingest checks it, and a new person's id is the
   assert.deepEqual(edits.editProblems(sam), []);
   assert.deepEqual(edits.editProblems({ kind: "person", person_id: "alex", name: "Alex", role: "adult" }), []);
   // what the page read rides along for the save to check: every field, or null for someone new
-  const seen = { name: "Sam", role: "child", birth_date: "2001-02-03", line_items: "kids" };
+  const seen = { name: "Sam", role: "child", birth_date: "2001-02-03", line_items: "kids", email: "" };
   assert.deepEqual(edits.editProblems({ ...sam, was: seen }), []);
   assert.deepEqual(edits.editProblems({ ...sam, was: null }), []);
   assert.deepEqual(edits.editProblems({ ...sam, was: { name: "Sam" } }), [
-    "was must give every field the edit replaces; missing role, birth_date, line_items",
+    "was must give every field the edit replaces; missing role, birth_date, line_items, email",
   ]);
   assert.deepEqual(edits.editProblems({ kind: "person", person_id: "sam", name: "Sam", role: "child", remove: "TRUE" }), []);
   assert.deepEqual(edits.editProblems({ kind: "person", person_id: "Sam", name: "", role: "parent", birth_date: "June" }), [
@@ -442,4 +461,17 @@ test("a new event's id is its day and name, and never one already taken", () => 
   assert.equal(edits.eventId("Lake", "2026-07-04", ["2026-07-04_lake", "2026-07-04_lake_2"]), "2026-07-04_lake_3");
   assert.equal(edits.eventId("???", "2026-07-04", []), "2026-07-04_event");
   assert.ok(/^[a-z0-9][a-z0-9_-]{0,59}$/.test(edits.eventId("x".repeat(200), "2026-07-04", [])));
+});
+
+test("the records the engine publishes a row a field are read as one record each", () => {
+  const rows = [
+    { kind: "job_terms", id: "alex|Acme Widgets", field: "person", value: "alex" },
+    { kind: "job_terms", id: "alex|Acme Widgets", field: "employer", value: "Acme Widgets" },
+    { kind: "job_terms", id: "alex|Acme Widgets", field: "match_rate", value: "50%" },
+    { kind: "loan_split", id: "home_loan|", field: "parts", value: "misc=interest, household=principal" },
+  ];
+  assert.deepEqual(edits.recordsByKind(rows), {
+    job_terms: { "alex|Acme Widgets": { person: "alex", employer: "Acme Widgets", match_rate: "50%" } },
+    loan_split: { "home_loan|": { parts: "misc=interest, household=principal" } },
+  });
 });

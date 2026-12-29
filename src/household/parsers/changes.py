@@ -130,7 +130,7 @@ import pandas as pd
 from . import rowkinds
 from .common import ParseError, Result
 from .. import allocation, budget_checks, categorize, compute, giving, hometests, medical, schema, settings, tax
-from .. import decisions, linetypes, merchants, owners, people, taxuse
+from .. import decisions, facts, linetypes, merchants, owners, people, taxuse, valuekinds
 
 NAME = "changes"
 FORMAT = "household_changes"
@@ -159,7 +159,7 @@ KINDS = {
     "line": ({"txn_id", "field", "value"}, set()),
     "budget_line": ({"line", "effective", "rule"}, {"category", "account", "priority", "amount", "per", "note", "was"}),
     "payee_rule": ({"pattern", "category", "effective"}, {"precedence", "ask", "was"}),
-    "category": ({"category"}, {"group", "priority", "was"}),
+    "category": ({"category"}, {"group", "priority", "counts_as", "offered", "retired", "was"}),
     "alias": ({"alias", "category"}, {"note", "was"}),
     "parameter": ({"key", "value"}, {"was"}),
     "explanation": ({"jurisdiction", "stub_id", "note"}, set()),
@@ -180,10 +180,10 @@ KINDS = {
     "merchant_type": ({"key", "type"}, set()),
     "type_merge": ({"type", "same_as"}, set()),
     "event": ({"event_id", "name", "date"}, {"note", "remove", "was"}),
-    "person": ({"person_id", "name", "role"}, {"birth_date", "line_items", "note", "remove", "was"}),
+    "person": ({"person_id", "name", "role"}, {"birth_date", "line_items", "email", "note", "remove", "was"}),
     "recipient_merge": ({"key", "same_as"}, set()),
     "looks_right": ({"check", "looks_right"}, set()),
-    "security": ({"symbol", "asset_class"}, {"was"}),
+    "security": ({"symbol", "asset_class"}, {"proxy", "was"}),
     "estimate": ({"year", "key", "value"}, {"person", "note", "was"}),
     "improvement": ({"property_id", "date", "description", "work"}, {"cost", "credit", "receipt", "note", "project"}),
     "project_document": ({"property_id", "project", "date", "document", "link"}, {"vendor", "amount", "note"}),
@@ -225,13 +225,13 @@ RECORDS = {"event", "person"}
 WAS_FIELDS = {
     "budget_line": ("effective", "category", "account", "priority", "rule", "amount", "per", "note"),
     "payee_rule": ("category", "precedence", "effective", "ask"),
-    "category": ("group", "priority"),
+    "category": ("group", "priority", "counts_as", "offered", "retired"),
     "alias": ("category", "note"),
-    "security": ("name", "asset_class", "expense_ratio", "quote", "wash_group"),
+    "security": ("name", "asset_class", "expense_ratio", "quote", "wash_group", "proxy"),
     "parameter": ("value",),
     "estimate": ("value",),
     "event": ("name", "date"),
-    "person": ("name", "role", "birth_date", "line_items"),
+    "person": ("name", "role", "birth_date", "line_items", "email"),
 }
 
 REPLACES |= {name for name, k in rowkinds.KINDS.items() if k.was}
@@ -373,6 +373,8 @@ def _values(kind, e):
             out.append(f"symbol {e['symbol']!r} is not a ticker")
         if not allocation.blend(e["asset_class"]) or not CLASS_RE.match(e["asset_class"].strip()):
             out.append(f"asset_class {e['asset_class']!r} is not a code or a blend of codes (SDT 60, BT 40)")
+        if why := valuekinds.problem("ticker", e.get("proxy", "")):
+            out.append(f"proxy {e['proxy']!r} {why}")
     if kind == "estimate":
         if not YEAR_RE.match(e["year"]):
             out.append(f"year {e['year']!r} is not a year")
@@ -457,6 +459,8 @@ def _values(kind, e):
             out.append(f"birth_date {born!r} is not a date (YYYY-MM-DD)")
         elif not born and e["role"] == people.CHILD and e.get("remove", "") != "TRUE":
             out.append("a child needs a birth_date")
+        if why := valuekinds.problem("email", e.get("email", "")):
+            out.append(f"email {e['email']!r} {why}")
         if e.get("remove", "") not in ("", "TRUE"):
             out.append("remove must be TRUE or left out")
     if kind == "budget_line":
@@ -488,6 +492,13 @@ def _values(kind, e):
             out.append(f"category {e['category']!r}: use lower case letters, digits and _")
         if e.get("priority", "") not in schema.table(schema.LEDGER, "categories").enums["priority"] + ("",):
             out.append(f"priority {e['priority']!r} is not high, medium or low")
+        unknown = [t for t in facts.names(e.get("counts_as", "")) if t not in facts.COUNTS]
+        if unknown:
+            out.append(f"counts_as {unknown[0]!r} is not one of {', '.join(facts.COUNTS)}")
+        if e.get("offered", "") not in ("", "yes", "no"):
+            out.append("offered must be yes, no or empty")
+        if why := valuekinds.problem("day", e.get("retired", "")):
+            out.append(f"retired {e['retired']!r} {why}")
     if kind == "alias" and not e["alias"]:
         out.append("alias is empty")
     if kind == "parameter":
@@ -795,7 +806,12 @@ def _describe(e):
         what = what.strip() or "stopped"
         return f"payee rule {e['pattern']!r} {what} from {e['effective']}"
     if kind == "category":
-        return f"category {e['category']}: group {e.get('group', '') or '(none)'}, priority {e.get('priority', '') or '(none)'}"
+        more = "".join(
+            f", {word} {e[f]}"
+            for f, word in (("counts_as", "counts as"), ("offered", "offered first"), ("retired", "retired"))
+            if e.get(f, "")
+        )
+        return f"category {e['category']}: group {e.get('group', '') or '(none)'}, priority {e.get('priority', '') or '(none)'}{more}"
     if kind == "alias":
         return f"alias {e['alias']} counts as {e['category']}"
     if kind == "parameter":
@@ -997,6 +1013,7 @@ def _rows(edits, at):
                     "note": e.get("note", "") or f"from the views {at[:10]}",
                     "removed": e.get("remove", ""),
                     "recorded_at": at,
+                    "email": e.get("email", (e.get("was") or {}).get("email", "")),
                 },
             )
         elif kind == "looks_right":
@@ -1029,7 +1046,17 @@ def _rows(edits, at):
         elif kind == "category":
             add(
                 "categories",
-                {"category": e["category"], "group": e.get("group", ""), "priority": e.get("priority", "")},
+                {
+                    "category": e["category"],
+                    "group": e.get("group", ""),
+                    "priority": e.get("priority", ""),
+                    # what the edit does not say rides along from the row it replaces
+                    **{
+                        f: (", ".join(facts.names(v)) if f == "counts_as" else v)
+                        for f in ("counts_as", "offered", "retired")
+                        for v in [e.get(f, (e.get("was") or {}).get(f, ""))]
+                    },
+                },
             )
         elif kind == "alias":
             add("category_aliases", {"alias": e["alias"], "category": e["category"], "note": e.get("note", "")})
@@ -1056,6 +1083,7 @@ def _rows(edits, at):
                     "expense_ratio": was.get("expense_ratio", ""),
                     "quote": was.get("quote", ""),
                     "wash_group": was.get("wash_group", ""),
+                    "proxy": e.get("proxy", was.get("proxy", "")),
                 },
             )
         elif kind == "estimate":
@@ -1284,11 +1312,15 @@ def check(edits, read):
     stub_ids = set(stubs["stub_id"].astype(str)) if len(stubs) else set()
     bought = read("order_items")
     item_ids = set(bought["item_id"].astype(str)) if len(bought) else set()
-    may_own = owners.may_own(known, settings.household(read("parameters")))
-    kinds = set(linetypes.names(settings.household(read("parameters")))[0])
+    # what the household has said, the facts kept on records with it (the types, what a category counts as)
+    household = settings.household(facts.with_records(read("parameters"), read))
+    may_own = owners.may_own(known, household)
+    kinds = set(linetypes.names(household)[0])
     for e in edits:  # with the types this change set adds
-        if e["kind"] == "parameter" and e["key"] in (linetypes.TYPES, owners.OWNED_TYPES):
-            kinds |= set(owners.names(e["value"]))
+        if e["kind"] == "type" and e.get("remove", "") != "yes":
+            kinds.add(e["type"])
+        elif e["kind"] == "parameter" and e["key"] in (linetypes.TYPES, owners.OWNED_TYPES):
+            kinds |= set(owners.names(e["value"]))  # from a page of before the types were records
     happenings = set(owners.events_in_force(read("events"))["event_id"])
     happenings |= {e["event_id"] for e in edits if e["kind"] == "event" and e.get("remove") != "TRUE"}
     joined = dict(decisions.approved_notes(read("proposal_decisions"), categorize.MERGE_KIND, upper=True))

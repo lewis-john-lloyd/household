@@ -36,6 +36,7 @@ from . import (
     nudges,
     owners,
     paycheck,
+    jobs as jobs_,
     people,
     payplan,
     pennsylvania,
@@ -83,6 +84,10 @@ class Compute:
     # "detail", "link"}, and "date" when it has a day]}; link is where the thing opens in the views ("txn:<id>" for
     # a line), or ""
     things: dict[str, list[dict[str, str]]] = field(default_factory=dict)
+    # {person: the day of their latest pay deposit that has no stub}: pay that still arrives says a job goes on,
+    # whatever its stubs' dates say (the paychecks check fills it; next year's pay plan reads it)
+    pay_unstubbed: dict[str, str] = field(default_factory=dict)
+    grants_unowned: int = 0  # grants no record and no stub says whose they are, for Status
 
     @property
     def today(self) -> str:
@@ -297,7 +302,25 @@ def _equity(c: Compute, books, schedule, held):
     shares held and the shares still to vest."""
     ledger, reports, run_id, today, log = c.ledger, c.reports, c.run_id, c.today, c.log
     vested, prices = read_ledger(ledger, "equity_vests"), read_ledger(ledger, "prices")
-    granted = equity.grants(schedule, books["parameters"], today)
+    backtest = withholding.backtest(read_ledger(ledger, "paystubs"))
+    paying = [
+        (str(person), str(employer))
+        for (person, employer), g in (
+            backtest[backtest["kind"] == "supplemental"].groupby(["person", "employer"]) if len(backtest) else ()
+        )
+        if jobs_.pays_vests(g)
+    ]
+    granted = equity.grants(
+        schedule,
+        books["parameters"],
+        today,
+        read_ledger(ledger, "grants"),
+        paying[0] if len(paying) == 1 else None,  # with two jobs that vest, no stub says which a grant is
+    )
+    unowned = granted[granted["person"] == ""]["grant_id"].tolist() if len(granted) else []
+    for grant in unowned:
+        say(log, logs.warn(f"grants: {grant} is no one's yet: say whose it is on Pay, Equity"))
+    c.grants_unowned = len(unowned)
     months = equity.vesting(schedule, granted, vested, prices, today)
     per_symbol = equity.summary(schedule, granted, held, vested, prices)
     for name, table in (("equity_grants", granted), ("equity_vesting", months), ("equity_summary", per_symbol)):
@@ -322,7 +345,7 @@ SIMULATED = RETIREMENT_TABLES[:5]  # what the simulation makes: kept from the la
 
 
 @timed
-def _retirement(c: Compute, books, actuals, sched):
+def _retirement(c: Compute, books, actuals, sched, targets=None):
     """The retirement plan (the retirement package) into Reports. A failure is logged and leaves the tables empty, so the
     rest of the run goes on. Returns figures for the run's result.
 
@@ -360,6 +383,7 @@ def _retirement(c: Compute, books, actuals, sched):
             retirement.allocation_stock_share(books.get("allocated")),
             today,
             births=people_.birth_dates(folks),
+            targets=targets,
         )
         out["retirement_assumptions"] = assume.reindex(columns=empty["retirement_assumptions"].columns)
         if h is None:
@@ -523,6 +547,16 @@ def _categories(c: Compute, books, categorized):
         say(log, f"people: {len(folks)} in the household, {grown} of them adults")
     for problem in people.problems(folks, books["categories"]["category"], date.fromisoformat(c.today)):
         say(log, logs.warn(f"people: {problem}"))
+    strangers = people.unknown(
+        folks,
+        books["accounts"],
+        read_ledger(c.ledger, "properties"),
+        read_ledger(c.ledger, "paystubs"),
+        read_ledger(c.ledger, "ss_statements"),
+    )
+    for problem in strangers:
+        say(log, logs.warn(f"people: {problem}"))
+    counts["people_unknown"] = len(strangers)
     unowned = recent[recent["owner_by"] == owners.ASK]
     household = settings.household(books["parameters"])
     retired = owners.rules_into_retired(books["rules"], household, c.today)
@@ -676,6 +710,8 @@ def _editor(c: Compute, books, rules, planned, actuals):
         editor_loans=editor.records(read_ledger(ledger, "loans"), "editor_loans"),
         editor_loan_events=editor.records(events[events["kind"] != "payment"], "editor_loan_events"),
         editor_allocation=editor.allocation_targets(allocation.tree(read_ledger(ledger, "allocation_targets"), today)),
+        editor_records=editor.record_fields(lambda table: read_ledger(ledger, table)),
+        editor_record_history=editor.record_history(lambda table: read_ledger(ledger, table)),
     )
     for name, df in published.items():
         sheets.replace_table(reports, schema.table(schema.REPORTS, name), df.assign(run_id=run_id))
@@ -744,6 +780,7 @@ def _checks(c: Compute, books, effective, categorized):
     )
     for who, g in forgot.groupby("person"):
         say(log, f"  did you forget {who}'s stubs? {len(g)} missing, the latest paid {g['date'].max()}", "WARN")
+        c.pay_unstubbed[str(who)] = str(g["date"].max())[:10]
     c.things["stubs_missing"] = [
         {
             "title": ", ".join(str(row[k]) for k in ("person", "employer") if str(row[k]).strip()) or "Pay deposit",
@@ -1007,29 +1044,63 @@ def _booked(c: Compute, year, books, categorized):
 
 
 def _vest_rates(c: Compute, year, books, stubs, vests):
-    """The elections of the rate vests are withheld at (vest_rate:<day> settings) put with the vesting schedule,
-    so each vest to come is withheld at the one in force on its day; and the year's vest stubs that were
-    withheld at another rate than the election in force, said and counted for Status."""
-    rates = projection.vest_rates(settings.household(books["parameters"]))
-    if not rates:
+    """Each job's elections of the rate supplemental pay is withheld at, a vest or a bonus alike (the ledger's
+    supplemental_elections), the vesting job's put with the vesting schedule, so each vest to come is withheld
+    at the one in force on its day; and the year's supplemental stubs that were withheld at another rate than
+    their job's election in force, said and counted for Status. With no election recorded the rate is the
+    latest stub's (projection.latest_rate)."""
+    elected = jobs_.elections(read_ledger(c.ledger, "supplemental_elections"))
+    backtest = withholding.backtest(stubs)
+    # the rate over time, job by job, as the stubs show it, with the elections beside the job that pays the vests
+    rows = []
+    vesting = None  # (the day of its latest vest-sized pay, its elections): the job the vesting schedule belongs to
+    supplemental = backtest[backtest["kind"] == "supplemental"] if len(backtest) else backtest
+    for (person, employer), g in supplemental.groupby(["person", "employer"]) if len(supplemental) else ():
+        history = projection.rate_history(g)
+        mine = jobs_.elections_of(elected, person, employer)
+        if jobs_.pays_vests(g):
+            last = str(jobs_.big_days(g).index.max())
+            if vesting is None or last > vesting[0]:
+                vesting = (last, mine)
+        said = [(d, r, "stub") for d, r in history] + [(d, r, "election") for d, r in mine]
+        rows += [[person, employer, d, r, source] for d, r, source in said]
+        if history:
+            say(
+                c.log,
+                f"supplemental rate: {person} at {employer}, from the stubs: "
+                + ", ".join(f"{projection.percent(r)} from {d}" for d, r in history),
+            )
+    table = pd.DataFrame(rows, columns=["person", "employer", "from", "rate", "source"])
+    sheets.replace_table(c.reports, schema.table(schema.REPORTS, "supplemental_rates"), table.assign(run_id=c.run_id))
+    for problem in jobs_.problems(
+        read_ledger(c.ledger, "jobs"),
+        read_ledger(c.ledger, "supplemental_elections"),
+        stubs,
+        read_ledger(c.ledger, "comp_events"),
+    ):
+        say(c.log, logs.warn(problem))
+    if not elected:
         return 0
-    if vests is not None:
-        vests["rates"] = rates
-    now = projection.rate_on(rates, c.today)
-    say(
-        c.log,
-        f"vest rate: {len(rates)} election{'' if len(rates) == 1 else 's'} ("
-        + ", ".join(f"{rate:.2%} from {day}" for day, rate in rates)
-        + "); in force today: "
-        + ("none yet" if now is None else f"{now:.2%}"),
-    )
-    off = projection.vest_rate_checks(year, stubs, withholding.backtest(stubs), rates)
-    for day, person, at, elected in off:
+    if vests is not None and vesting is not None:
+        vests["rates"] = vesting[1]
+    for (person, employer), rates in sorted(elected.items()):
+        now = projection.rate_on(rates, c.today)
+        say(
+            c.log,
+            f"supplemental rate: {person} at {employer}: {len(rates)} election{'' if len(rates) == 1 else 's'} "
+            "recorded ("
+            + ", ".join(f"{projection.percent(rate)} from {day}" for day, rate in rates)
+            + ")"
+            + ("" if now is not None else "; none in force yet"),
+        )
+    off = projection.election_checks(year, stubs, backtest, elected)
+    for day, person, at, elected, what in off:
         say(
             c.log,
             logs.warn(
-                f"vest rate: {person}'s vest paid {day} was withheld at {at:.2%}, and the election in force "
-                f"that day says {elected:.2%}: payroll did not apply it, or the election recorded here is not the one made"
+                f"supplemental rate: {person}'s {what} paid {day} was withheld at {projection.percent(at)}, and the "
+                f"election in force that day says {projection.percent(elected)}: payroll did not apply it, or the "
+                "election recorded here is not the one made"
             ),
         )
     return len(off)
@@ -1093,13 +1164,14 @@ def _care_waiting(c: Compute, year, had, decided=None):
 
 def _tax_overview(c: Compute, year, books, had, stubs, sales, facts, jobs, vests, targets, plans):
     """The Taxes page's first table (taxlevers.table) and the care lines behind its dependent care row."""
-    i, pos = projection.inputs_for(year, stubs, sales, facts, None, jobs, vests, had)
+    terms = read_ledger(c.ledger, "jobs")
+    i, pos = projection.inputs_for(year, stubs, sales, facts, None, jobs, vests, had, terms)
     flat = up = None
     if any(v.get("vest_wages_left") for v in pos.values()):  # the year without the vests to come, and a step up
-        flat, _ = projection.inputs_for(year, stubs, sales, facts, {"stock_price": 0.0}, jobs, vests, had)
+        flat, _ = projection.inputs_for(year, stubs, sales, facts, {"stock_price": 0.0}, jobs, vests, had, terms)
         if vests and vests.get("price"):
             step = (vests["price"] + taxlevers.PRICE_STEP) / vests["price"]
-            up, _ = projection.inputs_for(year, stubs, sales, facts, {"stock_price": step}, jobs, vests, had)
+            up, _ = projection.inputs_for(year, stubs, sales, facts, {"stock_price": step}, jobs, vests, had, terms)
     paid = taxlevers.one_off(year, stubs, withholding.backtest(stubs))
     table = taxlevers.table(year, i, flat, up, pos, paid, had, targets, books["categories"], plans, vests)
     sheets.replace_table(
@@ -1179,7 +1251,8 @@ def _tax_lines(c: Compute, year, stubs, sales, facts, jobs, vests, had=None, had
     """The year projected, joining the tax history until its return is in, and last year's lines: as filed when
     its return is in return_facts, else from its stubs. Returns the projection's scenarios and notes."""
     reports, run_id, log = c.reports, c.run_id, c.log
-    lines, notes, detail, parts = projection.project(year, stubs, sales, facts, jobs, vests, had)
+    terms = read_ledger(c.ledger, "jobs")
+    lines, notes, detail, parts = projection.project(year, stubs, sales, facts, jobs, vests, had, terms)
     lines["year"], lines["run_id"] = year, run_id
     workings = [parts.assign(year=year)]
     sheets.replace_table(reports, schema.table(schema.REPORTS, "projection"), lines)
@@ -1205,7 +1278,7 @@ def _tax_lines(c: Compute, year, stubs, sales, facts, jobs, vests, had=None, had
             f"{len(off)} off by more than 1",
         )
     elif last in tax.taxdata.PARAMS and (stubs["pay_date"].astype(str).str[:4] == str(last)).any():
-        _, _, last_detail, last_parts = projection.project(last, stubs, sales, facts, jobs, vests, had_last)
+        _, _, last_detail, last_parts = projection.project(last, stubs, sales, facts, jobs, vests, had_last, terms)
         details.append(last_detail.assign(year=last))
         workings.append(last_parts.assign(year=last))
         say(log, f"tax_lines: {last} from its pay stubs until its return's figures are in return_facts")
@@ -1228,7 +1301,19 @@ def _withholding_plan(c: Compute, year, books, stubs, sales, facts, jobs, vests,
     # the elections say what each vest is withheld at, by its day; with none, the rate recent vests were held at
     rate = None
     # as of today: a paycheck or vest already paid can't be changed, whether or not its stub is in yet
-    plan = projection.withholding_plan(year, stubs, sales, facts, target, rate, jobs, vests, today=today, booked=had)
+    plan = projection.withholding_plan(
+        year,
+        stubs,
+        sales,
+        facts,
+        target,
+        rate,
+        jobs,
+        vests,
+        today=today,
+        booked=had,
+        job_rows=read_ledger(c.ledger, "jobs"),
+    )
     tax_plan = plan if year == int(today[:4]) else None
     sheets.replace_table(
         reports, schema.table(schema.REPORTS, "withholding_plan"), plan.assign(year=year, run_id=run_id)
@@ -1298,7 +1383,6 @@ def _say_projection(c: Compute, result, year, lines, notes):
 def _elections(c: Compute, result, year, books, stubs, jobs):
     """Each person's plan contributions against the year's limits. Returns them."""
     reports, run_id, log = c.reports, c.run_id, c.log
-    converts = categorize.household_parameter(books["parameters"], "after_tax_401k_converts_to_roth").upper() == "TRUE"
     # birth dates for the IRA catch-up at 50: the household's people, else the Social Security statement
     statements = read_ledger(c.ledger, "ss_statements")
     births = {str(r["person"]).lower(): str(r["birth_date"]) for r in statements.to_dict("records")}
@@ -1309,7 +1393,7 @@ def _elections(c: Compute, result, year, books, stubs, jobs):
         "values_today": books.get("values_today"),
         "birth_dates": births,
     }
-    plans = projection.elections(year, stubs, after_tax_converts=converts, comp_events=jobs, iras=iras)
+    plans = projection.elections(year, stubs, comp_events=jobs, iras=iras, job_rows=read_ledger(c.ledger, "jobs"))
     plans["run_id"] = run_id
     sheets.replace_table(reports, schema.table(schema.REPORTS, "elections"), plans)
     for row in plans[plans["status"] != "at limit"].to_dict("records"):
@@ -1422,8 +1506,26 @@ def _medical(c: Compute, books, categorized, facts):
     return lines
 
 
+def _budget_a_month(targets, categories, year):
+    """What the budget plans to spend in a month of a year: its targets, the money that is not spending left out
+    (income, savings, transfers, taxes), averaged over the year's months. 0.0 with no budget for the year. The
+    budget is where the household says what it means to spend, so a plan for next year starts from it and not
+    from last year's lines, which hold whatever happened once (a big repair, a bill paid once a year)."""
+    if targets is None or targets.empty:
+        return 0.0
+    groups = dict(zip(categories["category"].astype(str), categories["group"].astype(str))) if len(categories) else {}
+    t = targets[targets["month"].astype(str).str[:4] == str(year)]
+    t = t[
+        ~t["category"]
+        .astype(str)
+        .map(lambda k: k == "taxes" or groups.get(k, "") in ("income", "savings", "transfer", "taxes"))
+    ]
+    by_month = pd.to_numeric(t["target"], errors="coerce").fillna(0.0).groupby(t["month"].astype(str)).sum()
+    return round(float(by_month.mean()), 2) if len(by_month) else 0.0
+
+
 @timed
-def _pay_plan(c: Compute, books, stubs, jobs, actuals):
+def _pay_plan(c: Compute, books, stubs, jobs, actuals, targets=None):
     """Next year's paychecks under two ways of reaching the 401(k) limit (payplan.py): front-loaded, living on
     vested shares meanwhile, and level. A failure is logged and leaves the tables as they were, so the rest of
     the run goes on."""
@@ -1441,6 +1543,10 @@ def _pay_plan(c: Compute, books, stubs, jobs, actuals):
             sum(spent.values()),
             jobs,
             births=people_.birth_dates(read_ledger(ledger, "people")),
+            budget_month=_budget_a_month(targets, books["categories"], c.today[:4]),
+            paid_after=c.pay_unstubbed,
+            job_rows=read_ledger(ledger, "jobs"),
+            election_rows=read_ledger(ledger, "supplemental_elections"),
         )
     except Exception as e:  # noqa: BLE001 (the plan must not stop the run)
         say(log, f"pay plan: failed and left as it was ({type(e).__name__}: {e})", "WARN")
@@ -1617,7 +1723,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
     worth = _investments_and_homes(c, books, sched)
     form_8949, lot_result = _lots(c, books)
     worth.update(lot_result)
-    worth.update(_retirement(c, books, actuals, sched))
+    worth.update(_retirement(c, books, actuals, sched, plan["targets"]))
     found = _recurring(c, books, categorized)
     changed = found["changed"]
     looked = _budget_checks(c, books, categorized, plan, found["subs"])
@@ -1635,6 +1741,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
         "review_open_lines": counts["open_lines"],
         # lines of an owned type no one has said the owner of: they need review as much as a line with no category
         "review_unowned_lines": counts.get("unowned_lines", 0),
+        "people_unknown": counts.get("people_unknown", 0),
         "downloads_due": len(checked["to_get"]),
         "receipts_missing": len(checked["missed"]),
         "balances_off": len(checked["off"]),
@@ -1652,6 +1759,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
             "open_lines": counts["open_lines"],
         },
         **worth,
+        "grants_unowned": c.grants_unowned,
     }
 
     facts = _filed_taxes(c, result)
@@ -1663,7 +1771,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
         tax_plan, tax_elections = _projection(
             c, result, books, stubs, jobs, facts, form_8949, categorized, plan["targets"]
         )
-        _pay_plan(c, books, stubs, jobs, actuals)
+        _pay_plan(c, books, stubs, jobs, actuals, plan["targets"])
     _settings_and_receipts(c, params, result)
     tests = _home_tests(c, params)
     medical_lines = _medical(c, books, categorized, facts)

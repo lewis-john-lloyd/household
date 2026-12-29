@@ -8,8 +8,89 @@ var categoriesView = "categories";
 
 // ---- what stands now, with the edits in hand ----
 
+// The types the household keeps, each a record (the ledger's types), as the edits in hand leave them.
+function typeRecords(): { name: string; asks: boolean }[] {
+  if (!editor) return [];
+  var names: Record<string, boolean> = {};
+  Object.keys((editor.records || {}).type || {}).forEach(function (id) {
+    names[id] = true;
+  });
+  [staged, savedEdits].forEach(function (held) {
+    Object.keys(held).forEach(function (t) {
+      if (t.indexOf("type|") === 0) names[t.slice(5)] = true;
+    });
+  });
+  var out: { name: string; asks: boolean }[] = [];
+  Object.keys(names)
+    .sort()
+    .forEach(function (name) {
+      var now = recordNow("type", name);
+      if (now) out.push({ name: name, asks: now.asks.toLowerCase() === "yes" });
+    });
+  return out;
+}
+
+// A list the page works with by name: the types that only describe ("types") and the ones that ask
+// ("owned_types") from their records, any other from the setting of that name.
 function listSetting(key: string): string[] {
+  if (key === "types" || key === "owned_types")
+    return typeRecords()
+      .filter(function (t) {
+        return t.asks === (key === "owned_types");
+      })
+      .map(function (t) {
+        return t.name;
+      });
   return editor ? orderKeys(settingNow(key)) : [];
+}
+
+// What a category's record says of it beyond its group: what it counts as, whether it is offered first, the
+// day it ended. An edit of a category carries all of it, so a change to one fact leaves the others standing.
+var CATEGORY_FACTS = ["counts_as", "offered", "retired"];
+
+/** The category as the page read it from the ledger, which a save holds against the ledger as it stands. */
+function categoryWas(c: Row): Row {
+  var was: Row = { group: c.group || "", priority: c.priority || "" };
+  CATEGORY_FACTS.forEach(function (f) {
+    was[f] = c[f] || "";
+  });
+  return was;
+}
+
+/** A category's whole record as the edits in hand leave it. */
+function categoryRecord(c: Row): Row {
+  var e = edited(editTarget({ kind: "category", category: c.category }));
+  var row = e ? (e.edit as Row) : c;
+  var out: Row = { group: row.group || "", priority: row.priority || "" };
+  CATEGORY_FACTS.forEach(function (f) {
+    out[f] = row[f] !== undefined ? row[f] || "" : c[f] || "";
+  });
+  return out;
+}
+
+/** Stage a category with some of its record changed: the whole record goes, as it will stand. */
+function stageCategory(c: Row, changes: Row, text: string) {
+  var next = categoryRecord(c);
+  Object.keys(changes).forEach(function (f) {
+    next[f] = changes[f];
+  });
+  var was = categoryWas(c);
+  var same = Object.keys(next).every(function (f) {
+    return next[f] === was[f];
+  });
+  var edit: Edit = Object.assign({ kind: "category", category: c.category }, next, { was: was });
+  if (same && !savedEdits[editTarget(edit)]) unstage(editTarget(edit));
+  else stage(edit, text);
+}
+
+/** What a category counts as (its record's counts_as), as the edits in hand leave it. */
+function countsAs(c: Row): string[] {
+  return categoryRecord(c)
+    .counts_as.split(",")
+    .map(function (t) {
+      return t.trim().toLowerCase();
+    })
+    .filter(Boolean);
 }
 
 // Every type the household keeps: the asking ones first.
@@ -176,6 +257,8 @@ function drawCategoryList(body: HTMLElement) {
       section(panel, "Old names", "A name the old books used, and the category it counts as now.").appendChild(
         aliasForm(null, done),
       );
+      // the card is opened for its facts far more often than to change it: each change behind its heading
+      foldSections(panel, "category|" + c.category);
     },
   });
 }
@@ -247,14 +330,9 @@ function categoryEditForm(c: Row, done: () => void) {
       selected[editTab] = to;
     } else {
       if (g !== now.group || priority.value !== now.priority)
-        stage(
-          {
-            kind: "category",
-            category: c.category,
-            group: g,
-            priority: priority.value,
-            was: { group: c.group, priority: c.priority },
-          },
+        stageCategory(
+          c,
+          { group: g, priority: priority.value },
           "category " + c.category + ": group " + (g || "(none)") + ", priority " + (priority.value || "(none)"),
         );
       if (t !== now.type)
@@ -299,14 +377,12 @@ function categoryMergeForm(c: Row, done: () => void) {
   return form;
 }
 
-// The categories no longer used, each with the day it ended: its own ("name@2026-01-01" in retired_categories)
-// or the household's cutover day (owners.ended).
+// The categories no longer used, each with the day it ended, from each category's own record.
 function endedDays(): Record<string, string> {
-  var cutover = editor ? settingNow("owned_from") : "";
   var out: Record<string, string> = {};
-  listSetting("retired_categories").forEach(function (entry) {
-    var at = entry.indexOf("@");
-    out[at < 0 ? entry : entry.slice(0, at).trim()] = at < 0 ? cutover : entry.slice(at + 1).trim();
+  ((editor && editor.categories) || []).forEach(function (c) {
+    var day = categoryRecord(c).retired;
+    if (day) out[c.category] = day.slice(0, 10);
   });
   return out;
 }
@@ -336,13 +412,9 @@ function categoryEnd(panel: HTMLElement, c: Row, done: () => void) {
           error.textContent = "Give the day it ends.";
           return;
         }
-        var kept = listSetting("retired_categories").filter(function (entry) {
-          return entry.split("@")[0].trim() !== c.category;
-        });
-        var list = is ? kept : kept.concat([c.category + "@" + day!.value]);
-        stageSetting(
-          "retired_categories",
-          list.join(", "),
+        stageCategory(
+          c,
+          { retired: is ? "" : day!.value },
           "category " + c.category + ": " + (is ? "a line item again" : "ended from " + day!.value),
         );
         done();
@@ -385,10 +457,26 @@ function typesNow(): TypeRow[] {
   });
 }
 
-// Keep the two lists as given: the types that only describe, and the ones that ask.
+// Keep the types as given, the ones that only describe and the ones that ask: each type is a record of its own,
+// so what changed is staged type by type, and one in neither list is taken out.
 function setTypes(plain: string[], asking: string[], text: string) {
-  stageSetting("types", plain.join(", "), text);
-  stageSetting("owned_types", asking.join(", "), text);
+  var now: Record<string, boolean> = {};
+  typeRecords().forEach(function (t) {
+    now[t.name] = t.asks;
+  });
+  var next: Record<string, boolean> = {};
+  plain.forEach(function (n) {
+    next[n] = false;
+  });
+  asking.forEach(function (n) {
+    next[n] = true;
+  });
+  Object.keys(next).forEach(function (n) {
+    if (now[n] !== next[n]) stageRecord("type", { type: n }, { asks: next[n] ? "yes" : "no" }, text);
+  });
+  Object.keys(now).forEach(function (n) {
+    if (!(n in next)) stageRecord("type", { type: n }, {}, text, true);
+  });
 }
 
 function drawTypes(body: HTMLElement) {
@@ -636,14 +724,9 @@ function regroup(g: GroupRow, to: string) {
     );
   g.members.forEach(function (c) {
     var now = categoryNow(c);
-    stage(
-      {
-        kind: "category",
-        category: c.category,
-        group: to,
-        priority: now.priority,
-        was: { group: c.group, priority: c.priority },
-      },
+    stageCategory(
+      c,
+      { group: to },
       "category " + c.category + ": group " + (to || "(none)") + ", priority " + (now.priority || "(none)"),
     );
   });
@@ -735,43 +818,65 @@ function drawGroups(body: HTMLElement) {
   });
 }
 
-// What a category counts as: each a household setting that lists categories, shown and changed on the category
-// itself. A setting left unset stands at its default list, so ticking one here starts from that list.
+// What a category counts as, shown and changed on the category itself: each is a fact on the category's own
+// record (what it counts as, whether it is offered first), but the one that is a choice about the retirement
+// plan, which stays the plan's setting. A list no category is in yet stands at its default, so ticking one
+// here starts from that default.
 var CATEGORY_ROLES: string[][] = [
-  ["medical_categories", "Medical care"],
-  ["out_of_pocket_categories", "Counts toward the health plan's out-of-pocket maximum"],
-  ["hsa_spending_categories", "The HSA pays for it in retirement"],
-  ["dcfsa_categories", "Paid back from the dependent care FSA"],
-  ["lpfsa_categories", "Paid back from the limited-purpose FSA"],
-  ["tax_care_categories", "Care for a child: its lines marked tax eligible count toward the care credit"],
-  ["tax_interest_categories", "Bank interest received, for the return"],
-  ["tax_mortgage_interest_categories", "Mortgage interest paid, for a home with no loan schedule"],
-  ["tax_property_tax_categories", "Property tax paid, for a home with no tax bill"],
-  ["owners", "Offered first when a line asks which line item"],
+  ["medical", "Medical care"],
+  ["out_of_pocket", "Counts toward the health plan's out-of-pocket maximum"],
+  ["setting:hsa_spending_categories", "The HSA pays for it in retirement"],
+  ["dcfsa", "Paid back from the dependent care FSA"],
+  ["lpfsa", "Paid back from the limited-purpose FSA"],
+  ["care", "Care for a child: its lines marked tax eligible count toward the care credit"],
+  ["interest", "Bank interest received, for the return"],
+  ["mortgage_interest", "Mortgage interest paid, for a home with no loan schedule"],
+  ["property_tax", "Property tax paid, for a home with no tax bill"],
+  ["offered", "Offered first when a line asks which line item"],
 ];
 var ROLE_DEFAULTS: Record<string, string[]> = {
-  medical_categories: ["medical", "dental", "vision"],
-  out_of_pocket_categories: ["medical"],
-  hsa_spending_categories: ["medical"],
+  medical: ["medical", "dental", "vision"],
+  out_of_pocket: ["medical"],
+  "setting:hsa_spending_categories": ["medical"],
 };
 
-// The categories a list setting names as it stands with the edits in hand (its default when it is unset).
-function roleList(key: string): string[] {
-  var value = settingNow(key);
-  if (!value.trim()) return key === "tax_care_categories" ? roleList("dcfsa_categories") : (ROLE_DEFAULTS[key] || []).slice();
-  return value
-    .split(",")
-    .map(function (n) {
-      return n.trim();
-    })
-    .filter(Boolean);
+// The categories a role names as it stands with the edits in hand (its default when none is in it): the
+// categories whose record says so, or for the one that is a setting, the setting's list.
+function roleList(role: string): string[] {
+  var named: string[];
+  if (role.indexOf("setting:") === 0)
+    named = settingNow(role.slice(8))
+      .split(",")
+      .map(function (n) {
+        return n.trim();
+      })
+      .filter(Boolean);
+  else
+    named = ((editor && editor.categories) || [])
+      .filter(function (c) {
+        return role === "offered" ? categoryRecord(c).offered === "yes" : countsAs(c).indexOf(role) >= 0;
+      })
+      .map(function (c) {
+        return c.category;
+      });
+  if (named.length) return named;
+  return role === "care" ? roleList("dcfsa") : (ROLE_DEFAULTS[role] || []).slice();
+}
+
+// Whether a role's list is the one in force by default: no category's record, and no setting, names any.
+function roleUnset(role: string): boolean {
+  if (role === "offered") return false;
+  if (role.indexOf("setting:") === 0) return !settingNow(role.slice(8)).trim();
+  return !((editor && editor.categories) || []).some(function (c) {
+    return countsAs(c).indexOf(role) >= 0;
+  });
 }
 
 function categoryRoles(panel: HTMLElement, c: Row, done: () => void) {
   var box = section(
     panel,
     "What it counts as",
-    "Where the engine treats a category in a way of its own. Each is a setting that lists categories; this is the same list, seen from the category.",
+    "Where the engine treats a category in a way of its own. Each is kept on the category's own record.",
   );
   var form = el("form", null, "edit");
   var list = el("div", null, "role-list");
@@ -783,12 +888,12 @@ function categoryRoles(panel: HTMLElement, c: Row, done: () => void) {
     input.checked = roleList(role[0]).indexOf(c.category) >= 0;
     label.appendChild(input);
     label.appendChild(el("span", role[1]));
-    var note = changeNote(editTarget({ kind: "parameter", key: role[0] }));
-    if (note) label.appendChild(el("span", "a change waits", "tag warn"));
     list.appendChild(label);
     boxes.push({ key: role[0], words: role[1], input: input, was: input.checked });
   });
   form.appendChild(list);
+  var note = changeNote(editTarget({ kind: "category", category: c.category }));
+  if (note) form.appendChild(el("span", note, "tag warn"));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
   var keep = el("button", "Keep", "filled");
@@ -803,16 +908,38 @@ function categoryRoles(panel: HTMLElement, c: Row, done: () => void) {
       error.textContent = "Nothing changed.";
       return;
     }
+    var all = (editor && editor.categories) || [];
     changed.forEach(function (b) {
+      var words = "category " + c.category + ": " + (b.input.checked ? "" : "no longer ") + lowerFirst(b.words);
       var names = roleList(b.key).filter(function (n) {
         return n !== c.category;
       });
       if (b.input.checked) names.push(c.category);
-      stageSetting(
-        b.key,
-        names.join(", "),
-        "category " + c.category + ": " + (b.input.checked ? "" : "no longer ") + lowerFirst(b.words),
-      );
+      if (b.key.indexOf("setting:") === 0) {
+        stageSetting(b.key.slice(8), names.join(", "), words);
+        return;
+      }
+      if (b.key === "offered") {
+        stageCategory(c, { offered: b.input.checked ? "yes" : "" }, words);
+        return;
+      }
+      // a list at its default is in no category's record yet: the categories it stood at take it with this one,
+      // so writing the first down changes nothing else
+      (roleUnset(b.key) ? names : [c.category]).forEach(function (name) {
+        var row = all.filter(function (x) {
+          return x.category === name;
+        })[0];
+        if (!row) return;
+        var tags = countsAs(row).filter(function (t) {
+          return t !== b.key;
+        });
+        if (name !== c.category || b.input.checked) tags.push(b.key);
+        stageCategory(
+          row,
+          { counts_as: tags.join(", ") },
+          name === c.category ? words : "category " + name + ": " + lowerFirst(b.words),
+        );
+      });
     });
     done();
   };
@@ -834,27 +961,34 @@ function wordKey(text: string): string {
 }
 
 var WORD_KINDS: string[][] = [
-  ["bank_word:", "A bank's word", "a guess offered in Review"],
-  ["store_word:", "A store's department", "an order's items are filed under it"],
+  ["bank", "A bank's word", "a guess offered in Review"],
+  ["store", "A store's department", "an order's items are filed under it"],
 ];
 
-// The words of one kind as they stand with the edits in hand: {the word's key: the category it means}.
-function wordsNow(prefix: string): Record<string, string> {
+// The words of one source (bank, store) as they stand with the edits in hand: {the word: the category it means}.
+// Each is a record of its own (the ledger's category_words).
+function wordsNow(source: string): Record<string, string> {
   var out: Record<string, string> = {};
-  ((editor && editor.parameters) || []).forEach(function (p) {
-    if (p.key.indexOf(prefix) === 0 && p.source !== "not set" && p.value) out[p.key] = p.value;
+  var ids: Record<string, boolean> = {};
+  Object.keys((editor && editor.records && editor.records.category_word) || {}).forEach(function (id) {
+    ids[id] = true;
   });
-  editsInHand().forEach(function (h) {
-    var e = h.edit;
-    if (e.kind !== "parameter" || String(e.key).indexOf(prefix) !== 0) return;
-    if (e.value) out[e.key] = e.value;
-    else delete out[e.key];
+  [staged, savedEdits].forEach(function (held) {
+    Object.keys(held).forEach(function (t) {
+      if (t.indexOf("category_word|") === 0) ids[t.slice("category_word|".length)] = true;
+    });
+  });
+  Object.keys(ids).forEach(function (id) {
+    var at = id.indexOf("|");
+    if (id.slice(0, at) !== source) return;
+    var now = recordNow("category_word", id);
+    if (now && now.category) out[id.slice(at + 1)] = now.category;
   });
   return out;
 }
 
 // What banks and stores call the category: a bank's own word for a line is a guess for Review, and a store's
-// department files an order's items. The household's own lists, kept as settings and shown on the category.
+// department files an order's items. The household's own words, each kept as a record and shown on the category.
 function categoryWords(panel: HTMLElement, c: Row, done: () => void) {
   var box = section(
     panel,
@@ -873,13 +1007,19 @@ function categoryWords(panel: HTMLElement, c: Row, done: () => void) {
     var chips = el("div", null, "search-chips");
     chips.appendChild(el("span", kind[1] + ":", "support"));
     mine.forEach(function (k) {
-      var word = k.slice(kind[0].length).replace(/_/g, " ");
+      var word = k.replace(/_/g, " ");
       var chip = el("span", null, "fchip");
       chip.appendChild(el("span", word, "fchip-body"));
       var x = button(
         "",
         function () {
-          stageSetting(k, "", lowerFirst(kind[1]) + " " + word + ": no longer " + c.category);
+          stageRecord(
+            "category_word",
+            { source: kind[0], word: k },
+            {},
+            lowerFirst(kind[1]) + " " + word + ": no longer " + c.category,
+            true,
+          );
           done();
         },
         "x",
@@ -903,7 +1043,7 @@ function categoryWords(panel: HTMLElement, c: Row, done: () => void) {
       WORD_KINDS.map(function (k) {
         return k[0];
       }),
-      "bank_word:",
+      "bank",
       labels,
     ),
   );
@@ -920,20 +1060,20 @@ function categoryWords(panel: HTMLElement, c: Row, done: () => void) {
       return;
     }
     var all = wordsNow(kindPick.value);
-    var full = kindPick.value + key;
-    if (all[full] === c.category) {
+    if (all[key] === c.category) {
       error.textContent = "It already means " + pretty(c.category) + ".";
       return;
     }
-    stageSetting(
-      full,
-      c.category,
+    stageRecord(
+      "category_word",
+      { source: kindPick.value, word: key },
+      { category: c.category },
       lowerFirst(labels[kindPick.value]) +
         " " +
         key.replace(/_/g, " ") +
         ": " +
         c.category +
-        (all[full] ? " (it meant " + all[full] + ")" : ""),
+        (all[key] ? " (it meant " + all[key] + ")" : ""),
     );
     done();
   };

@@ -13,6 +13,20 @@ a kind is its fields, its checks of values, what it replaces, its words for the 
                                                                day it is saved)
   grant        a share award and its vesting, or its        -> vest_schedule (one row a vest)
                removal
+  loan_split   what a loan's payment splits into, from a    -> loan_parts (the rows of a step written last
+               month on (the opening step has no month)       stand; a step with no parts is taken back)
+
+and every record of records.py, each a whole record as it should stand with the one it replaces in `was`:
+
+  job_terms    a job: when it started and ended, its plan's  -> jobs
+               match, the most it lets be deferred, its bonus
+  election     the rate a job withholds from supplemental    -> supplemental_elections
+               pay, from a day on
+  grant_about  whose a grant is, the company's name, a price -> grants
+  type         a type, and whether it asks whose a line was   -> types
+  category_word  a bank's or a store's word for a category    -> category_words
+  home_test_kind  a kind of home test, its level and interval -> home_test_kinds
+  tax_paid     the day a year's property tax bill was paid    -> property_tax_payments
 
 The views' copy of these is ROW_KINDS in web/src/edits.ts; tests/test_edit_contract.py holds the two together.
 """
@@ -22,7 +36,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Callable, Optional
 
-from .. import allocation, schema
+from .. import allocation, mortgage, records, schema, valuekinds
 
 Edit = dict[str, Any]
 Read = Callable[[str], Any]
@@ -124,7 +138,11 @@ ACCOUNT_WAS = (
     "last4",
     "expected_docs",
     "max_gap_days",
+    "shown_as",
+    "transfer_payee",
+    "legacy_ids",
 )
+ACCOUNT_FACTS = ("shown_as", "transfer_payee", "legacy_ids")
 _ACCOUNT_ENUMS = schema.table(schema.LEDGER, "accounts").enums
 
 
@@ -137,7 +155,13 @@ def _account_values(e: Edit) -> list[str]:
     if e.get("last4", "") and not re.fullmatch(r"[0-9]{4}", e["last4"]):
         out.append("last4 must be four digits")
     out += _dates(e, ("opened", "closed"), blank=True)
-    return out + _short(e, ("institution", "owner"), 60)
+    if e.get("shown_as", "") and not ID.match(e["shown_as"]):
+        out.append("shown_as must be lower case letters, digits and _, a letter first")
+    if why := valuekinds.problem("pattern", e.get("transfer_payee", "")):
+        out.append(f"transfer_payee {why}")
+    if why := valuekinds.problem("names", e.get("legacy_ids", "")):
+        out.append(f"legacy_ids {why}")
+    return out + _short(e, ("institution", "owner"), 60) + _short(e, ACCOUNT_FACTS, 200)
 
 
 def _account_rows(e: Edit, at: str) -> list[tuple[str, dict[str, str]]]:
@@ -147,7 +171,21 @@ def _account_rows(e: Edit, at: str) -> list[tuple[str, dict[str, str]]]:
         for f in ("account_id", "institution", "owner", "type", "tax_treatment", "opened", "closed", "last4")
     }
     row.update(expected_docs=was.get("expected_docs", ""), max_gap_days=was.get("max_gap_days", ""))
+    row.update({f: e.get(f, was.get(f, "")) for f in ACCOUNT_FACTS})
     return [("accounts", row)]
+
+
+def _account_check(e: Edit, read: Read, edits: list[Edit]) -> list[str]:
+    """A name an account is shown as is no other account's id or name."""
+    shown = e.get("shown_as", "")
+    if not shown:
+        return []
+    accounts = schema.standing("accounts", read("accounts"))
+    taken = set()
+    for a in accounts.astype(str).to_dict("records") if len(accounts) else ():
+        if a["account_id"].strip() != e["account_id"]:
+            taken |= {a["account_id"].strip(), a.get("shown_as", "").strip()}
+    return [f"shown_as {shown} is already an account"] if shown in taken else []
 
 
 def _account_now(e: Edit, read: Read) -> Optional[dict[str, str]]:
@@ -334,11 +372,88 @@ def _grant_words(e: Edit) -> str:
     return f"grant {e['grant_id']}: {e['shares']} {e['symbol']} {e['award_type']} in {e['vests']} vests, {every} from {e['first_vest']}"
 
 
+# --- a loan's parts ----------------------------------------------------------------------------------------------
+
+
+def _split_values(e: Edit) -> list[str]:
+    out = [] if ID.match(e["loan_id"]) else ["loan_id must be lower case letters, digits and _, a letter first"]
+    if why := valuekinds.problem("month", e["from_month"]):
+        out.append(f"from_month {e['from_month']!r} {why}")
+    if not e["parts"]:
+        return out + ([] if e["from_month"] else ["the opening split can be changed, not taken back"])
+    parts = mortgage.pieces(e["parts"])
+    if parts is None:
+        return out + ["parts must be category=interest, category=principal or category=amount, separated by commas"]
+    roles = sorted(p for _, p in parts if isinstance(p, str))
+    if not e["from_month"] and roles != ["interest", "principal"]:
+        out.append("the opening split names interest and principal once each")
+    if e["from_month"] and roles:
+        out.append("a later step gives the escrow parts alone")
+    return out
+
+
+def _split_rows(e: Edit, at: str) -> list[tuple[str, dict[str, str]]]:
+    head = {"loan_id": e["loan_id"], "from_month": e["from_month"], "recorded_at": at}
+    if not e["parts"]:  # the step taken back: a row that says so stands for it
+        return [("loan_parts", {**head, "category": "", "kind": "removed", "amount": ""})]
+    return [
+        (
+            "loan_parts",
+            {
+                **head,
+                "category": category,
+                "kind": part if isinstance(part, str) else "escrow",
+                "amount": "" if isinstance(part, str) else f"{part:g}",
+            },
+        )
+        for category, part in mortgage.pieces(e["parts"]) or []
+    ]
+
+
+def _split_check(e: Edit, read: Read, edits: list[Edit]) -> list[str]:
+    loans = read("loans")
+    known = set(loans["loan_id"].astype(str).str.strip()) if len(loans) else set()
+    known |= {x["loan_id"] for x in edits if x["kind"] == "loan"}
+    return [] if e["loan_id"] in known else [f"no loan {e['loan_id']}"]
+
+
+# --- the records of records.py -----------------------------------------------------------------------------------
+
+
+def _record_kind(record: records.Record) -> Kind:
+    fields = tuple(record.fields)
+    return Kind(
+        required=frozenset(record.key),
+        optional=frozenset(fields) | {"remove", "was"},
+        values=lambda e: records.problems(record, e),
+        target=lambda e: (record.kind, *(e[k] for k in record.key)),
+        describe=lambda e: records.words(record, e),
+        rows=lambda e, at: [(record.table, records.row(record, e, at))],
+        was=fields,
+        current=lambda e, read: records.current(record, e, read(record.table)),
+    )
+
+
 KINDS: dict[str, Kind] = {
+    **{name: _record_kind(record) for name, record in records.RECORDS.items()},
+    "loan_split": Kind(
+        required=frozenset({"loan_id", "from_month", "parts"}),
+        optional=frozenset(),
+        values=_split_values,
+        target=lambda e: ("loan_split", e["loan_id"], e["from_month"]),
+        describe=lambda e: (
+            f"loan {e['loan_id']} split{' from ' + e['from_month'] if e['from_month'] else ''}: "
+            + (e["parts"] or "taken back")
+        ),
+        rows=_split_rows,
+        check=_split_check,
+    ),
     "account": Kind(
         required=frozenset({"account_id", "type"}),
-        optional=frozenset({"institution", "owner", "tax_treatment", "opened", "closed", "last4", "was"}),
+        optional=frozenset({"institution", "owner", "tax_treatment", "opened", "closed", "last4", "was"})
+        | frozenset(ACCOUNT_FACTS),
         values=_account_values,
+        check=_account_check,
         target=lambda e: ("account", e["account_id"]),
         describe=lambda e: (
             f"account {e['account_id']}: {e['type']}" + (f", closed {e['closed']}" if e.get("closed") else "")

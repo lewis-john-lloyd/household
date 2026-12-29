@@ -416,7 +416,7 @@ def values(
     proxies: dict[str, str] | None = None,
 ) -> tuple[pd.DataFrame, list[str]]:
     """COLUMNS for every investment account on each valuation date, and notes. partial: the ids of partial
-    documents (partial_docs); proxies: {symbol key: ticker} from the price_proxy settings (fill_gaps)."""
+    documents (partial_docs); proxies: {symbol key: ticker} from each fund's stand-in on its own record (fill_gaps)."""
     notes = []
     if holdings is None or holdings.empty or accounts is None or accounts.empty:
         return pd.DataFrame(columns=COLUMNS), ["valuation: no holdings yet"]

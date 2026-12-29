@@ -249,7 +249,11 @@ def test_a_year_of_pay_stubs_through_the_projection_is_unchanged(session):  # no
     ledger = session.sheets.files["ledger"]
     stubs = stubs_through(20).astype(str)
     sheets.append_tables(ledger, [(schema.table(schema.LEDGER, "paystubs"), stubs)])
-    engine.compute_all(session, session.root, run_id="golden-2")
+    said: list[str] = []
+    engine.compute_all(session, session.root, run_id="golden-2", log=said.append)
+    # a part of compute that fails is logged and the run goes on, so a part broken for good would only ever be a
+    # line in a log: none says it failed, and the plan for next year is there
+    assert not [line for line in said if "failed and left" in str(line)]
     tables = {}
     for name, tab in session.sheets.files["reports"].tabs.items():
         if name in BOOKKEEPING:
@@ -260,6 +264,7 @@ def test_a_year_of_pay_stubs_through_the_projection_is_unchanged(session):  # no
             if values
             else pd.DataFrame()
         )
+    assert len(tables["reports.payplan_paychecks"]) and len(tables["reports.payplan_assumptions"])
     for name in ("projection", "tax_lines", "withholding_plan", "elections", "withholding_backtest"):
         assert len(tables[f"reports.{name}"]), f"{name} is empty: the stubs no longer reach it"
     check("stubs_and_projection", tables)

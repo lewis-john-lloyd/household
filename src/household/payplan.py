@@ -32,12 +32,16 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import projection, settings, taxdata, wisconsin, withholding
+from . import jobs as jobs_, projection, settings, taxdata, wisconsin, withholding
 
 SCENARIOS = ("front", "level")
 SCENARIO_NAMES = {"front": "Front-loaded", "level": "Level"}
 PAY_INTERVAL = timedelta(days=14)
-MAX_SHARE = 0.75  # of a paycheck, unless payplan_max_deferral:<person> says what the plan allows
+MAX_SHARE = 1.0  # of a paycheck, unless payplan_max_deferral:<person> says the plan allows less
+# What a payment must still pay when all of it is deferred: Social Security and Medicare, at the most they come to
+# (6.2% and 1.45%, and Medicare's 0.9% more on high pay). The deductions come out of it too (Job.other).
+FICA_MOST = 0.0855
+STALE_DAYS = 45  # a job with no stub for this long has ended, unless its pay still arrives
 WASH_DAYS = 30
 SALE_DAY = 15  # shares are sold mid-month, between one vest and the next
 
@@ -74,7 +78,7 @@ MONTH_COLUMNS = [
     "cash",
 ]
 SUMMARY_COLUMNS = ["year", "scenario", "person", "key", "value", "detail"]
-ASSUMPTION_COLUMNS = ["year", "key", "person", "value", "setting", "about"]
+ASSUMPTION_COLUMNS = ["year", "key", "person", "employer", "value", "setting", "about"]
 
 
 @dataclass(frozen=True)
@@ -147,19 +151,29 @@ def events(job):
     return sorted(out, key=lambda e: (e[0], e[1] != "bonus"))
 
 
+def most(job, kind, gross):
+    """The most of a payment that can be deferred: the plan's share of it, and never more than the payment can
+    spare once its deductions (the benefits), its payroll taxes and any extra withholding are paid from it. So a
+    plan that allows all of a paycheck gets all of it but those."""
+    spare = gross - FICA_MOST * (gross if kind == "bonus" else job.fica_wages)
+    if kind != "bonus":
+        spare -= job.other + job.step4c
+    return round(max(min(job.max_share * gross, spare), 0.0), 2)
+
+
 def deferrals(job, scenario):
-    """[(day, kind, gross, deferral)] under a scenario. Front: the most the plan allows of each payment until
-    the limit is reached. Level: the bonus's own share first, then what is left in equal parts over the
-    paychecks (a part the plan's cap cuts short is made up over the ones after it)."""
+    """[(day, kind, gross, deferral)] under a scenario. Front: the most that can be deferred of each payment
+    (most) until the limit is reached. Level: the bonus's own share first, then what is left in equal parts over
+    the paychecks (a part the cap cuts short is made up over the ones after it)."""
     left, out = job.limit, []
     pay = events(job)
     bonus = 0.0
     if scenario == "level" and job.bonus:
-        bonus = min(job.bonus_deferral * float(job.bonus[1]), job.max_share * float(job.bonus[1]), left)
+        bonus = min(job.bonus_deferral * float(job.bonus[1]), most(job, "bonus", float(job.bonus[1])), left)
     to_come = sum(1 for e in pay if e[1] == "paycheck")
     spread = left - bonus
     for day, kind, gross in pay:
-        cap = job.max_share * gross
+        cap = most(job, kind, gross)
         if scenario == "front":
             d = min(cap, left)
         elif kind == "bonus":
@@ -424,6 +438,17 @@ def held_lots(open_lots, symbols):
     return out
 
 
+def _seen_match(rows, regular, cur):
+    """(the employer's 401(k) match for each dollar deferred, the pay date that shows it): from the latest regular
+    paycheck that deferred anything. (0.0, "") when none did."""
+    for s in reversed(regular.to_dict("records")):
+        stub = rows[rows["stub_id"].astype(str) == str(s["stub_id"])]
+        elective = cur(stub, "pre_tax", contains=projection.ELECTIVE)
+        if elective > 0:
+            return round(cur(stub, "employer", contains=projection._is("401k")) / elective, 2), str(s["pay_date"])[:10]
+    return 0.0, ""
+
+
 def _share(text, default):
     """A setting that is a share: 0.75 or 75%."""
     t = str(text or "").strip()
@@ -434,6 +459,14 @@ def _share(text, default):
     return v if 0 <= v <= 1 else default
 
 
+def _amount(text):
+    """An amount kept as text (commas allowed), 0.0 for a blank or one that does not read."""
+    try:
+        return float(str(text or "").replace(",", "") or 0.0)
+    except ValueError:
+        return 0.0
+
+
 def _age_at_year_end(born, year):
     try:
         return year - date.fromisoformat(str(born)[:10]).year
@@ -441,8 +474,19 @@ def _age_at_year_end(born, year):
         return None
 
 
-def jobs_from(paystubs, params, year, vests=None, comp_events=None, births=None):
-    """(jobs, assumption rows, notes) for next year (year), from each adult's latest regular paycheck."""
+def jobs_from(
+    paystubs,
+    params,
+    year,
+    vests=None,
+    comp_events=None,
+    births=None,
+    paid_after=None,
+    job_rows=None,
+    election_rows=None,
+):
+    """(jobs, assumption rows, notes) for next year (year), from each adult's latest regular paycheck. What no
+    stub says of a job comes from its own record (job_rows, the ledger's jobs) and its elections (election_rows)."""
     notes, said = [], []
     limits, source = taxdata.plan_limits(year)
     if limits is None:
@@ -454,12 +498,20 @@ def jobs_from(paystubs, params, year, vests=None, comp_events=None, births=None)
         return [], [], [f"pay plan: no pay stubs for {this} to plan {year} from"]
     backtest, wi_backtest = withholding.backtest(stubs), wisconsin.backtest(stubs)
     latest = str(stubs["pay_date"].astype(str).max())[:10]
-    household = settings.household(params)
-    # the election in force as the year opens, else the flat rate the law sets for pay like a vest
-    rate = projection.rate_on(projection.vest_rates(household), f"{year}-01-01", STATUTORY_VEST_RATE)
+    elections = jobs_.elections(election_rows)
 
-    def assume(key, person, value, setting, about):
-        said.append({"year": year, "key": key, "person": person, "value": value, "setting": setting, "about": about})
+    def assume(key, person, value, setting, about, employer=""):
+        said.append(
+            {
+                "year": year,
+                "key": key,
+                "person": person,
+                "employer": employer,
+                "value": value,
+                "setting": setting,
+                "about": about,
+            }
+        )
 
     if law_year != year:
         assume(
@@ -485,13 +537,37 @@ def jobs_from(paystubs, params, year, vests=None, comp_events=None, births=None)
             continue
         last = regular.iloc[-1]
         paid = rows["pay_date"].astype(str).str[:10]
-        ends = projection.job_ends(
+        terms = jobs_.terms(job_rows, person, employer)
+        ends = terms.get("ended") or projection.job_ends(
             comp_events, person, employer, date.fromisoformat(paid.min()), date.fromisoformat(paid.max())
         )
-        stale = (date.fromisoformat(latest) - date.fromisoformat(str(last["pay_date"])[:10])).days > 45
-        if ends is not None or stale:
+
+        named = jobs_.named(job_rows, person, employer)
+
+        def term(key, value, field, about, person=person, employer=named):
+            """One thing the plan takes as given of this job, with the field of its record that changes it."""
+            assume(key, person, value, f"job:{field}" if field else "", about, employer)
+
+        stale = (date.fromisoformat(latest) - date.fromisoformat(str(last["pay_date"])[:10])).days > STALE_DAYS
+        # stubs that stopped do not end a job whose pay still arrives: the person's latest job, with a pay deposit
+        # since its last stub that no stub explains, goes on, planned from the last stub there is
+        still = (paid_after or {}).get(str(person), "")
+        newest = stubs[stubs["person"] == person]["pay_date"].astype(str).str[:10].max()
+        going = stale and paid.max() == newest and still > str(last["pay_date"])[:10]
+        kept = bool(terms) and not ends  # the job has a record, and the record gives it no end
+        if ends or (stale and not going and not kept):
             notes.append(f"pay plan: {person} at {employer} is left out (the job ended, or its paychecks stopped)")
             continue
+        if stale and kept and not going:
+            notes.append(
+                f"pay plan: {person} at {employer} is planned from the stub of {str(last['pay_date'])[:10]}: the "
+                "job's record gives it no end, so it goes on; its newer stubs are missing"
+            )
+        if going:
+            notes.append(
+                f"pay plan: {person} at {employer} is planned from the stub of {str(last['pay_date'])[:10]}: pay "
+                f"has arrived since ({still}) with no stub, so the job goes on and its newer stubs are missing"
+            )
         stub = rows[rows["stub_id"].astype(str) == str(last["stub_id"])]
         cur = projection._current
         gross = cur(stub, "memo", ["Gross"])
@@ -519,80 +595,90 @@ def jobs_from(paystubs, params, year, vests=None, comp_events=None, births=None)
         )
         if extra and limits.get(extra):
             limit += float(limits[extra])
-        assume(
+        term(
             "limit",
-            person,
             limit,
             "",
             f"The {year} limit on elective deferrals" + (", with the catch-up" if extra else "") + f": {cited}.",
         )
-        max_share = _share(household.get(f"payplan_max_deferral:{person}"), MAX_SHARE)
-        assume(
+        max_share = _share(terms.get("max_deferral"), MAX_SHARE)
+        term(
             "max_share",
-            person,
             max_share,
-            f"payplan_max_deferral:{person}",
+            "max_deferral",
             "The most of a paycheck the plan lets be deferred"
+            + ("" if terms.get("max_deferral") else ": all of it, unless the plan's own limit is set")
+            + ". Whatever the share, a paycheck still pays its benefits and payroll taxes first",
+        )
+        # the match as the latest paycheck that deferred anything has it: once the year's limit is reached the
+        # paychecks defer nothing, and say nothing of the match
+        seen_rate, seen_on = _seen_match(rows, regular, cur)
+        given = terms.get("match_rate", "")
+        match_rate = _share(given, seen_rate) if given else seen_rate
+        term(
+            "match_rate",
+            match_rate,
+            "match_rate",
+            "What the employer adds for each dollar deferred"
             + (
                 ""
-                if household.get(f"payplan_max_deferral:{person}")
-                else f": {MAX_SHARE:.0%} until the plan's own is set"
+                if given
+                else f": as the paycheck of {seen_on} has it"
+                if seen_on
+                else ": no paycheck with a deferral says"
             ),
         )
-        employer_now = cur(stub, "employer", contains=projection._is("401k"))
-        seen_rate = round(employer_now / elective, 2) if elective > 0 else 0.0
-        given = household.get(f"match_rate:{person}", "")
-        match_rate = _share(given, seen_rate) if given else seen_rate
-        assume(
-            "match_rate",
-            person,
-            match_rate,
-            f"match_rate:{person}",
-            "What the employer adds for each dollar deferred" + ("" if given else ": as the latest paycheck has it"),
-        )
-        up_to = household.get(f"match_up_to:{person}", "")
+        up_to = terms.get("match_up_to", "")
         match_up_to = _share(up_to, None) if up_to else None
-        assume(
+        term(
             "match_up_to",
-            person,
             "" if match_up_to is None else match_up_to,
-            f"match_up_to:{person}",
+            "match_up_to",
             "The share of pay the match stops at"
             + ("" if up_to else ": none set, so every dollar deferred is matched"),
         )
-        true_up = household.get(f"match_true_up:{person}", "").lower() in ("yes", "true", "1")
-        assume(
+        true_up = terms.get("match_true_up", "").lower() in ("yes", "true", "1")
+        term(
             "match_true_up",
-            person,
             "yes" if true_up else "no",
-            f"match_true_up:{person}",
+            "match_true_up",
             "Whether the plan makes up, the year after, the match a paycheck with too small a deferral missed",
         )
         bonus = None
-        amount = settings.number(params, f"next_bonus:{person}", 0.0)
+        amount = _amount(terms.get("next_bonus"))
+        target = _share(terms.get("bonus_target"), 0.0)
+        from_target = amount <= 0 and target > 0
+        if from_target:  # no amount said: the target share of a year's base pay
+            amount = round(target * gross * 26, 2)
         if amount > 0:
-            on = household.get(f"next_bonus_date:{person}", "") or f"{year}-03-15"
+            on = terms.get("next_bonus_date", "") or f"{year}-03-15"
             try:
                 date.fromisoformat(on)
             except ValueError:
                 on = f"{year}-03-15"
             if on[:4] == str(year):
                 bonus = (on, amount)
-        bonus_deferral = _share(household.get(f"next_bonus_deferral:{person}"), 0.0)
-        assume(
+        bonus_deferral = _share(terms.get("next_bonus_deferral"), 0.0)
+        term(
             "bonus",
-            person,
             amount if bonus else "",
-            f"next_bonus:{person}",
+            "next_bonus",
             (
-                f"Paid {bonus[0]} (next_bonus_date:{person}), {bonus_deferral:.0%} of it deferred in the level plan (next_bonus_deferral:{person}); the front-loaded plan defers all the plan allows"
+                f"Paid {bonus[0]}, {bonus_deferral:.0%} of it deferred in the level plan; the front-loaded plan defers all the plan allows"
+                + (f". {target:.0%} of a year's base pay, the job's target" if from_target else "")
                 if bonus
-                else "No bonus is planned for: set its amount to include one"
+                else "No bonus is planned for: set its amount, or the job's target as a share of base pay"
             ),
         )
         days = mine[(mine["kind"] == "supplemental")]
-        recent = days[pd.to_datetime(days["pay_date"]) > pd.Timestamp(last["pay_date"]) - pd.Timedelta(days=90)]
-        vesting = len(recent) and (recent.groupby("pay_date")["base"].sum() > 1_000).any()
+        vesting = jobs_.pays_vests(days, last["pay_date"])
+        # the job's own election in force as the year opens; with none, what its latest stub was withheld at; with
+        # no stub either, the law's flat rate
+        rate, _ = projection.rate_in_force(
+            projection.rates_over_time(projection.rate_history(days), jobs_.elections_of(elections, person, employer)),
+            f"{year}-01-01",
+            STATUTORY_VEST_RATE,
+        )
         mine_vests = (
             tuple((str(d)[:10], float(n)) for d, n in (vests or {}).get("schedule", []) if str(d)[:4] == str(year))
             if vesting
@@ -625,7 +711,20 @@ def jobs_from(paystubs, params, year, vests=None, comp_events=None, births=None)
     return jobs, said, notes
 
 
-def build(paystubs, params, vests=None, open_lots=None, symbols=(), spending_year=0.0, comp_events=None, births=None):
+def build(
+    paystubs,
+    params,
+    vests=None,
+    open_lots=None,
+    symbols=(),
+    spending_year=0.0,
+    comp_events=None,
+    births=None,
+    budget_month=0.0,
+    paid_after=None,
+    job_rows=None,
+    election_rows=None,
+):
     """(paychecks, months, summary, assumptions, notes) for the year after the latest pay stub's, both
     scenarios. spending_year: what the household spent over the last 12 full months, when no setting says a
     month's."""
@@ -638,24 +737,35 @@ def build(paystubs, params, vests=None, open_lots=None, symbols=(), spending_yea
     if paystubs is None or paystubs.empty:
         return (*empty, [])
     year = int(str(paystubs["pay_date"].astype(str).max())[:4]) + 1
-    jobs, said, notes = jobs_from(paystubs, params, year, vests, comp_events, births)
+    jobs, said, notes = jobs_from(
+        paystubs, params, year, vests, comp_events, births, paid_after, job_rows, election_rows
+    )
     if not jobs:
         return (*empty, notes)
     law_year = year if year in taxdata.PARAMS else max(y for y in taxdata.PARAMS if y <= year)
     given = settings.number(params, "payplan_monthly_spending", 0.0)
-    spending = given if given > 0 else spending_year / 12
+    # what the household means to spend is its budget; with no budget, what it spent
+    spending = given if given > 0 else budget_month if budget_month > 0 else spending_year / 12
     held = held_lots(open_lots, symbols)
     price = float((vests or {}).get("price") or 0.0)
 
     def assume(key, value, setting, about):
-        said.append({"year": year, "key": key, "person": "", "value": value, "setting": setting, "about": about})
+        said.append(
+            {"year": year, "key": key, "person": "", "employer": "", "value": value, "setting": setting, "about": about}
+        )
 
     assume(
         "spending",
         round(spending, 2),
         "payplan_monthly_spending",
         "What the household spends a month"
-        + ("" if given > 0 else ": the last 12 full months, taxes and savings left out"),
+        + (
+            ""
+            if given > 0
+            else f": the budget's targets, taxes and savings left out (the last 12 full months spent {spending_year / 12:,.0f} a month, one-off projects among it)"
+            if budget_month > 0
+            else ": the last 12 full months, taxes and savings left out"
+        ),
     )
     start = settings.number(params, "payplan_start_cash", 0.0)
     assume("start_cash", start, "payplan_start_cash", "Cash on hand as the year opens, spent before any share is sold")

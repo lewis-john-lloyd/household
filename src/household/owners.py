@@ -2,8 +2,8 @@
 
 Categorization says what a line is: a meal out, a pair of shoes, groceries, a mortgage payment. For most lines
 that is also the budget line that pays for it. For some it is not: a meal, a hotel night or a shirt belongs
-to whoever it was for, and what it was is only its type. Those are the owned types, named by the household's
-owned_types setting from the day in owned_from. A line of one keeps its type and takes its owner as its
+to whoever it was for, and what it was is only its type. Those are the owned types, the household's
+types that ask (the ledger's types records, read here as owned_types) from the day in owned_from. A line of one keeps its type and takes its owner as its
 category, the budget line item, so everything downstream (budgets, flows, the spending chart) counts it where
 it belongs and can still be asked what was bought.
 
@@ -203,7 +203,7 @@ def apply(categorized, decided, household, categories=None):
 
 
 def problems(effective, decided, household, categories, events):
-    """What in the owners' settings and answers can't be used, in words, one per problem: a setting that names
+    """What in the owners' settings, records and answers can't be used, in words, one per problem: one that names
     a category the ledger doesn't have, an owner that is not a line item a line can be given to, and a tag
     that names no event. Each is passed over (apply), never guessed at, so each is said."""
     cfg, out = settings(household), []

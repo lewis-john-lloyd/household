@@ -66,13 +66,37 @@ def test_each_grant_says_what_it_granted_vested_and_has_still_to_vest():
     ]
 
 
-def test_a_grant_price_set_for_a_grant_stands_in_for_the_award_pages():
-    params = pd.DataFrame(
-        [{"year": "", "jurisdiction": "household", "key": "grant_price:g1", "value": "30", "source": "web"}]
+def test_a_grants_own_record_says_whose_it_is_and_a_price_that_stands_in_for_the_award_pages():
+    from household import facts, records
+
+    record = records.RECORDS["grant_about"]
+    about = pd.DataFrame(
+        [
+            records.row(record, {"grant_id": "g1", "grant_price": "30"}, "1"),
+            records.row(
+                record, {"grant_id": "o1", "person": "sam", "employer": "Blue Pump Fuel", "name": "Blue Pump"}, "1"
+            ),
+        ],
+        columns=list(record.columns),
     )
-    g = equity.grants(SCHED, params, TODAY).set_index("grant_id")
-    assert g.loc["g1", ["grant_price", "price_from"]].tolist() == [30.0, "setting"]
-    assert equity.grant_key("C-1234 A") == "c_1234_a"  # how a setting names a grant
+    read = lambda name: about if name == "grants" else pd.DataFrame(columns=["jurisdiction", "key", "value"])  # noqa: E731
+    params = facts.with_records(None, read)  # the price, read with the settings as the engine reads it
+    g = equity.grants(SCHED, params, TODAY, about, ("alex", "Acme Widgets")).set_index("grant_id")
+    assert g.loc["g1", ["grant_price", "price_from"]].tolist() == [30.0, "record"]
+    # an option is whose its record says; a share award with no owner on record is the one vesting job's
+    assert g.loc["o1", ["person", "employer", "name", "owner_from"]].tolist() == [
+        "sam",
+        "Blue Pump Fuel",
+        "Blue Pump",
+        "record",
+    ]
+    assert g.loc["g1", ["person", "employer", "owner_from"]].tolist() == ["alex", "Acme Widgets", "stubs"]
+    # with no record and no one job that vests, a grant is no one's yet, and an option always is until it is said
+    bare = equity.grants(SCHED, None, TODAY).set_index("grant_id")
+    assert bare["person"].tolist() == [""] * len(bare) and bare["owner_from"].tolist() == [""] * len(bare)
+    lone = equity.grants(SCHED, None, TODAY, None, ("alex", "Acme Widgets")).set_index("grant_id")
+    assert lone.loc["o1", "person"] == "" and lone.loc["g1", "person"] == "alex"
+    assert equity.grant_key("C-1234 A") == "c_1234_a"  # how a grant's price is asked for by name
 
 
 def test_vesting_month_by_month_for_the_grants_lives_at_the_vests_value_then_the_latest_price():

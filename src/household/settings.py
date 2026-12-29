@@ -14,29 +14,16 @@ from datetime import date
 
 import pandas as pd
 
-from . import categorize, mortgage
+from . import categorize, valuekinds
+
+RECORD_SOURCE = "record"  # a parameters row a record gave (facts.SOURCE): read as a setting, never kept as one
 
 SETTINGS = {
     "target_refund": "The federal and Wisconsin refund to aim withholding at, in dollars (default 2000)",
-    "vest_rate": "An election of the federal rate vests are withheld at, as vest_rate:<YYYY-MM-DD> = the rate from "
-    "that day on (0.22, or 22): the latest on or before a vest's day is the one in force, and a vest withheld at "
-    "another rate is flagged; kept on Taxes, in the withholding plan",
-    "property_tax_paid": "The day a tax year's property tax bill was paid, as property_tax_paid:<tax year> = "
-    "YYYY-MM-DD: the bill counts on the return of the year it was paid. A bill with no day counts in its own "
-    "year, as when a loan's escrow pays it in December; kept on Home, with the bills",
-    "bank_word": "What a bank's download calls a kind of spending, and the category that is a guess for "
-    "(bank_word:<the bank's word> = category): a guess offered in Review, never a decision; kept on Books, "
-    "Categories, with the category",
-    "store_word": "A store's department for an item of an order, and the category the item is filed under "
-    "(store_word:<department> = category); an item of no listed department is household; kept on Books, "
-    "Categories, with the category",
     "order_payee": "A store whose order history itemizes its charges, added to the ones built in "
     "(order_payee:<store> = the pattern its card lines' payee matches)",
     "transfer_account": "The account a transfer from before an account's history is taken to have been with",
-    "transfer_payee": "The payees that name an account as the other side of a transfer "
-    "(transfer_payee:<account> = a pattern)",
     "unpaired_transfer_guess": "The category guessed for money sent out as a transfer whose other side never shows",
-    "after_tax_401k_converts_to_roth": "TRUE when the 401(k) plan converts after-tax money to Roth on its own",
     "withholding_tolerance": "How far, in dollars, a projected refund may miss target_refund before the weekly "
     "email says so (default 500)",
     "views_url": "The views' web app link, for links in the weekly email",
@@ -44,8 +31,6 @@ SETTINGS = {
     "benefits_url": "Where 401(k) contributions are changed",
     "fsa_claims_url": "Where FSA claims are filed",
     "fsa_payee_pattern": "A pattern matching the FSA administrator on reimbursement deposits",
-    "lpfsa_categories": "Categories whose reimbursements come from the limited-purpose FSA, separated by commas",
-    "dcfsa_categories": "Categories whose reimbursements come from the dependent care FSA, separated by commas",
     "lpfsa_claim_deadline": "The last day to claim limited-purpose FSA money: MM-DD of the year after the plan "
     "year (lpfsa_claim_deadline:2026 with a full date for one plan year)",
     "dcfsa_claim_deadline": "The last day to claim dependent care FSA money: MM-DD of the year after the plan "
@@ -57,45 +42,19 @@ SETTINGS = {
     "for what a sale would net (default 0.06)",
     "wash_sale_symbols": "The symbols whose losses are checked for wash sales, separated by commas (default: the "
     "stock plan's, from the vesting schedule); a loss in any other is taken as it is",
-    "loan_split": "What a loan's payment splits into on the budget (loan_split:<loan id>): category=interest and "
-    "category=principal, from the amortization schedule, and each escrow part as category=its monthly amount, "
-    "sharing what the payment leaves after principal and interest. When escrow changes, a step is "
-    "added after a ; as from YYYY-MM: the escrow parts from that month on; kept on Home, with the loan",
-    "types": "The types that only describe what a line was, separated by commas (the asking ones are owned_types); "
-    "kept on Books, Categories, Types",
     "page_order": "The pages along the top of the views, in the order to show them, separated by commas; set by "
     "dragging a page's tab (default: as built)",
     "part_order": "A page's parts in the order to show them, separated by commas, as part_order:<page>; set by "
     "dragging a part's tab (default: as built)",
     "group_order": "The groups in the order the pages list them, separated by commas; set by dragging a group on "
     "Books, Categories, Groups (default: the largest budget first on Budget, by name elsewhere)",
-    "tax_care_categories": "The categories that are care for a child, separated by commas: their lines marked tax "
-    "eligible count toward the dependent care credit (default: dcfsa_categories)",
-    "tax_mortgage_interest_categories": "The categories that are mortgage interest paid, separated by commas, for "
-    "a home with no loan schedule: a loan in loans gives the year's interest itself",
-    "tax_property_tax_categories": "The categories that are property tax paid, separated by commas, for a home "
-    "with no tax bill in property_taxes: a bill gives the year's tax itself",
-    "tax_interest_categories": "The categories that are bank interest received, separated by commas, for the "
-    "year's tax figures as booked",
-    "owned_types": "The types that ask which line item each line belongs to, separated by commas (hobby, gifts): a "
-    "line of one is filed under the line item it is given, and keeps the type as what was bought",
     "owned_from": "The day the types that ask begin to ask, YYYY-MM-DD: lines before it stay under what they were "
-    "called",
+    "called. Which types ask is kept with the types, on Books, Categories",
     "default_owner": "The line item a line of a type that asks goes to when no one has said which; left unset, Review "
     "asks",
-    "owners": "The line items offered first when the views ask which line item a line belongs to, separated by commas",
-    "retired_categories": "Categories no longer used, separated by commas, each with the day it ended as "
-    "name@YYYY-MM-DD (owned_from when it gives none): a line filed under one since that day is asked about again",
     "pay_line": "Whether a deduction on a pay stub is a benefit or a saving, where its name doesn't say "
     "(pay_line:<the deduction's name, lower case, other characters as _> = benefit or saving): a retirement "
     "plan or an HSA is a saving by its name, and anything else a benefit",
-    "account_renamed": "An account's new name (account_renamed:<its id> = the new id): the views and reports show "
-    "the new one, and a file named with either one finds the account",
-    "legacy_account": "The old investments workbook's readings kept under one account that belong to another "
-    "(legacy_account:<the id they were read under> = the account they belong to), such as an old "
-    "rollover IRA whose tab was read into the IRA that took its place",
-    "price_proxy": "A public fund a plan's fund tracks (price_proxy:<the fund's symbol, lower case, other characters "
-    "as _> = its ticker, such as VFIAX), so the fund's value between statements moves with it",
     "social_security_claim_age": "The age a person claims Social Security at, 62 to 70 "
     "(social_security_claim_age:<person>; default 67)",
     "social_security_monthly": "A person's monthly benefit at full retirement age in today's dollars, when there is no "
@@ -133,37 +92,15 @@ SETTINGS = {
     "hsa_spending_categories": "Categories or groups the HSA pays for in retirement, separated by commas (default "
     "medical); it pays Medicare premiums too",
     "retirement_monte_carlo_runs": "How many Monte Carlo runs (default 1000)",
-    "grant_price": "A grant's price per share, for Pay's Equity (grant_price:<grant id>, the id lower case with "
-    "anything but letters and digits as _; default: the price on the award page)",
     "equity_price_steps": "The dollars a share Pay's Equity moves the price up and down by, separated by commas "
     "(default 5, 10, 20)",
-    "alert_recipient": "An address the weekly emails go to, one setting per person (alert_recipient:<name>); "
-    "added and changed on Status, Alerts",
-    "home_test_level": "The level to act above for a home test, replacing its own or giving one of yours a level "
-    "(home_test_level:<test> = 1000)",
-    "home_test_every": "How many months until a home test is due again (home_test_every:<test> = 12)",
-    "payplan_max_deferral": "The most of a paycheck a person's 401(k) plan lets be deferred, for next year's pay "
-    "plan (payplan_max_deferral:<person> = 0.75)",
-    "match_rate": "What a person's employer adds for each dollar deferred (match_rate:<person> = 0.5); unset, the "
-    "latest paycheck's",
-    "match_up_to": "The share of pay the employer's match stops at (match_up_to:<person> = 0.05); unset, every "
-    "dollar deferred is matched",
-    "match_true_up": "Whether a person's plan makes up, the year after, the match that paychecks with too small a "
-    "deferral missed (match_true_up:<person> = yes)",
-    "next_bonus": "Next year's bonus for a person, before tax (next_bonus:<person> = 20000), for the pay plan",
-    "next_bonus_date": "The day next year's bonus is paid (next_bonus_date:<person> = 2027-03-15)",
-    "next_bonus_deferral": "The share of next year's bonus deferred to the 401(k) in the level plan "
-    "(next_bonus_deferral:<person> = 1)",
-    "payplan_monthly_spending": "What the household spends a month, for next year's pay plan; unset, the last 12 "
-    "full months",
+    "payplan_monthly_spending": "What the household spends a month, for next year's pay plan; unset, the "
+    "budget's targets (the last 12 full months when there is no budget)",
     "payplan_start_cash": "Cash on hand as next year opens, for the pay plan: spent before any share is sold",
-    "home_test_name": "The name of a home test of your own, as you wrote it (home_test_name:<test> = Bedroom CO2)",
-    "medical_categories": "Categories that are medical care, separated by commas (default medical, dental, vision)",
     "hsa_established": "The day the HSA was established (YYYY-MM-DD): care before it can't be paid back from it",
     "out_of_pocket_max": "The health plan's out-of-pocket maximum for the year, in dollars",
-    "out_of_pocket_categories": "Categories that count toward the out-of-pocket maximum (default medical)",
-    "alert_to": "Who is emailed an alert: names from alert_recipient separated by commas, or none for no one "
-    "(alert_to:<alert>); set on Status, Alerts",
+    "alert_to": "Who is emailed an alert: people of the household who have an address, separated by commas, or "
+    "none for no one (alert_to:<alert>); set on Status, Alerts",
     "receipt_sender": "The addresses a store's receipts come from, comma-separated, one setting per store "
     "(receipt_sender:<store>); the receipt exporter reads only mail from these",
     "receipt_subject": "Optional, with a store's receipt_sender: words its receipts' subjects contain, separated "
@@ -201,14 +138,11 @@ NUMBERS = (
     "retirement_monte_carlo_runs",
     "retirement_pre_tax_contributions",
     "retirement_roth_contributions",
-    "grant_price",
-    "home_test_level",
     "out_of_pocket_max",
-    "next_bonus",
     "payplan_monthly_spending",
     "payplan_start_cash",
 )
-SHARES = ("payplan_max_deferral", "match_rate", "match_up_to", "next_bonus_deferral")  # 0.5, or 50%
+SHARES = ("home_sale_cost_rate", "retirement_success_target", "social_security_cut")  # 0.5, or 50%
 DEADLINES = ("lpfsa_claim_deadline", "dcfsa_claim_deadline")
 ADDRESS = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 PHRASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 &'.,!#-]{0,59}")
@@ -333,6 +267,45 @@ RETIRED = {
     "birth_date": "birth dates are kept under Setup, Household",
     "household_adults": "the adults are the people listed as adults under Setup, Household",
 }
+# Settings that were facts about a thing the ledger has a record of, each with where the fact is kept now. Ingest
+# carries one still found here to its record and clears it (facts.move); one it cannot carry is said.
+MOVED = {
+    "vest_rate": "the job's elections, on Pay and on Taxes",
+    "property_tax_paid": "the tax bill, on Home",
+    "bank_word": "the category's words, on Books, Categories",
+    "store_word": "the category's words, on Books, Categories",
+    "loan_split": "the loan's parts, on Home",
+    "types": "the types, on Books, Categories",
+    "owned_types": "the types, on Books, Categories",
+    "tax_care_categories": "the category's own record, on Books, Categories",
+    "tax_mortgage_interest_categories": "the category's own record, on Books, Categories",
+    "tax_property_tax_categories": "the category's own record, on Books, Categories",
+    "tax_interest_categories": "the category's own record, on Books, Categories",
+    "dcfsa_categories": "the category's own record, on Books, Categories",
+    "lpfsa_categories": "the category's own record, on Books, Categories",
+    "medical_categories": "the category's own record, on Books, Categories",
+    "out_of_pocket_categories": "the category's own record, on Books, Categories",
+    "owners": "the category's own record, on Books, Categories",
+    "retired_categories": "the category's own record, on Books, Categories",
+    "account_renamed": "the account's record, under Setup",
+    "legacy_account": "the account's record, under Setup",
+    "transfer_payee": "the account's record, under Setup",
+    "price_proxy": "the fund's record, on Investments",
+    "grant_price": "the grant's record, on Pay, Equity",
+    "alert_recipient": "the person's record, under Setup, Household",
+    "home_test_level": "the kinds of test, on Home",
+    "home_test_every": "the kinds of test, on Home",
+    "home_test_name": "the kinds of test, on Home",
+    "payplan_max_deferral": "the job's record, on Pay",
+    "match_rate": "the job's record, on Pay",
+    "match_up_to": "the job's record, on Pay",
+    "match_true_up": "the job's record, on Pay",
+    "after_tax_401k_converts_to_roth": "the job's record, on Pay, Jobs",
+    "next_bonus": "the job's record, on Pay",
+    "bonus_target": "the job's record, on Pay",
+    "next_bonus_date": "the job's record, on Pay",
+    "next_bonus_deferral": "the job's record, on Pay",
+}
 
 BANK_WORD, STORE_WORD = "bank_word:", "store_word:"
 
@@ -347,66 +320,26 @@ def words(household, prefix):
 GROUPS = {
     "Pay and withholding": (
         "target_refund",
-        "vest_rate",
         "withholding_tolerance",
-        "after_tax_401k_converts_to_roth",
-        "match_rate",
-        "match_up_to",
-        "match_true_up",
-        "next_bonus",
-        "next_bonus_date",
-        "next_bonus_deferral",
         "pay_line",
-        "payplan_max_deferral",
         "payplan_monthly_spending",
         "payplan_start_cash",
         "payroll_url",
         "benefits_url",
     ),
     "Taxes and benefits": (
-        "tax_care_categories",
-        "tax_interest_categories",
-        "tax_mortgage_interest_categories",
-        "tax_property_tax_categories",
-        "dcfsa_categories",
         "dcfsa_claim_deadline",
-        "lpfsa_categories",
         "lpfsa_claim_deadline",
         "fsa_claims_url",
         "fsa_payee_pattern",
-        "medical_categories",
         "hsa_spending_categories",
         "hsa_established",
-        "out_of_pocket_categories",
         "out_of_pocket_max",
         "wash_sale_symbols",
     ),
-    "Books": (
-        "types",
-        "owned_types",
-        "owned_from",
-        "owners",
-        "default_owner",
-        "retired_categories",
-        "bank_word",
-        "store_word",
-        "order_payee",
-        "transfer_account",
-        "transfer_payee",
-        "unpaired_transfer_guess",
-        "account_renamed",
-        "legacy_account",
-    ),
-    "Home": (
-        "loan_split",
-        "home_value_basis",
-        "home_sale_cost_rate",
-        "property_tax_paid",
-        "home_test_every",
-        "home_test_level",
-        "home_test_name",
-    ),
-    "Investments and equity": ("price_proxy", "grant_price", "equity_price_steps"),
+    "Books": ("owned_from", "default_owner", "order_payee", "transfer_account", "unpaired_transfer_guess"),
+    "Home": ("home_value_basis", "home_sale_cost_rate"),
+    "Investments and equity": ("equity_price_steps",),
     "Retirement": (
         "retirement_year",
         "retirement_strategy",
@@ -429,13 +362,13 @@ GROUPS = {
         "social_security_cut",
         "social_security_cut_from",
     ),
-    "Email and alerts": ("alert_recipient", "alert_to", "receipt_sender", "receipt_subject", "views_url"),
+    "Email and alerts": ("alert_to", "receipt_sender", "receipt_subject", "views_url"),
     "The views": ("page_order", "part_order", "group_order"),
 }
 GROUP_OF = {name: group for group, names in GROUPS.items() for name in names}
 
 
-DAY_SETTINGS = ("property_tax_paid", "hsa_established", "next_bonus_date", "owned_from")  # each value is a day
+DAY_SETTINGS = ("hsa_established", "owned_from")  # each value is a day
 
 
 def days_read(params, as_day):
@@ -508,15 +441,82 @@ def claim_deadline(params, key, plan_year):
     return None
 
 
+# What each setting's value has to be (valuekinds), or one of the kinds only a setting has (CHECKS below). A
+# value typed into the ledger is whatever the cell holds; this is what the engine holds it to before reading it.
+KIND = {
+    **{name: "number" for name in NUMBERS},
+    **{name: "share" for name in SHARES},
+    **{name: "day" for name in DAY_SETTINGS},
+    **{name: "link" for name in LINKS},
+    **{name: "deadline" for name in DEADLINES},
+    "order_payee": "pattern",
+    "fsa_payee_pattern": "pattern",
+    "transfer_account": "id",
+    "unpaired_transfer_guess": "name",
+    "default_owner": "name",
+    "group_order": "names",
+    "hsa_spending_categories": "names",
+    "retirement_leave_out": "names",
+    "home_value_basis": "name",
+    "wash_sale_symbols": "text",
+    "retirement_strategy": "text",
+    "equity_price_steps": "numbers",
+    "retirement_cagrs": "numbers",
+    "retirement_spending": "spending",
+    "page_order": "order",
+    "part_order": "order",
+    "pay_line": "pay_line",
+    "alert_to": "people",
+    "receipt_sender": "senders",
+    "receipt_subject": "subjects",
+}
+
+
+def _deadline(key, v):
+    full = ":" in key
+    ok = re.fullmatch(r"\d{4}-\d{2}-\d{2}" if full else r"\d{2}-\d{2}", v)
+    try:
+        date.fromisoformat(v if full else f"2001-{v}")
+    except ValueError:
+        ok = None
+    return "" if ok else "is not a date (YYYY-MM-DD)" if full else "is not a month and day (MM-DD)"
+
+
+# the kinds only a setting has: each (key, value) -> why it can't be used, or ""
+CHECKS = {
+    "deadline": _deadline,
+    "numbers": lambda key, v: (
+        "" if re.fullmatch(r"\s*-?\d*\.?\d+(\s*,\s*-?\d*\.?\d+)*\s*", v) else "is not numbers separated by commas"
+    ),
+    "spending": lambda key, v: (
+        ""
+        if re.fullmatch(r"\s*-?[\d,]+(\.\d+)?(\s+from\s+\d{4})?\s*(;\s*-?[\d,]+(\.\d+)?(\s+from\s+\d{4})?\s*)*", v)
+        else "is not an amount, or amounts from years (0 from 2032; 9000 from 2040)"
+    ),
+    "order": lambda key, v: (
+        ""
+        if re.fullmatch(r"[a-z0-9_:]+(\s*,\s*[a-z0-9_:]+)*", v.strip())
+        else "is not page or part names separated by commas"
+    ),
+    "pay_line": lambda key, v: "" if v.lower() in ("benefit", "saving") else "is not benefit or saving",
+    "senders": lambda key, v: sender_problem(v),
+    "subjects": lambda key, v: subject_problem(v),
+}
+
+
 def check(params):
-    """[(key, value, problem)] for each setting that is set but can't be used."""
+    """[(key, value, problem)] for each setting that is set but can't be used. A fact a record gave
+    (facts.with_records) was checked when it was recorded and is not a setting: it is passed over."""
     if params is None or params.empty:
         return []
     household = params[params["jurisdiction"].astype(str) == "household"]
+    if "source" in household.columns:
+        household = household[household["source"].astype(str) != RECORD_SOURCE]
     latest = household.drop_duplicates("key", keep="last")
+    everyone = params[params["jurisdiction"].astype(str) == "household"].drop_duplicates("key", keep="last")
     people = {
         k.partition(":")[2]
-        for k, v in household_values(latest).items()
+        for k, v in household_values(everyone).items()
         if k.startswith("alert_recipient:") and ADDRESS.fullmatch(v)
     }
     out = []
@@ -526,96 +526,19 @@ def check(params):
             continue
         if base in RETIRED:
             out.append((key, v, f"is no longer read ({RETIRED[base]}): clear it"))
-            continue
-        if base not in SETTINGS:  # a name misspelled
+        elif base in MOVED:
+            out.append((key, v, f"is kept on {MOVED[base]} now, and could not be carried there: set it there"))
+        elif base not in SETTINGS:  # a name misspelled
             out.append((key, v, "is not a setting the engine reads"))
-            continue
-        if base in ("bank_word", "store_word") and not re.fullmatch(r"[a-z][a-z0-9_]*", v):
-            out.append((key, v, "is not a category name"))
-            continue
-        if base == "alert_recipient" and not ADDRESS.fullmatch(v):
-            out.append((key, v, "is not one email address"))
-            continue
-        if base == "alert_to":
+        elif KIND[base] == "people":
             missing = [n for n in recipient_names(v) if n not in people]
             if missing:
-                out.append((key, v, f"names {missing[0]}, who has no alert_recipient address"))
-            continue
-        if base in LINKS and not v.startswith("https://"):
-            out.append((key, v, "is not an https link"))
-        elif base in NUMBERS:
-            try:
-                float(v)
-            except ValueError:
-                out.append((key, v, "is not a number"))
-        elif base == "fsa_payee_pattern":
-            try:
-                re.compile(v)
-            except re.error as e:
-                out.append((key, v, f"is not a pattern ({e})"))
-        elif base == "receipt_sender" and sender_problem(v):
-            out.append((key, v, sender_problem(v)))
-        elif base == "receipt_subject" and subject_problem(v):
-            out.append((key, v, subject_problem(v)))
-        elif base in ("account_renamed", "legacy_account") and not ACCOUNT_ID.fullmatch(v):
-            out.append((key, v, "is not an account id (lower case letters, digits and _)"))
-        elif base == "price_proxy" and not re.fullmatch(r"[A-Z0-9.:^-]{1,20}", v):
-            out.append((key, v, "is not a ticker (VFIAX, NYSEARCA:BND)"))
-        elif base == "loan_split" and not mortgage.split_parts(v):
-            out.append(
-                (
-                    key,
-                    v,
-                    "is not category=interest, category=principal and category=amount parts, with any later step as from YYYY-MM: category=amount",
-                )
-            )
-        elif base == "home_test_every" and not (v.isdigit() and 0 < int(v) <= 600):
-            out.append((key, v, "is not a number of months (1 to 600)"))
-        elif base in SHARES and not re.fullmatch(r"(0(\.\d+)?|1(\.0+)?|\d{1,2}(\.\d+)?%|100%)", v):
-            out.append((key, v, "is not a share (0.5, or 50%)"))
-        elif base == "pay_line" and v.lower() not in ("benefit", "saving"):
-            out.append((key, v, "is not benefit or saving"))
-        elif base == "match_true_up" and v.lower() not in ("yes", "no"):
-            out.append((key, v, "is not yes or no"))
-        elif base in ("page_order", "part_order") and not re.fullmatch(r"[a-z0-9_:]+(\s*,\s*[a-z0-9_:]+)*", v.strip()):
-            out.append((key, v, "is not page or part names separated by commas"))
-        elif base == "retired_categories" and not re.fullmatch(
-            r"\s*{0}(\s*,\s*{0})*\s*".format(r"[a-z][a-z0-9_]*(@\d{4}-\d{2}-\d{2})?"), v
-        ):
-            out.append((key, v, "is not category names separated by commas, each with or without @YYYY-MM-DD"))
-        elif (base in ("owned_types", "owners", "group_order") or base.startswith("tax_")) and not re.fullmatch(
-            r"\s*[a-z][a-z0-9_]*(\s*,\s*[a-z][a-z0-9_]*)*\s*", v
-        ):
-            out.append((key, v, "is not category names separated by commas"))
-        elif base == "vest_rate":
-            try:
-                date.fromisoformat(key.partition(":")[2])
-                if not 0 <= float(v) <= 100:
-                    raise ValueError
-            except ValueError:
-                out.append((key, v, "is not a rate from a day (vest_rate:YYYY-MM-DD = 0.22)"))
-        elif base == "default_owner" and not re.fullmatch(r"[a-z][a-z0-9_]*", v):
-            out.append((key, v, "is not a category name"))
-        elif base in DAY_SETTINGS:
-            try:
-                date.fromisoformat(v)
-            except ValueError:
-                out.append((key, v, "is not a date (YYYY-MM-DD)"))
-        elif base == "retirement_spending" and not re.fullmatch(
-            r"\s*-?[\d,]+(\.\d+)?(\s+from\s+\d{4})?\s*(;\s*-?[\d,]+(\.\d+)?(\s+from\s+\d{4})?\s*)*", v
-        ):
-            out.append((key, v, "is not an amount, or amounts from years (0 from 2032; 9000 from 2040)"))
-        elif base == "retirement_cagrs" and not re.fullmatch(r"\s*-?\d*\.?\d+(\s*,\s*-?\d*\.?\d+)*\s*", v):
-            out.append((key, v, "is not numbers separated by commas"))
-        elif base in DEADLINES:
-            full = ":" in key
-            ok = re.fullmatch(r"\d{4}-\d{2}-\d{2}" if full else r"\d{2}-\d{2}", v)
-            try:
-                date.fromisoformat(v if full else f"2001-{v}")
-            except ValueError:
-                ok = False
-            if not ok:
-                out.append((key, v, "is not a date (YYYY-MM-DD)" if full else "is not a month and day (MM-DD)"))
+                out.append((key, v, f"names {missing[0]}, who has no address to email"))
+        elif KIND[base] in CHECKS:
+            if why := CHECKS[KIND[base]](key, v):
+                out.append((key, v, why))
+        elif why := valuekinds.problem(KIND[base], v):
+            out.append((key, v, why))
     return out
 
 
@@ -629,5 +552,6 @@ def known(editor_rows):
     base = rows["key"].astype(str).str.split(":").str[0]
     retired = base.map(lambda b: f"No longer read: {RETIRED[b]}. Clear it." if b in RETIRED else "")
     rows["about"] = base.map(SETTINGS).fillna("").where(retired == "", retired)
+    rows["kind"] = base.map(KIND).fillna("")
     rows["group"] = rows["key"].astype(str).str.split(":").str[0].map(GROUP_OF).fillna("")
     return rows.sort_values("key").reset_index(drop=True)

@@ -210,7 +210,7 @@ def _billed(state, month, spend=None, amount=None):
 
 def loan_parts(sched, splits):
     """{(category, month): (amount, part)}: each month's scheduled interest and principal (extra principal
-    with it), under the categories a loan's loan_split setting names for them (mortgage.split_settings)."""
+    with it), under the categories a loan's parts name for them (mortgage.split_settings)."""
     out = {}
     if sched is None or sched.empty or not splits:
         return out

@@ -18,7 +18,7 @@ from typing import Any
 
 import pandas as pd
 
-from . import legacy_investments, schema, settings, sheets
+from . import facts, legacy_investments, schema, settings, sheets
 from .kinds import Frame, Session, Spreadsheet
 
 
@@ -129,7 +129,7 @@ def renamed_accounts(parameters: Frame) -> tuple[dict[str, str], list[str]]:
             continue
         out[old] = new
     if len(set(out.values())) < len(out):
-        notes.append("accounts: two account_renamed settings give the same new name: neither is used")
+        notes.append("accounts: two accounts are shown under the same name: neither name is used")
         return {}, notes
     return out, notes
 
@@ -244,12 +244,17 @@ class LedgerView:
 def read_ledger(ledger: "Spreadsheet | LedgerView", name: str) -> Frame:
     """A ledger table: as written (a replaced row left out, for the tables in STANDS), or, read through a
     LedgerView, the way its reading asks."""
+    book = ledger.ledger if isinstance(ledger, LedgerView) else ledger
+    raw = _as_kept(book, name, sheets.read_table(book, schema.table(schema.LEDGER, name)))
     if isinstance(ledger, LedgerView):
-        raw = _as_kept(name, sheets.read_table(ledger.ledger, schema.table(schema.LEDGER, name)))
         return ledger.reading.apply(name, schema.standing(name, raw))
-    return schema.standing(name, _as_kept(name, sheets.read_table(ledger, schema.table(schema.LEDGER, name))))
+    return schema.standing(name, raw)
 
 
-def _as_kept(name: str, raw: Frame) -> Frame:
-    """A table as read, a setting that is a day read as a day (settings.days_read)."""
-    return settings.days_read(raw, sheets.iso_date) if name == "parameters" else raw
+def _as_kept(book: Spreadsheet, name: str, raw: Frame) -> Frame:
+    """A table as read. The parameters are read with each setting that is a day as a day (settings.days_read),
+    and with the facts kept on records under the names the engine reads them by (facts.with_records)."""
+    if name != "parameters":
+        return raw
+    read = lambda table: sheets.read_table(book, schema.table(schema.LEDGER, table))  # noqa: E731
+    return facts.with_records(settings.days_read(raw, sheets.iso_date), read)

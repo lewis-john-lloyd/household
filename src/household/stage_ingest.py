@@ -13,8 +13,10 @@ from . import (
     backup,
     categorize,
     compute,
+    facts,
     fingerprints,
     inbox,
+    logs,
     owners,
     prices,
     schema,
@@ -157,6 +159,8 @@ def ingest_inbox(session: Session, folder_id: str, run_id: str | None = None, lo
         took = clock.lap("backup")
         say(log, f"backup: {len(manifest['tables'])} tabs to backups/ledger_{run_id}.zip ({took:.1f}s)")
         files = inbox.process(ledger, drive, folder_id, clock=clock, log=log)
+        with clock.part("records"):
+            _facts_to_records(ledger, started_at, log)
         counts: dict[str, int] = {}
         for f in files:
             counts[f["status"]] = counts.get(f["status"], 0) + 1
@@ -194,6 +198,28 @@ def ingest_inbox(session: Session, folder_id: str, run_id: str | None = None, lo
         )
     result["sheets_calls"] = sheets.calls(ledger) + sheets.calls(reports) - asked
     return result
+
+
+def _facts_to_records(ledger, at, log=print):
+    """A fact the ledger still keeps as a setting is written to the record of the thing it is about, and the
+    setting cleared, in one write (facts.move). Nothing is found on a ledger that has been through this once,
+    but a change set saved by a page from before can still bring one."""
+    read = lambda table: sheets.read_table(ledger, schema.table(schema.LEDGER, table))  # noqa: E731
+    rows, moved, left = facts.move(read, at)
+    if rows:
+        sheets.append_tables(
+            ledger,
+            [
+                (t, pd.DataFrame(found, columns=list(t.columns)))
+                for name, found in rows.items()
+                for t in [schema.table(schema.LEDGER, name)]
+            ],
+        )
+    for line in moved:
+        say(log, f"records: {line}")
+    for line in left:
+        say(log, logs.warn(f"records: {line}"))
+    return rows
 
 
 # accounts renamed by the account_renamed:<old id> setting: the ledger keeps the id each row was written with

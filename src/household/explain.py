@@ -25,7 +25,7 @@ ledger, matched by amount and date.
            order or, failing both, one item of a shipment that held several (a
            store that charges each part as it ships); a credit is one refund, of the item that cost exactly that
            much if there is one. The line takes its category from the items:
-           Whole Foods orders are food, departments map through the household's store_word settings,
+           Whole Foods orders are food, departments map through the household's store words (category_words),
            anything else is household, and a charge whose items fall in several
            categories is split by item amount. The items themselves go along
            (contents), so a view can show what a charge bought.

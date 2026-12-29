@@ -5,7 +5,7 @@ was incurred after the HSA was established, was not paid or reimbursed from anot
 as an itemized deduction, and the records can show all of that (IRS Notice 2004-50, Q&A 39). The books hold
 the payments. This module holds what else it takes: each line's papers and where it stands.
 
-A medical line is spending in one of the medical categories (the medical_categories setting; a split's part
+A medical line is spending in one of the medical categories (the categories whose record counts as medical; a split's part
 as its own line). Where it stands is a row of the ledger's medical_lines (the latest per transaction): open
 (the start: kept for the HSA), fsa (claimed from an FSA), hsa (paid back from the HSA, on reimbursed_on) or
 other (paid back or deducted some other way). Its papers are rows of medical_documents, each a link: the
@@ -87,7 +87,8 @@ DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def categories(params):
-    """The medical categories: the medical_categories setting, else CATEGORIES."""
+    """The medical categories: the ones whose record counts as medical (read as medical_categories), else
+    CATEGORIES."""
     return settings.names(params, "medical_categories") or {c.strip() for c in CATEGORIES.split(",")}
 
 

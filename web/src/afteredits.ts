@@ -178,6 +178,7 @@ interface PersonAfter {
   role: string; // adult or child
   born: string; // YYYY-MM-DD, or "" when not given
   lineItems: string[]; // the line items that are theirs alone
+  email: string; // where the weekly emails reach them, "" when they are sent none
   unrun: Unrun; // added or changed by an edit in hand
 }
 
@@ -197,6 +198,8 @@ function peopleAfter(people: Omit<PersonAfter, "unrun">[], edits: EditInHand[]):
         role: edit.role,
         born: edit.birth_date || "",
         lineItems: lineItemsOf(edit.line_items || ""),
+        // an edit that does not name the address leaves it as it stands (the ledger carries it)
+        email: edit.email !== undefined ? edit.email : out[edit.person_id] ? out[edit.person_id].email : "",
         unrun: unrunWith(out[edit.person_id] ? out[edit.person_id].unrun : "", saved),
       };
   });
@@ -382,7 +385,7 @@ function homeTestKey(property: string, test: string, date: string, location: str
 
 /**
  * A home's readings and kinds after the edits in hand: readings added, corrected and removed (home_test), and
- * a kind's level, interval and name set (the home_test_level, home_test_every and home_test_name settings).
+ * a kind's level, interval and name set (the kind's own record, home_test_kinds).
  * Every reading is judged again, and the newest of each test and place says when it is due.
  */
 function homeTestsAfter(tests: HomeTest[], kinds: HomeTestKind[], edits: EditInHand[], today: string): HomeTestsAfter {
@@ -414,28 +417,26 @@ function homeTestsAfter(tests: HomeTest[], kinds: HomeTestKind[], edits: EditInH
     }
     return k;
   };
+  // a kind's own record (home_test_kinds) goes whole: what it names of the level, the interval and the name
   for (const { edit: e, saved } of edits) {
-    if (e.kind !== "parameter") continue;
-    const at = String(e.key || "").indexOf(":");
-    if (at < 0) continue;
-    const base = e.key.slice(0, at),
-      test = e.key
-        .slice(at + 1)
-        .trim()
-        .toLowerCase(),
-      value = String(e.value ?? "").trim();
-    if (["home_test_level", "home_test_every", "home_test_name"].indexOf(base) < 0 || !AFTER_TEST.test(test)) continue;
+    if (e.kind !== "home_test_kind") continue;
+    const test = String(e.test || "")
+      .trim()
+      .toLowerCase();
+    if (!AFTER_TEST.test(test)) continue;
+    const gone = e.remove === "yes";
+    const said = (f: string) => (gone ? "" : String(e[f] ?? "").trim());
     const k = kindFor(test, saved);
-    if (base === "home_test_level") {
-      if (value === "") {
-        k.level = k.defaultLevel;
-        k.ownLevel = false;
-      } else if (!isNaN(Number(value))) {
-        k.level = Number(value);
-        k.ownLevel = true;
-      }
-    } else if (base === "home_test_every") k.every = /^\d+$/.test(value) && Number(value) > 0 ? Number(value) : k.defaultEvery;
-    else if (k.own) k.name = value || homeTestName(test);
+    const level = said("level");
+    if (level === "") {
+      k.level = k.defaultLevel;
+      k.ownLevel = false;
+    } else if (!isNaN(Number(level))) {
+      k.level = Number(level);
+      k.ownLevel = true;
+    }
+    k.every = /^\d+$/.test(said("every")) && Number(said("every")) > 0 ? Number(said("every")) : k.defaultEvery;
+    if (k.own) k.name = said("name") || homeTestName(test);
     k.unrun = unrunWith(k.unrun, saved);
   }
   const rows = new Map<string, HomeTestAfter>();
@@ -516,7 +517,7 @@ function homeTestsAfter(tests: HomeTest[], kinds: HomeTestKind[], edits: EditInH
     r.due = r.nextDue <= today.slice(0, 10);
   });
   // a reading no edit names still changes when its kind does, or a newer reading takes its place as the latest
-  const any = unrunOf(edits.filter((e) => e.edit.kind === "home_test" || e.edit.kind === "parameter"));
+  const any = unrunOf(edits.filter((e) => e.edit.kind === "home_test" || e.edit.kind === "home_test_kind"));
   standing.forEach((r) => {
     const was = engine.get(r.target);
     if (r.unrun || !was) return;

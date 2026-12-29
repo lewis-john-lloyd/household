@@ -407,13 +407,23 @@ const CHECKS: [string, string, string, string | RegExp, string][] = [
   // not the whole list (list.ts listFound)
   ["review_open_lines", "line needs a category", "lines need a category", "categories since", "review?asks=category"],
   ["review_unowned_lines", "line needs a line item", "lines need a line item", "owners:", "review?asks=owner"],
-  // a vest withheld at another rate than the election in force that day (projection.vest_rate_checks)
+  // a vest or a bonus withheld at another rate than its job's election in force that day (projection.election_checks)
   [
     "vest_rate_mismatches",
-    "vest was withheld at another rate than elected",
-    "vests were withheld at another rate than elected",
-    "vest rate:",
+    "vest or bonus was withheld at another rate than elected",
+    "vests or bonuses were withheld at another rate than elected",
+    "supplemental rate:",
     "view:equity",
+  ],
+  // a grant no record and no stub says whose it is (equity.grants): said on the grant, on Pay, Equity
+  ["grants_unowned", "grant is no one's yet", "grants are no one's yet", "grants:", "view:equity"],
+  // a name the ledger uses (an account's owner, a pay stub's person) that is not one of the household's people
+  [
+    "people_unknown",
+    "name in the ledger is not one of the household's people",
+    "names in the ledger are not among the household's people",
+    "people:",
+    "people",
   ],
   // a care line counts toward no credit until someone says whether it was so a parent could work (taxuse.py)
   [

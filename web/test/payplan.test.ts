@@ -37,7 +37,12 @@ test("the pay plan sets the front-loaded and level scenarios side by side, each 
   // each dollar goes in some months sooner front-loaded, and the same dollars go in either way
   const sooner = page.payPlanMonthsSooner(front, level);
   assert.ok(sooner > 3 && sooner < 7, String(sooner));
-  assert.equal(got.assumptions.filter((a) => a.setting === "payplan_max_deferral:alex").length, 1);
+  // what changes a row: a field of the job's own record, with whose job it is
+  const most = got.assumptions.filter((a) => a.setting === "job:max_deferral");
+  assert.deepEqual(
+    most.map((a) => [a.person, a.employer]),
+    [["alex", "Acme Widgets"]],
+  );
 });
 
 test("no plan in Reports is no plan on the page", () => {

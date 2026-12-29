@@ -7,7 +7,7 @@ order becomes order_items rows of service "target". The price is before tax
 and discounts, so each item's amount is its share of the order's total (price
 times quantity, scaled so the items add to the total, the cents left over on
 the biggest), which is what the card was charged. Clothes and shoes say so in
-their department (CLOTHES, SHOES), so the household's store_word settings can
+their department (CLOTHES, SHOES), so the household's store words can
 file them as Amazon's departments are; everything else takes the default.
 
 Only purchases linked to the account appear: online orders, and store trips

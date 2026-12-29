@@ -870,49 +870,125 @@ function planBasis(p: Row): PlanBasis {
   };
 }
 
-// The elections of the rate vests are withheld at, in date order: each from a day on (the vest_rate:<day>
-// settings), as the edits in hand leave them. The latest on or before a vest's day is the one in force
-// (projection.vest_rates). Empty until the editor's data is loaded.
+// A job's elections of the rate its supplemental pay is withheld at, in date order: each from a day on (the
+// ledger's supplemental_elections, a record each), as the edits in hand leave them. The latest on or before a
+// day is the one in force (jobs.elections). Empty until the editor's data is loaded. They are the elections of
+// the job the stubs show supplemental pay at (vestingJob); with no such job, every one on record.
 interface VestElection {
   day: string;
   rate: number;
   inHand: boolean; // staged or saved and not yet run
+  key: Row; // the record's key: person, employer, effective
 }
+
+/** The job supplemental pay is withheld at, as the stubs show it (Reports' supplemental_rates): the one whose
+ * stub is the latest. Null before any page has read the rates, or when no stub shows supplemental pay. */
+function vestingJob(): Row | null {
+  var rows = ((equityData && equityData.rates) || (taxes && taxes.rates) || []).filter(function (r) {
+    return r.source === "stub" && isDate(r.from);
+  });
+  if (!rows.length) return null;
+  var latest = rows.reduce(function (a, b) {
+    return b.from > a.from ? b : a;
+  });
+  return { person: latest.person, employer: latest.employer };
+}
+
 function vestElections(): VestElection[] {
   if (!editor) return [];
-  var keys: Record<string, boolean> = {};
-  (editor.parameters || []).forEach(function (p) {
-    if (p.key.indexOf("vest_rate:") === 0) keys[p.key] = true;
+  var job = vestingJob();
+  var ids: Record<string, boolean> = {};
+  Object.keys((editor.records || {}).election || {}).forEach(function (id) {
+    ids[id] = true;
   });
   [staged, savedEdits].forEach(function (held) {
     Object.keys(held).forEach(function (t) {
-      var e = held[t].edit as Record<string, string>;
-      if (e.kind === "parameter" && String(e.key).indexOf("vest_rate:") === 0) keys[e.key] = true;
+      if (t.indexOf("election|") === 0) ids[t.slice("election|".length)] = true;
     });
   });
-  return Object.keys(keys)
-    .map(function (key) {
-      var value = settingNow(key);
-      var rate = Number(value);
-      return {
-        day: key.slice("vest_rate:".length),
-        rate: value === "" || isNaN(rate) ? NaN : rate > 1 ? rate / 100 : rate,
-        inHand: !!edited(editTarget({ kind: "parameter", key: key })),
-      };
+  var out: VestElection[] = [];
+  Object.keys(ids).forEach(function (id) {
+    var now = recordNow("election", id);
+    var parts = id.split("|");
+    var key: Row = { person: parts[0], employer: parts.slice(1, -1).join("|"), effective: parts[parts.length - 1] };
+    if (!now || !isDate(key.effective)) return;
+    if (job && !(key.person === job.person && sameEmployer(key.employer, job.employer))) return;
+    var text = now.rate;
+    var rate = text.slice(-1) === "%" ? Number(text.slice(0, -1)) / 100 : Number(text);
+    if (text === "" || isNaN(rate)) return;
+    out.push({ day: key.effective, rate: rate, inHand: !!edited("election|" + id), key: key });
+  });
+  return out.sort(function (a, b) {
+    return a.day < b.day ? -1 : a.day > b.day ? 1 : 0;
+  });
+}
+
+/**
+ * Where the one rate supplemental pay is withheld at comes from, in words, as the plan's run found it
+ * (projection.rate_in_force): the election in force, or with none recorded what the latest stub was withheld at.
+ */
+function supplementalSource(plan: Row[]): string {
+  var mine = vestElections();
+  var inHand = mine.filter(function (m) {
+    return m.inHand;
+  });
+  if (inHand.length) return "your election from " + longDate(mine[mine.length - 1].day) + ", not yet run";
+  var from = String((plan[0] || {}).supplemental_from || "");
+  var day = from.slice(from.indexOf(" ") + 1);
+  if (from.indexOf("election ") === 0) return "your election from " + longDate(day);
+  if (from.indexOf("stub ") === 0) return "on your pay stubs since " + longDate(day);
+  return "";
+}
+
+/**
+ * The supplemental rate over time as the pay stubs show it (Reports' supplemental_rates, source "stub"), for the job
+ * whose stubs are the latest: the first day at each rate, in date order. From whichever page has read it.
+ */
+function stubRates(): { day: string; rate: number }[] {
+  var rows = ((equityData && equityData.rates) || (taxes && taxes.rates) || []).filter(function (r) {
+    return r.source === "stub" && isDate(r.from) && !isNaN(Number(r.rate));
+  });
+  if (!rows.length) return [];
+  var latest = rows.reduce(function (a, b) {
+    return b.from > a.from ? b : a;
+  });
+  return rows
+    .filter(function (r) {
+      return r.person === latest.person && r.employer === latest.employer;
     })
-    .filter(function (e) {
-      return !isNaN(e.rate) && isDate(e.day);
+    .map(function (r) {
+      return { day: r.from, rate: Number(r.rate) };
     })
     .sort(function (a, b) {
-      return a.day < b.day ? -1 : a.day > b.day ? 1 : 0;
+      return a.day < b.day ? -1 : 1;
     });
 }
 
-// The elections, with the way to make one from a day and to take one back; the next run plans with them.
+/** The rate in force as the plan's run found it: on its rows (supplemental_rate), whether or not vests are left. */
+function supplementalRan(plan: Row[]): number | null {
+  var row = plan.filter(function (p) {
+    return p.supplemental_rate !== "" && p.supplemental_rate !== undefined;
+  })[0];
+  if (row) return Number(row.supplemental_rate);
+  var ran = plan.filter(function (p) {
+    return p.vest_rate !== "" && p.vest_rate !== undefined;
+  })[0];
+  return ran ? Number(ran.vest_rate) : null; // a run from before the rows said it
+}
+
+// The elections, with the way to make one from a day and to take one back; the next run plans with them. One
+// rate for supplemental pay, a vest or a bonus alike. ranRate is said here only where no knob beside it says it.
 function vestElectionBox(ranRate: number | null, redraw: () => void, id?: string): HTMLElement {
   var box = el("div", null, "plan-setting vest-elections");
-  box.id = id || "vest-elections"; // one on Taxes' plan and one beside the vests on Pay, Equity
-  box.appendChild(el("span", "What vests are withheld at", "support"));
+  box.id = id || "vest-elections"; // one in Taxes' plan and one in Pay, Equity's card
+  // beside a knob that says the rate, this is the record behind it; alone, it says the rate too
+  box.appendChild(
+    el(
+      "span",
+      ranRate != null ? "Supplemental pay (vests, bonuses) withheld at" : "Elections on record, each from the day it starts",
+      "support",
+    ),
+  );
   if (!editor) {
     if (ranRate != null) box.appendChild(el("strong", ratePercent(ranRate) + "%", "setting-value"));
     box.appendChild(
@@ -927,13 +1003,28 @@ function vestElectionBox(ranRate: number | null, redraw: () => void, id?: string
     return box;
   }
   var mine = vestElections();
+  // the rate over time, as the pay stubs themselves show it: no one has to write that down
+  var seen = stubRates();
+  if (seen.length) {
+    var shown = el("ul", null, "stub-rates");
+    seen.forEach(function (r, n) {
+      var li = el("li");
+      li.appendChild(el("strong", ratePercent(r.rate) + "%"));
+      li.appendChild(document.createTextNode(" from " + longDate(r.day) + (n === seen.length - 1 ? ", to now" : "")));
+      li.appendChild(el("span", " on your pay stubs", "support"));
+      shown.appendChild(li);
+    });
+    box.appendChild(shown);
+  }
   if (!mine.length)
     box.appendChild(
       el(
         "p",
-        "No election is recorded yet, so the plan uses one rate from now on" +
-          (ranRate != null ? ", " + ratePercent(ranRate) + "%" : "") +
-          ". Record the rate you elected and the day it starts: each vest is then withheld at the election in force on its day, and a vest withheld at another rate is flagged.",
+        (seen.length
+          ? "The history above is read from your pay stubs, so there is nothing to keep up."
+          : "No election is recorded yet, so the rate is the one your latest supplemental stub was withheld at" +
+            (ranRate != null ? ", " + ratePercent(ranRate) + "%." : ".")) +
+          " When you change the rate at payroll, record the new rate and the day it starts: vests and bonuses from then on are planned at it before any stub shows it, and one withheld at another rate is flagged.",
         "support",
       ),
     );
@@ -941,14 +1032,16 @@ function vestElectionBox(ranRate: number | null, redraw: () => void, id?: string
   mine.forEach(function (e, n) {
     var li = el("li");
     li.appendChild(el("strong", ratePercent(e.rate) + "%"));
-    li.appendChild(document.createTextNode(" from " + e.day + (n === mine.length - 1 ? ", in force from then on" : "")));
-    var t = editTarget({ kind: "parameter", key: "vest_rate:" + e.day });
+    li.appendChild(
+      document.createTextNode(" from " + longDate(e.day) + (n === mine.length - 1 ? ", in force from then on" : "")),
+    );
+    var t = "election|" + recordId("election", e.key);
     if (e.inHand) li.appendChild(el("span", stagedText(t) ? "waiting to be saved" : "applies at the next run", "tag warn"));
     li.appendChild(
       button(
         "Remove",
         function () {
-          stageSetting("vest_rate:" + e.day, "", "the election of " + ratePercent(e.rate) + "% from " + e.day + " removed");
+          stageRecord("election", e.key, {}, "the election of " + ratePercent(e.rate) + "% from " + e.day + " removed", true);
           redraw();
         },
         "text",
@@ -957,6 +1050,19 @@ function vestElectionBox(ranRate: number | null, redraw: () => void, id?: string
     list.appendChild(li);
   });
   if (mine.length) box.appendChild(list);
+  // an election is made at a job: the one the stubs show supplemental pay at
+  var job = vestingJob();
+  if (!job) {
+    box.appendChild(
+      el(
+        "p",
+        "An election is recorded with the job it was made at. No pay stub shows a vest or a bonus yet, so there is no job to record one with.",
+        "support",
+      ),
+    );
+    return box;
+  }
+  box.appendChild(el("p", "Recorded with " + pretty(job.person) + "'s job at " + job.employer + ".", "support"));
   var form = el("form", null, "edit inline");
   var day = dateInput(today());
   day.setAttribute("aria-label", "The day the election starts");
@@ -981,7 +1087,12 @@ function vestElectionBox(ranRate: number | null, redraw: () => void, id?: string
       return;
     }
     var value = String(Math.round(pct * 100) / 10000);
-    stageSetting("vest_rate:" + day.value, value, "vests withheld at " + ratePercent(Number(value)) + "% from " + day.value);
+    stageRecord(
+      "election",
+      { person: job!.person, employer: electionEmployer(job!), effective: day.value },
+      { rate: value },
+      "supplemental pay withheld at " + ratePercent(Number(value)) + "% from " + day.value,
+    );
     redraw();
   };
   box.appendChild(form);
@@ -1003,7 +1114,8 @@ function plannedVestRate(plan: Row[]): number | null {
   var ran = plan.filter(function (p) {
     return p.vest_rate !== "" && p.vest_rate !== undefined;
   })[0];
-  return ran ? Number(ran.vest_rate) : null;
+  // the rate the vests still to come were planned at; with none left, the rate in force
+  return ran ? Number(ran.vest_rate) : supplementalRan(plan);
 }
 
 /** A rate as a percent to a hundredth of a point, the precision the plan works a rate out to: 31.25, 22. */
@@ -1035,11 +1147,41 @@ function knobRate(plan: Row[]): number | null {
   return planned;
 }
 
-// Keep a rate tried on the knob: an election of it from today (vest_rate:<today>); the next run plans with it.
+/** The employer an election of a job is recorded under: as the job's elections on record already name it, so
+ * they stay one job's; else as its stubs do. */
+function electionEmployer(job: Row): string {
+  var named = vestElections()[0];
+  return named ? named.key.employer : job.employer;
+}
+
+/** The way to keep a rate tried on the knob; where no stub shows whose job would withhold at it, why not. */
+function keepRateButton(rate: number, where: string, after: () => void): HTMLElement {
+  if (!vestingJob())
+    return el("span", "No pay stub shows a vest or a bonus yet, so there is no job to record this rate with.", "support");
+  return button(
+    "Keep " + ratePercent(rate) + "% from today",
+    function () {
+      keepVestRate(rate, where, after);
+    },
+    "tonal",
+  );
+}
+
+// Keep a rate tried on the knob: the vesting job's election of it from today; the next run plans with it.
 function keepVestRate(rate: number, where: string, after: () => void) {
   withEditor(function () {
+    var job = vestingJob();
+    if (!job) {
+      after();
+      return;
+    }
     var value = String(Math.round(rate * 10000) / 10000);
-    stageSetting("vest_rate:" + today(), value, "vests withheld at " + ratePercent(rate) + "% from " + today());
+    stageRecord(
+      "election",
+      { person: job.person, employer: electionEmployer(job), effective: today() },
+      { rate: value },
+      "supplemental pay withheld at " + ratePercent(rate) + "% from " + today(),
+    );
     after();
   }, where);
 }
@@ -1048,7 +1190,7 @@ function keepVestRate(rate: number, where: string, after: () => void) {
 // on owing, from the year so far plus the projection. The two knobs, the rate future vests are withheld at
 // and the extra a paycheck, preview here before a run: both move withholding only, so the plan's rows
 // shift in a straight line (budgetview.ts planPreview). A vest rate kept here is staged as an election from
-// today (vest_rate:<today>), and the table plans with it at once; the extra is changed at payroll.
+// today (an election of the vesting job's), and the table plans with it at once; the extra is changed at payroll.
 function planCard(plan: Row[]) {
   var card = el("article", null, "card plan");
   card.appendChild(el("h2", "Withholding for the rest of the year"));
@@ -1074,13 +1216,15 @@ function planCard(plan: Row[]) {
   var rateInput: HTMLInputElement | null = null;
   if (vestWages > 0 && planKnobs.rate != null) {
     var rateRow = el("label", null, "plan-knob");
-    rateRow.appendChild(el("span", "Vests withheld at"));
+    rateRow.appendChild(el("span", "Supplemental pay withheld at"));
     rateInput = textInput(String(ratePercent(planKnobs.rate)), "knob-input");
     rateInput.inputMode = "decimal";
-    rateInput.setAttribute("aria-label", "Rate future vests are withheld at, percent");
+    rateInput.setAttribute("aria-label", "Rate supplemental pay to come is withheld at, percent");
     rateRow.appendChild(rateInput);
     rateRow.appendChild(el("span", "%"));
     knobs.appendChild(rateRow);
+    var rateFrom = supplementalSource(plan);
+    if (rateFrom) knobs.appendChild(el("p", rateFrom, "support knob-from")); // where the rate comes from, under it
   }
   var extraInputs: Record<string, HTMLInputElement> = {};
   Object.keys(byReturn).forEach(function (name) {
@@ -1102,7 +1246,11 @@ function planCard(plan: Row[]) {
     var tryIt = el("section", null, "plan-try");
     tryIt.appendChild(el("h3", "Try your two knobs"));
     tryIt.appendChild(
-      el("p", "The rate vests are withheld at, and the extra a paycheck. The tables below plan with the rate.", "support"),
+      el(
+        "p",
+        "The one rate supplemental pay is withheld at, vests and bonuses alike, and the extra a paycheck. The tables below plan with the rate.",
+        "support",
+      ),
     );
     tryIt.appendChild(knobs);
     tryIt.appendChild(result);
@@ -1213,15 +1361,7 @@ function planCard(plan: Row[]) {
     actions.textContent = "";
     var rate = planKnobs.rate;
     if (rateInput && rate != null && Math.abs(rate - (planned == null ? -1 : planned)) > 1e-9)
-      actions.appendChild(
-        button(
-          "Keep " + ratePercent(rate) + "% for vests",
-          function () {
-            keepVestRate(rate!, "tax-plan", drawTaxes);
-          },
-          "tonal",
-        ),
-      );
+      actions.appendChild(keepRateButton(rate, "tax-plan", drawTaxes));
     var moved =
       (rateInput && rate !== planned) ||
       Object.keys(extraInputs).some(function (name) {
@@ -1335,7 +1475,7 @@ function planCard(plan: Row[]) {
             },
             "text plan-use",
           );
-          tryRate.title = "Try " + ratePercent(closing) + "% for vests above";
+          tryRate.title = "Try " + ratePercent(closing) + "% above, on the supplemental pay still to come";
           note.appendChild(document.createTextNode(notes.length ? "; " : ""));
           note.appendChild(tryRate);
         }
@@ -1368,7 +1508,7 @@ function planCard(plan: Row[]) {
     el(
       "p",
       "From the year so far plus the projection" +
-        (ranRate != null && vestWages > 0 ? ", run with future vests withheld at " + ratePercent(ranRate) + "%" : "") +
+        (ranRate != null && vestWages > 0 ? ", run with the vests still to come withheld at " + ratePercent(ranRate) + "%" : "") +
         ".",
       "support small-print",
     ),
@@ -1379,7 +1519,8 @@ function planCard(plan: Row[]) {
   refund.appendChild(el("span", "The refund it aims for", "support"));
   refund.appendChild(settingControl("target_refund", target, drawTaxes));
   settings.appendChild(refund);
-  settings.appendChild(vestElectionBox(ranRate, drawTaxes));
+  // said once: the knob above says the rate when vests are left, and this says it when none are
+  settings.appendChild(vestElectionBox(rateInput ? null : supplementalRan(plan), drawTaxes));
   card.appendChild(settings);
   card.id = "tax-plan";
   if (planScroll) {

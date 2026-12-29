@@ -41,6 +41,10 @@ interface EditorData {
   loans: Row[]; // each loan's terms (editor_loans)
   loanEvents: Row[]; // extra principal, recasts and rate changes in force (editor_loan_events)
   allocation: Row[]; // the allocation targets in force, a row a node, each with the whole tree on one line
+  // every record that stands (editor_records): records[kind][id] is the record's fields, key included; a loan's
+  // parts are under loan_split, a step a record (loan_id, from_month, parts)
+  records: Record<string, Record<string, Row>>;
+  recordHistory: Row[]; // every value a record's field has had, where more than one (kind, id, field, n, value, recorded)
 }
 
 const CHANGE_FORMAT = "household_changes";
@@ -61,7 +65,7 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
     ["pattern", "category", "effective"],
     ["precedence", "ask", "was"],
   ],
-  category: [["category"], ["group", "priority", "was"]],
+  category: [["category"], ["group", "priority", "counts_as", "offered", "retired", "was"]],
   alias: [
     ["alias", "category"],
     ["note", "was"],
@@ -96,11 +100,14 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
   ],
   person: [
     ["person_id", "name", "role"],
-    ["birth_date", "line_items", "note", "remove", "was"],
+    ["birth_date", "line_items", "email", "note", "remove", "was"],
   ],
   recipient_merge: [["key", "same_as"], []],
   looks_right: [["check", "looks_right"], []],
-  security: [["symbol", "asset_class"], ["was"]],
+  security: [
+    ["symbol", "asset_class"],
+    ["proxy", "was"],
+  ],
   estimate: [
     ["year", "key", "value"],
     ["person", "note", "was"],
@@ -128,8 +135,10 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
   // one record of a ledger table each (parsers/rowkinds.py)
   account: [
     ["account_id", "type"],
-    ["institution", "owner", "tax_treatment", "opened", "closed", "last4", "was"],
+    ["institution", "owner", "tax_treatment", "opened", "closed", "last4", "shown_as", "transfer_payee", "legacy_ids", "was"],
   ],
+  // what a loan's payment splits into from a month on (the opening step has no month); no parts takes a step back
+  loan_split: [["loan_id", "from_month", "parts"], []],
   loan: [
     ["loan_id", "originated", "principal", "rate", "term_months"],
     ["lender", "escrow", "was"],
@@ -154,15 +163,28 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
 const WAS_FIELDS: Record<string, string[]> = {
   budget_line: ["effective", "category", "account", "priority", "rule", "amount", "per", "note"],
   payee_rule: ["category", "precedence", "effective", "ask"],
-  category: ["group", "priority"],
+  category: ["group", "priority", "counts_as", "offered", "retired"],
   alias: ["category", "note"],
   parameter: ["value"],
-  security: ["name", "asset_class", "expense_ratio", "quote", "wash_group"],
+  security: ["name", "asset_class", "expense_ratio", "quote", "wash_group", "proxy"],
   estimate: ["value"],
   // a record two people can change: its `was` is the record as the page read it, null for a new one
   event: ["name", "date"],
-  person: ["name", "role", "birth_date", "line_items"],
-  account: ["institution", "owner", "type", "tax_treatment", "opened", "closed", "last4", "expected_docs", "max_gap_days"],
+  person: ["name", "role", "birth_date", "line_items", "email"],
+  account: [
+    "institution",
+    "owner",
+    "type",
+    "tax_treatment",
+    "opened",
+    "closed",
+    "last4",
+    "expected_docs",
+    "max_gap_days",
+    "shown_as",
+    "transfer_payee",
+    "legacy_ids",
+  ],
   loan: ["lender", "originated", "principal", "rate", "term_months", "escrow"],
   allocation: ["weights"],
 };
@@ -230,6 +252,140 @@ function allocationProblem(text: string): string {
   return "";
 }
 
+// What a value may be (valuekinds.py): each kind says why a value can't be used, or "". A blank value clears, and
+// is always usable (valueProblem).
+const VALUE_KINDS: Record<string, (v: string) => string> = {
+  text: (v) => (v.length <= 200 && v.indexOf("\n") < 0 ? "" : "is longer than 200 characters"),
+  day: (v) => (isDay(v) ? "" : "is not a date (YYYY-MM-DD)"),
+  month: (v) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? "" : "is not a month (YYYY-MM)"),
+  share: (v) => (/^(0(\.\d+)?|1(\.0+)?|\d{1,2}(\.\d+)?%|100%)$/.test(v) ? "" : "is not a share (0.5, or 50%)"),
+  amount: (v) => (amountOf(v) != null && (amountOf(v) as number) >= 0 ? "" : "is not an amount"),
+  number: (v) => (amountOf(v) != null ? "" : "is not a number"),
+  year: (v) => (/^(19|20)\d{2}$/.test(v) ? "" : "is not a year"),
+  whole: (v) => (/^\d+$/.test(v) && Number(v) > 0 && Number(v) <= 600 ? "" : "is not a whole number (1 to 600)"),
+  true_false: (v) => (v.toUpperCase() === "TRUE" || v.toUpperCase() === "FALSE" ? "" : "is not TRUE or FALSE"),
+  yes_no: (v) => (v.toLowerCase() === "yes" || v.toLowerCase() === "no" ? "" : "is not yes or no"),
+  name: (v) => (/^[a-z][a-z0-9_]*$/.test(v) ? "" : "is not a name (lower case letters, digits and _)"),
+  names: (v) =>
+    v.split(",").every((n) => /^[a-z][a-z0-9_]*$/.test(n.trim()))
+      ? ""
+      : "is not names separated by commas (lower case, digits, _)",
+  id: (v) => (RECORD_ID.test(v) ? "" : "is not an id (lower case letters, digits and _)"),
+  email: (v) => (EMAIL_ADDRESS.test(v) ? "" : "is not one email address"),
+  ticker: (v) => (/^[A-Z0-9.:^-]{1,20}$/.test(v) ? "" : "is not a ticker (VFIAX, NYSEARCA:BND)"),
+  pattern: (v) => {
+    try {
+      new RegExp(v);
+      return "";
+    } catch (e) {
+      return "is not a pattern";
+    }
+  },
+  link: (v) => (v.indexOf("https://") === 0 ? "" : "is not an https link"),
+};
+
+/** Why a value can't be used as a kind, or "". */
+function valueProblem(kind: string, value: string): string {
+  const v = String(value ?? "").trim();
+  return v && VALUE_KINDS[kind] ? VALUE_KINDS[kind](v) : "";
+}
+
+// A fact about a thing is kept on that thing's record (records.py): each record is a key, its fields and what
+// kind of value each holds. An edit of one gives the whole record as it should stand, and in `was` every field
+// as the page read it (null for a new record).
+interface RecordKind {
+  table: string;
+  key: Record<string, string>;
+  fields: Record<string, string>;
+  words: string;
+}
+const RECORD_KINDS: Record<string, RecordKind> = {
+  job_terms: {
+    table: "jobs",
+    key: { person: "name", employer: "text" },
+    fields: {
+      ended: "day",
+      match_rate: "share",
+      match_up_to: "share",
+      match_true_up: "yes_no",
+      max_deferral: "share",
+      bonus_target: "share",
+      next_bonus: "amount",
+      next_bonus_date: "day",
+      next_bonus_deferral: "share",
+      after_tax_to_roth: "yes_no",
+      note: "text",
+    },
+    words: "job",
+  },
+  election: {
+    table: "supplemental_elections",
+    key: { person: "name", employer: "text", effective: "day" },
+    fields: { rate: "share" },
+    words: "supplemental withholding election",
+  },
+  grant_about: {
+    table: "grants",
+    key: { grant_id: "text" },
+    fields: { person: "name", employer: "text", name: "text", grant_price: "amount", note: "text" },
+    words: "grant",
+  },
+  type: { table: "types", key: { type: "name" }, fields: { asks: "yes_no" }, words: "type" },
+  category_word: {
+    table: "category_words",
+    key: { source: "name", word: "name" },
+    fields: { category: "name" },
+    words: "word for a category",
+  },
+  home_test_kind: {
+    table: "home_test_kinds",
+    key: { test: "name" },
+    fields: { name: "text", level: "number", every: "whole" },
+    words: "kind of home test",
+  },
+  tax_paid: {
+    table: "property_tax_payments",
+    key: { property_id: "id", tax_year: "year" },
+    fields: { paid: "day" },
+    words: "property tax payment",
+  },
+};
+const WORD_SOURCES = ["bank", "store"];
+// what a category can count as (facts.COUNTS)
+const CATEGORY_COUNTS = ["dcfsa", "lpfsa", "medical", "out_of_pocket", "care", "mortgage_interest", "property_tax", "interest"];
+Object.keys(RECORD_KINDS).forEach((kind) => {
+  const r = RECORD_KINDS[kind];
+  EDIT_KINDS[kind] = [Object.keys(r.key), Object.keys(r.fields).concat(["remove", "was"])];
+  WAS_FIELDS[kind] = Object.keys(r.fields);
+});
+
+/** A record's id: its key's parts joined by |, as editor_records gives it. */
+function recordId(kind: string, edit: Edit | Row): string {
+  return Object.keys(RECORD_KINDS[kind].key)
+    .map((k) => String((edit as Row)[k] ?? ""))
+    .join("|");
+}
+
+/** [(category, part)] from "a=interest, b=50" (mortgage.pieces), or null when a piece doesn't read. */
+function splitPieces(text: string): [string, string | number][] | null {
+  const out: [string, string | number][] = [];
+  for (const piece of text.split(",")) {
+    if (!piece.trim()) continue;
+    const at = piece.indexOf("=");
+    if (at < 0) return null;
+    const category = piece.slice(0, at).trim();
+    const part = piece.slice(at + 1).trim();
+    if (!/^[a-z][a-z0-9_]*$/.test(category)) return null;
+    if (part === "interest" || part === "principal") out.push([category, part]);
+    else {
+      const amount = Number(part.replace(/,/g, ""));
+      if (part === "" || isNaN(amount) || amount < 0) return null;
+      out.push([category, Math.round(amount * 100) / 100]);
+    }
+  }
+  return out;
+}
+
 /** What is wrong with the values of an edit that is one record of a ledger table (rowkinds.py's checks). */
 function recordProblems(edit: Edit): string[] {
   const out: string[] = [];
@@ -250,7 +406,57 @@ function recordProblems(edit: Edit): string[] {
       out.push(`tax_treatment must be one of ${TAX_TREATMENTS.join(", ")}`);
     if (f("last4") && !/^[0-9]{4}$/.test(f("last4"))) out.push("last4 must be four digits");
     days(["opened", "closed"], true);
+    if (f("shown_as") && !RECORD_ID.test(f("shown_as")))
+      out.push("shown_as must be lower case letters, digits and _, a letter first");
+    if (valueProblem("pattern", f("transfer_payee"))) out.push("transfer_payee is not a pattern");
+    if (valueProblem("names", f("legacy_ids"))) out.push("legacy_ids " + valueProblem("names", f("legacy_ids")));
   }
+  const record = RECORD_KINDS[edit.kind];
+  if (record) {
+    Object.keys(record.key).forEach((k) => {
+      if (!f(k)) out.push(`${k} is empty`);
+      else if (f(k).indexOf("|") >= 0)
+        out.push(`${k} can't have a | in it`); // a record's id joins its key by |
+      else if (valueProblem(record.key[k], f(k))) out.push(`${k} ${valueProblem(record.key[k], f(k))}`);
+    });
+    Object.keys(record.fields).forEach((k) => {
+      if (valueProblem(record.fields[k], f(k))) out.push(`${k} ${valueProblem(record.fields[k], f(k))}`);
+    });
+    if (f("remove") && f("remove") !== "yes") out.push("remove must be yes");
+    if (edit.kind === "category_word" && WORD_SOURCES.indexOf(f("source")) < 0)
+      out.push(`source must be one of ${WORD_SOURCES.join(", ")}`);
+  }
+  if (edit.kind === "loan_split") {
+    if (!RECORD_ID.test(f("loan_id"))) out.push("loan_id must be lower case letters, digits and _, a letter first");
+    if (valueProblem("month", f("from_month"))) out.push("from_month " + valueProblem("month", f("from_month")));
+    if (!f("parts")) {
+      if (!f("from_month")) out.push("the opening split can be changed, not taken back");
+    } else {
+      const parts = splitPieces(f("parts"));
+      if (parts == null) out.push("parts must be category=interest, category=principal or category=amount, separated by commas");
+      else {
+        const roles = parts
+          .filter((p) => typeof p[1] === "string")
+          .map((p) => p[1])
+          .sort()
+          .join(",");
+        if (!f("from_month") && roles !== "interest,principal")
+          out.push("the opening split names interest and principal once each");
+        if (f("from_month") && roles) out.push("a later step gives the escrow parts alone");
+      }
+    }
+  }
+  if (edit.kind === "category") {
+    const unknown = f("counts_as")
+      .split(",")
+      .map((t) => t.trim().toLowerCase())
+      .filter((t) => t && CATEGORY_COUNTS.indexOf(t) < 0);
+    if (unknown.length) out.push(`counts_as ${JSON.stringify(unknown[0])} is not one of ${CATEGORY_COUNTS.join(", ")}`);
+    if (["", "yes", "no"].indexOf(f("offered")) < 0) out.push("offered must be yes, no or empty");
+    if (valueProblem("day", f("retired"))) out.push("retired " + valueProblem("day", f("retired")));
+  }
+  if (edit.kind === "security" && valueProblem("ticker", f("proxy"))) out.push("proxy " + valueProblem("ticker", f("proxy")));
+  if (edit.kind === "person" && valueProblem("email", f("email"))) out.push("email " + valueProblem("email", f("email")));
   if (edit.kind === "loan") {
     if (!RECORD_ID.test(f("loan_id"))) out.push("loan_id must be lower case letters, digits and _, a letter first");
     days(["originated"], false);
@@ -305,6 +511,16 @@ function recordProblems(edit: Edit): string[] {
       }
     }
   }
+  return out;
+}
+
+/** editor_records' rows (kind, id, field, value) as {kind: {id: {field: value}}}. */
+function recordsByKind(rows: Row[]): Record<string, Record<string, Row>> {
+  const out: Record<string, Record<string, Row>> = {};
+  rows.forEach((r) => {
+    const of = (out[r.kind] = out[r.kind] || {});
+    (of[r.id] = of[r.id] || {})[r.field] = r.value;
+  });
   return out;
 }
 
@@ -369,6 +585,8 @@ function editorData(tabs: Record<string, unknown[][]>): EditorData {
     loans: drop(tab("editor_loans")),
     loanEvents: drop(tab("editor_loan_events")),
     allocation: drop(tab("editor_allocation")),
+    records: recordsByKind(tab("editor_records")),
+    recordHistory: drop(tab("editor_record_history")),
   };
 }
 
@@ -397,14 +615,6 @@ function editProblems(edit: Edit): string[] {
   // the value checks ingest makes that an editor could get wrong: caught here, they don't refuse a whole save
   if (MERCHANT_KINDS.indexOf(edit.kind) >= 0 && edit.key === "") out.push("key is empty");
   if (edit.kind === "looks_right" && edit.check === "") out.push("check is empty");
-  if (
-    edit.kind === "parameter" &&
-    typeof edit.key === "string" &&
-    edit.key.indexOf("alert_recipient:") === 0 &&
-    edit.value &&
-    !EMAIL_ADDRESS.test(String(edit.value))
-  )
-    out.push(`value ${JSON.stringify(edit.value)}: an alert recipient is one email address`);
   if (edit.kind === "event") {
     if (!EVENT_ID.test(String(edit.event_id ?? ""))) out.push("event_id must be lower case letters, digits, - and _");
     if (!String(edit.name ?? "").trim()) out.push("name is empty");
@@ -593,7 +803,10 @@ function editTarget(edit: Edit): string {
       return "allocation";
     case "grant":
       return `grant|${f("grant_id")}`;
+    case "loan_split":
+      return `loan_split|${f("loan_id")}|${f("from_month")}`;
     default:
+      if (RECORD_KINDS[edit.kind]) return `${edit.kind}|${recordId(edit.kind, edit)}`;
       return `${edit.kind}|${JSON.stringify(edit)}`;
   }
 }

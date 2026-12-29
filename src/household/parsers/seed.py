@@ -62,7 +62,7 @@ KEYS = {
 
 
 # columns a table gained at its end since seed files for it were first written: a seed may leave them out
-LATER_COLUMNS = {"improvements": 1}
+LATER_COLUMNS = {"improvements": 1, "accounts": 3, "categories": 3, "securities": 1, "people": 1}
 
 
 def _table(text):
@@ -82,8 +82,9 @@ def parse(text: str) -> Result:
     table = _table(text)
     df = pd.DataFrame(list(csv.DictReader(io.StringIO(text.lstrip("﻿")))), dtype=str).fillna("")
     df = df.apply(lambda c: c.str.strip())
+    carried = schema.CARRIED.get(table.name, ([], ()))[1]  # left out, these keep what the ledger has (inbox)
     for column in table.columns:  # a column the table gained later, left out of an older seed
-        if column not in df.columns:
+        if column not in df.columns and column not in carried:
             df[column] = ""
     keys = KEYS.get(table.name, [table.columns[0]])
     repeated = df.duplicated(keys)

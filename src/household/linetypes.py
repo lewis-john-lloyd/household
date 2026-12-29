@@ -5,7 +5,7 @@ most one. The types are a short flat list the household keeps:
 
   the asking types    owned_types: a line of one is asked which budget line it belongs to (owners.py). Each is
                       also a category, since that is how a merchant comes to be of that type
-  the other types     the types setting, names separated by commas: they only describe
+  the other types     the rest of the ledger's types records: they only describe
 
 A line of an asking type has its type from how it was categorized (type_by "asked"). Any other line gets one
 from the first of these that names a type on the list:

@@ -7,13 +7,20 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from household import payplan, taxdata, withholding
+from household import payplan, records, taxdata, withholding
 from household.payplan import Job, Lot
 from test_nudges import params
 from test_projection import stubs_through, vest_stub
 
 YEAR, LAW = 2027, 2026
 DATES = tuple((date(2027, 1, 8) + timedelta(days=14 * n)).isoformat() for n in range(26))
+
+
+def terms(person="alex", employer="Acme Widgets", **fields):
+    """The ledger's jobs table with one job's record: what no stub says of it."""
+    record = records.RECORDS["job_terms"]
+    edit = {"person": person, "employer": employer, **fields}
+    return pd.DataFrame([records.row(record, edit, "2026-12-01T00:00:00+00:00")], columns=list(record.columns))
 
 
 def job(**more):
@@ -28,8 +35,28 @@ def job(**more):
         pay_dates=DATES,
         limit=14_300.0,
         match_rate=0.5,
+        max_share=0.75,  # this plan's own limit; with none set a paycheck can all be deferred (the test below)
     )
     return Job(**(base | more))
+
+
+def test_with_no_limit_of_the_plans_a_paycheck_defers_all_it_can_spare():
+    # all of a paycheck but its benefits and the payroll taxes that must still be paid from it
+    whole = job(max_share=payplan.MAX_SHARE)
+    assert payplan.MAX_SHARE == 1.0
+    assert payplan.most(whole, "paycheck", 4_000.0) == round(4_000 - 300 - payplan.FICA_MOST * 3_800, 2)
+    # extra withholding asked for on the W-4 comes out of it too
+    assert payplan.most(payplan.replace(whole, step4c=100.0), "paycheck", 4_000.0) == round(
+        3_700 - 100 - payplan.FICA_MOST * 3_800, 2
+    )
+    # a bonus carries no benefits: all of it but the payroll taxes
+    assert payplan.most(whole, "bonus", 10_000.0) == round(10_000 * (1 - payplan.FICA_MOST), 2)
+    # the plan's own share still holds when it is the smaller, and nothing is deferred from a paycheck with none to spare
+    assert payplan.most(job(), "paycheck", 4_000.0) == 3_000
+    assert payplan.most(payplan.replace(whole, other=5_000.0), "paycheck", 4_000.0) == 0
+    front = payplan.deferrals(whole, "front")
+    assert [d for *_, d in front[:5]] == [3_375.1, 3_375.1, 3_375.1, 3_375.1, 799.6]  # the limit in five paychecks
+    assert round(sum(d for *_, d in front), 2) == 14_300
 
 
 def test_front_loading_defers_all_the_plan_allows_until_the_limit_and_level_spreads_it():
@@ -164,13 +191,9 @@ def test_the_plan_is_built_from_each_adults_latest_paycheck_and_says_everything_
             {"symbol": "ELSE", "acquired": "2026-06-01", "shares": 9, "basis": 9},
         ]
     )
-    set_ = params(
-        match_true_up__alex="yes",
-        payplan_max_deferral__alex="50%",
-        next_bonus__alex="2000",
-        next_bonus_deferral__alex="1",
-    )
-    pay, by_month, said, assumed, notes = payplan.build(stubs, set_, vests, lots, {"ACME"}, 36_000.0)
+    set_ = params()
+    kept = terms(match_true_up="yes", max_deferral="50%", next_bonus="2000", next_bonus_deferral="1")
+    pay, by_month, said, assumed, notes = payplan.build(stubs, set_, vests, lots, {"ACME"}, 36_000.0, job_rows=kept)
     assert notes == [] and set(pay["person"]) == {"alex"}
     checks = pay[(pay["scenario"] == "front") & (pay["kind"] == "paycheck")]
     assert len(checks) == 27 and checks.iloc[0]["date"] == "2027-01-01"  # every two weeks on from the latest
@@ -180,14 +203,26 @@ def test_the_plan_is_built_from_each_adults_latest_paycheck_and_says_everything_
     assert a[("law_year", "")]["value"] == 2026  # 2027's law is not on file: said, not hidden
     assert a[("limit", "alex")]["value"] == taxdata.PLAN_LIMITS[2027]["elective_deferral_402g"]
     assert "Notice 2026-66, page 1" in a[("limit", "alex")]["about"]
-    assert (a[("max_share", "alex")]["value"], a[("max_share", "alex")]["setting"]) == (
-        0.5,
-        "payplan_max_deferral:alex",
-    )
-    assert a[("match_rate", "alex")]["value"] == 0  # the stubs show no match, and no setting gives one
+    # what the plan takes from the job's record names the field that changes it, and whose job it is
+    most = a[("max_share", "alex")]
+    assert (most["value"], most["setting"], most["employer"]) == (0.5, "job:max_deferral", "Acme Widgets")
+    assert a[("match_rate", "alex")]["value"] == 0  # the stubs show no match, and the job's record gives none
+    assert a[("match_rate", "alex")]["about"].endswith("as the paycheck of 2026-12-04 has it")
     assert a[("match_true_up", "alex")]["value"] == "yes"
     assert (a[("spending", "")]["value"], a[("shares_held", "")]["value"], a[("price", "")]["value"]) == (3_000, 40, 50)
     assert by_month[by_month["scenario"] == "front"]["vest_shares"].sum() > 10  # two vests, less the shares withheld
+    # with no limit of the plan's set, all of a paycheck can go; and the budget, when there is one, is the spending
+    free = terms(bonus_target="20%")
+    _, _, _, loose, _ = payplan.build(stubs, set_, vests, lots, {"ACME"}, 36_000.0, budget_month=2_500.0, job_rows=free)
+    b = {(r["key"], r["person"]): r for r in loose.to_dict("records")}
+    assert b[("max_share", "alex")]["value"] == 1.0
+    assert "all of it, unless the plan's own limit is set" in b[("max_share", "alex")]["about"]
+    assert b[("spending", "")]["value"] == 2_500
+    assert b[("spending", "")]["about"].startswith("What the household spends a month: the budget's targets")
+    assert "the last 12 full months spent 3,000 a month" in b[("spending", "")]["about"]
+    # a target bonus, with no amount set: its share of a year's base pay, on the usual day
+    assert b[("bonus", "alex")]["value"] == 0.2 * 5_000 * 26
+    assert "20% of a year's base pay, the job's target" in b[("bonus", "alex")]["about"]
     # nothing to plan from, nothing planned
     assert payplan.build(None, set_)[0].empty
     assert payplan.jobs_from(stubs, set_, 2029) == ([], [], ["pay plan: no retirement plan limits on file for 2029"])
@@ -210,27 +245,53 @@ def fixture_case():
     pay, by_month, said = payplan.plan(YEAR, LAW, [alex, sam], held, 100.0, 6_000.0)
     assumed = pd.DataFrame(
         [
-            [YEAR, "law_year", "", LAW, "", "Withholding is worked out under 2026's law: 2027's is not on file yet."],
-            [YEAR, "limit", "alex", 14_300.0, "", "The 2027 limit on elective deferrals, made up for this fixture."],
+            [
+                YEAR,
+                "law_year",
+                "",
+                "",
+                LAW,
+                "",
+                "Withholding is worked out under 2026's law: 2027's is not on file yet.",
+            ],
+            [
+                YEAR,
+                "limit",
+                "alex",
+                "Acme Widgets",
+                14_300.0,
+                "",
+                "The 2027 limit on elective deferrals, made up for this fixture.",
+            ],
             [
                 YEAR,
                 "max_share",
                 "alex",
+                "Acme Widgets",
                 0.75,
-                "payplan_max_deferral:alex",
+                "job:max_deferral",
                 "The most of a paycheck the plan lets be deferred",
             ],
-            [YEAR, "match_true_up", "sam", "yes", "match_true_up:sam", "Whether the plan makes up a match missed"],
+            [
+                YEAR,
+                "match_true_up",
+                "sam",
+                "Acme Widgets",
+                "yes",
+                "job:match_true_up",
+                "Whether the plan makes up a match missed",
+            ],
             [
                 YEAR,
                 "bonus",
                 "alex",
+                "Acme Widgets",
                 5_720.0,
-                "next_bonus:alex",
+                "job:next_bonus",
                 "Paid 2027-03-15, half of it deferred in the level plan",
             ],
-            [YEAR, "spending", "", 6_000.0, "payplan_monthly_spending", "What the household spends a month"],
-            [YEAR, "sales", "", "", "", "Shares are sold on the 15th of a month the paychecks fall short."],
+            [YEAR, "spending", "", "", 6_000.0, "payplan_monthly_spending", "What the household spends a month"],
+            [YEAR, "sales", "", "", "", "", "Shares are sold on the 15th of a month the paychecks fall short."],
         ],
         columns=payplan.ASSUMPTION_COLUMNS,
     )
@@ -252,3 +313,80 @@ def test_the_fixture_the_views_draw_the_plan_from_is_the_engines():
 
 if __name__ == "__main__":
     FIXTURE.write_text(json.dumps(fixture_case(), indent=1) + "\n")
+
+
+def test_a_job_whose_stubs_are_late_is_planned_while_its_pay_still_arrives():
+    # sam's stubs stop in the autumn; alex's run to the year's end
+    sam = stubs_through(20).assign(person="sam", employer="Blue Pump Fuel")
+    sam["stub_id"] = "s" + sam["stub_id"].astype(str)
+    stubs = pd.concat([stubs_through(25), sam], ignore_index=True)
+    last = str(sam["pay_date"].max())[:10]
+    # with nothing to say the pay goes on, a job silent this long is taken to have ended
+    jobs, _, notes = payplan.jobs_from(stubs, params(), 2027)
+    assert [j.person for j in jobs] == ["alex"]
+    assert notes == ["pay plan: sam at Blue Pump Fuel is left out (the job ended, or its paychecks stopped)"]
+    # a pay deposit since the last stub, with no stub: the job goes on, planned from the stub there is
+    jobs, _, notes = payplan.jobs_from(stubs, params(), 2027, paid_after={"sam": "2026-12-11"})
+    assert sorted(j.person for j in jobs) == ["alex", "sam"]
+    assert notes == [
+        f"pay plan: sam at Blue Pump Fuel is planned from the stub of {last}: pay has arrived since (2026-12-11) "
+        "with no stub, so the job goes on and its newer stubs are missing"
+    ]
+    # a deposit from before the last stub says nothing, and an older job of the same person is not brought back
+    assert [j.person for j in payplan.jobs_from(stubs, params(), 2027, paid_after={"sam": last})[0]] == ["alex"]
+    old = stubs_through(4).assign(person="sam", employer="Quill & Ink")
+    old["stub_id"] = "q" + old["stub_id"].astype(str)
+    both = pd.concat([stubs, old], ignore_index=True)
+    jobs, _, _ = payplan.jobs_from(both, params(), 2027, paid_after={"sam": "2026-12-11"})
+    assert sorted((j.person, j.employer) for j in jobs) == [("alex", "Acme"), ("sam", "Blue Pump Fuel")]
+
+
+def test_the_match_is_read_from_the_latest_paycheck_that_deferred_anything():
+    # the limit is reached in the autumn: the paychecks after it defer nothing, and say nothing of the match
+    from test_projection import regular
+
+    rows = []
+    for n, day in enumerate(("2026-10-02", "2026-10-16", "2026-10-30", "2026-11-13"), start=1):
+        deferring = n <= 2
+        stub = regular(day, str(n), k401=300.0 if deferring else 0.0, pretax=500.0 if deferring else 200.0)
+        if deferring:
+            stub.append(
+                {**stub[0], "line_item": "401k Match", "kind": "employer", "amount": 150.0, "ytd_amount": 150.0 * n}
+            )
+        rows += stub
+    stubs = pd.DataFrame(rows)
+    _, said, _ = payplan.jobs_from(stubs, params(), 2027)
+    match = next(r for r in said if r["key"] == "match_rate")
+    assert (match["value"], match["about"]) == (
+        0.5,
+        "What the employer adds for each dollar deferred: as the paycheck of 2026-10-16 has it",
+    )
+    # the job's own record still says it over the stubs, and a job that never deferred has no match to read
+    _, said, _ = payplan.jobs_from(stubs, params(), 2027, job_rows=terms(match_rate="1"))
+    assert next(r for r in said if r["key"] == "match_rate")["value"] == 1.0
+    none = pd.DataFrame([r for n in (1, 2) for r in regular(f"2026-11-{13 + n}", str(n), k401=0.0, pretax=200.0)])
+    _, said, _ = payplan.jobs_from(none, params(), 2027)
+    assert next(r for r in said if r["key"] == "match_rate")["about"].endswith("no paycheck with a deferral says")
+
+
+def test_a_jobs_own_record_says_whether_it_goes_on_and_is_read_for_that_job_alone():
+    sam = stubs_through(20).assign(person="sam", employer="Blue Pump Fuel")
+    sam["stub_id"] = "s" + sam["stub_id"].astype(str)
+    stubs = pd.concat([stubs_through(25), sam], ignore_index=True)
+    last = str(sam["pay_date"].max())[:10]
+    # a record with no end keeps a job whose stubs are late, with no deposit needed to say so
+    kept = terms("sam", "Blue Pump Fuel", match_rate="1")
+    jobs, said, notes = payplan.jobs_from(stubs, params(), 2027, job_rows=kept)
+    assert [j.person for j in jobs] == ["alex", "sam"]
+    assert notes == [
+        f"pay plan: sam at Blue Pump Fuel is planned from the stub of {last}: the job's record gives it no end, "
+        "so it goes on; its newer stubs are missing"
+    ]
+    # the match on sam's record is sam's job's: alex's is still read from alex's own stubs
+    match = {(r["person"], r["employer"]): r["value"] for r in said if r["key"] == "match_rate"}
+    assert match[("sam", "Blue Pump Fuel")] == 1.0 and match[("alex", "Acme")] != 1.0  # alex's, as the stubs name it
+    # an end on the record takes the job out, whatever arrives after
+    ended = terms("sam", "Blue Pump Fuel", ended=last)
+    jobs, _, notes = payplan.jobs_from(stubs, params(), 2027, job_rows=ended, paid_after={"sam": "2026-12-11"})
+    assert [j.person for j in jobs] == ["alex"]
+    assert notes == ["pay plan: sam at Blue Pump Fuel is left out (the job ended, or its paychecks stopped)"]

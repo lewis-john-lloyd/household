@@ -31,9 +31,9 @@ PEOPLE = table(
 def test_the_latest_row_for_a_person_stands_adults_first_and_a_removed_one_is_gone():
     got = people.in_force(PEOPLE)
     assert got.values.tolist() == [
-        ["partner", "Partner", "adult", "1970-01-01", ""],
-        ["alex", "Alex", "adult", "", ""],
-        ["sam", "Sam", "child", "2001-02-03", "kids, hobby"],
+        ["partner", "Partner", "adult", "1970-01-01", "", ""],
+        ["alex", "Alex", "adult", "", "", ""],
+        ["sam", "Sam", "child", "2001-02-03", "kids, hobby", ""],
     ]
     assert people.whose(got) == {"kids": "sam", "hobby": "sam"}
     gone = people.in_force(table(person("alex", "adult"), person("alex", "adult", removed="TRUE", recorded_at="2")))
@@ -65,3 +65,28 @@ def test_what_cannot_be_used_is_said():
         "Alex's line item media is not a category",
         "Alex and Partner both have the line item hobby: it can be one person's",
     ]
+
+
+def test_a_name_the_ledger_uses_is_one_of_the_households_people_and_a_birth_date_is_said_once():
+    folks = people.in_force(
+        table(person("alex", "adult", birth_date="1970-06-01"), person("partner", "adult", birth_date="1970-01-01"))
+    )
+    accounts = pd.DataFrame({"owner": ["alex", "joint", "", "sam", "Sam"]})
+    homes = pd.DataFrame({"owner": ["joint"]})
+    stubs = pd.DataFrame({"person": ["alex", "alex", "kit"]})
+    statements = pd.DataFrame(
+        {
+            "person": ["alex", "alex", "partner"],
+            "birth_date": ["1970-06-01", "1970-06-02", "1970-01-01"],
+            "as_of": ["1", "2", "1"],
+        }
+    )
+    assert people.unknown(folks, accounts, homes, stubs, statements) == [
+        "2 accounts owned by sam, who is not among the household's people: add them under Setup, Household",
+        "pay stubs for kit, who is not among the household's people: add them under Setup, Household",
+        "alex's birth date is 1970-06-01 under Setup, Household and 1970-06-02 on their Social Security statement: "
+        "one of them is wrong",
+    ]
+    # with no one listed there is no list to hold a name against, and nothing given is nothing found
+    assert people.unknown(people.in_force(None), accounts, homes, stubs, statements) == []
+    assert people.unknown(folks) == []

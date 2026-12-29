@@ -360,6 +360,43 @@ def test_the_household_is_read_from_the_ledger():
     assert {"people", "today", "saving", "spending", "changes", "returns", "law"} <= set(assume["section"])
 
 
+def test_spending_starts_from_the_budget_where_there_is_one_and_from_what_was_spent_where_there_is_not():
+    accounts, values, activity, lots, actuals, categories, statements, estimates, earnings = ledger_frames()
+    categories = pd.concat(
+        [categories, pd.DataFrame([{"category": "hobby", "group": "family"}, {"category": "taxes", "group": "taxes"}])]
+    )
+    actuals = pd.concat(
+        [actuals, pd.DataFrame([{"month": "2026-06", "category": "hobby", "spend": 90}])], ignore_index=True
+    )
+    # the budget covers two months of the year so far: food at 8 a month, pay and taxes that are not spending
+    targets = pd.DataFrame(
+        [
+            {"month": m, "category": c, "target": t}
+            for m in ("2026-01", "2026-02")
+            for c, t in (("food", 8), ("pay", -90), ("taxes", 30), ("brokerage", 20))
+        ]
+        + [{"month": "2025-12", "category": "food", "target": 50}]  # another year's budget is not this one's
+    )
+    groups = dict(zip(categories["category"], categories["group"]))
+    assert R.ledger.budget_year(targets, groups, "2026") == {"food": 96}
+    assert R.ledger.budget_year(None, groups, "2026") == R.ledger.budget_year(targets, groups, "2024") == {}
+    args = (("alex", "sam"), statements, estimates, earnings, accounts, values, activity, lots, actuals, categories)
+    h, _, assume = R.build(
+        params(), *args, None, None, 0.6, "2026-11-01", births={"sam": "1982-02-01"}, targets=targets
+    )
+    said = assume[assume["section"] == "spending"].set_index("key")
+    # food at the budget's 96 a year, not the 120 it spent; the hobby, which the budget does not plan, as spent
+    assert h.spending[2030] == pytest.approx(96 + 90 * 12 / 10)  # ten full months of the year so far
+    assert (said.at["food", "value"], said.at["food", "source"]) == (
+        96,
+        "the budget's targets for the year; 2026-01 to 2026-10 spent 120",
+    )
+    assert said.at["hobby", "source"].startswith("actual, 2026-01 to 2026-10; the budget has no target for it")
+    # with no budget the plan reads as it always did
+    bare, _, _ = R.build(params(), *args, None, None, 0.6, "2026-11-01", births={"sam": "1982-02-01"})
+    assert bare.spending[2030] == pytest.approx(10 * 12 + 90 * 12 / 10)
+
+
 def test_without_a_birth_date_there_is_no_plan():
     accounts, values, activity, lots, actuals, categories, statements, estimates, earnings = ledger_frames()
     h, notes, _ = R.build(

@@ -195,6 +195,8 @@ function settingControl(key: string, shown: string | null, after?: () => void): 
           // the setting as stored when it is (an assumption may show it in words); else what the page shows
           var value = textInput(e || !known || known.source === "not set" ? now || "" : known.value, "");
           value.setAttribute("aria-label", key);
+          var wrong = el("span", "", "error");
+          wrong.setAttribute("role", "alert");
           box.appendChild(value);
           box.appendChild(
             button(
@@ -203,6 +205,11 @@ function settingControl(key: string, shown: string | null, after?: () => void): 
                 var v = value.value.trim();
                 if (v === (now == null && known ? known.value : now)) {
                   draw();
+                  return;
+                }
+                var why = settingProblem(key, v);
+                if (why) {
+                  wrong.textContent = "That " + why + ".";
                   return;
                 }
                 stage(
@@ -233,6 +240,7 @@ function settingControl(key: string, shown: string | null, after?: () => void): 
               ),
             );
           box.appendChild(button("Cancel", draw, "text"));
+          box.appendChild(wrong);
           var history = settingHistory(key); // what it was before, so a change can be checked or put back
           if (history) box.appendChild(history);
           value.focus();

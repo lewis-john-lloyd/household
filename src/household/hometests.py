@@ -44,7 +44,7 @@ class Kind:
     says: str = ""  # what the level is and who says so
     source: str = ""
     every_found: int | None = None  # months between tests once a reading has found any of it
-    own_level: bool = False  # the level is the household's (a home_test_level setting), not the kind's own
+    own_level: bool = False  # the level is the household's (on the kind's own record), not the kind's own
     checked: str = ""  # the day the figures were last read against the source
 
 

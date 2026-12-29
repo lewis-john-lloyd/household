@@ -6,9 +6,18 @@ from household import nudges, settings
 
 
 def params(**values):
+    """The parameters as the engine reads them: the settings, and under their old names the facts kept on
+    records (facts.with_records), marked as the records' so they are read and not taken for settings."""
+    source = lambda key: settings.RECORD_SOURCE if key.split(":")[0] in settings.MOVED else "t"  # noqa: E731
     return pd.DataFrame(
         [
-            {"year": "", "jurisdiction": "household", "key": k.replace("__", ":"), "value": v, "source": "t"}
+            {
+                "year": "",
+                "jurisdiction": "household",
+                "key": k.replace("__", ":"),
+                "value": v,
+                "source": source(k.replace("__", ":")),
+            }
             for k, v in values.items()
         ],
         columns=["year", "jurisdiction", "key", "value", "source"],
@@ -584,10 +593,7 @@ def test_each_alert_goes_to_the_people_alert_to_names_or_to_no_one():
     left = [key for key, _, _ in nudges.unassigned(rows)]
     assert "budget_checks" in left and "recurring" not in left and "review" not in left
     problems = {k: why for k, _, why in settings.check(p)}
-    assert problems == {
-        "alert_recipient:partner": "is not one email address",
-        "alert_to:budget_checks": "names partner, who has no alert_recipient address",
-    }
+    assert problems == {"alert_to:budget_checks": "names partner, who has no address to email"}
 
 
 def test_a_home_test_over_its_level_or_due_again_and_medical_lines_without_papers_are_alerts():

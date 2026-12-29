@@ -62,6 +62,16 @@ what it waited.
 The ledger's date columns are read as days either way (`sheets.iso_date`), and so are the settings whose value is
 a day (`settings.DAY_SETTINGS`). A setting the engine cannot use is a warning.
 
+**Settings and records.** A setting is a `parameters` row: something the household chose, or what a plan supposes.
+A fact about a thing the ledger has a record of (a job, a grant, an account, a category, a person, a fund, a loan, a
+tax bill, a kind of home test) is kept on that thing's record instead (`records.py` lists the records and the kind
+of value each field holds; `valuekinds.py` is the one list of kinds, which every setting has too). Most of the
+engine still asks for such a fact by the setting name it once had: `ledgerio.read_ledger` adds the records' facts
+to the parameters as they are read (`facts.with_records`), marked so the settings list and the settings check pass
+them over, and nothing writes them down. Every ingest carries a fact still found as a setting to its record and
+clears the setting in one write (`facts.move`). A ledger table that gained columns at its end takes them in its
+header, its rows left alone (`sheets.ensure_tables`). Decision 30 in [decisions.md](decisions.md) has the reasons.
+
 The rest of the package is the domain: categorization, budget, flows, investments, lots and wash sales,
 taxes by year and state, mortgage, homes. Each takes frames read from the ledger and returns frames for
 Reports, so it can be tested without Google.

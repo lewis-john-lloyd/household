@@ -56,6 +56,240 @@ function parameterWas(key: string, ledger: { value: string } | null): { value: s
   return saved ? { value: String((saved.edit as Record<string, string>).value) } : ledger;
 }
 
+// --- records: a fact about a thing is kept on that thing's record (records.py), and edited there whole ---
+
+/** Whether two names are one employer: one's first word is a word of the other (jobs.same_employer). */
+function sameEmployer(a: string, b: string): boolean {
+  var words = function (name: string) {
+    return String(name)
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]/g, " ")
+      .split(" ")
+      .filter(Boolean);
+  };
+  var wa = words(a),
+    wb = words(b);
+  return wa.length > 0 && wb.length > 0 && (wb.indexOf(wa[0]) >= 0 || wa.indexOf(wb[0]) >= 0);
+}
+
+/** A record's fields as the ledger has them (editor_records), or null when it has none. */
+function recordStored(kind: string, id: string): Row | null {
+  var of = editor && editor.records ? editor.records[kind] : null;
+  return (of && of[id]) || null;
+}
+
+/** Every field of a record's kind, from a row that may leave some out. */
+function recordFields(kind: string, from: Row | Record<string, unknown> | null): Row {
+  var out: Row = {};
+  Object.keys(RECORD_KINDS[kind].fields).forEach(function (f) {
+    out[f] = String((from && (from as Row)[f]) || "").trim();
+  });
+  return out;
+}
+
+/** A record as it will be: the staged or saved edit of it, else the ledger's; null when there is none, or it
+ * is taken out. */
+function recordNow(kind: string, id: string): Row | null {
+  var e = edited(kind + "|" + id);
+  if (e) return (e.edit as Row).remove === "yes" ? null : recordFields(kind, e.edit as Row);
+  var stored = recordStored(kind, id);
+  return stored ? recordFields(kind, stored) : null;
+}
+
+/** What an edit of a record replaces, for ingest to check that nothing changed under it: what a saved change
+ * waiting for a run leaves (ingest applies the change sets in order), else the ledger's; null when neither. */
+function recordWas(kind: string, id: string): Row | null {
+  var saved = savedEdits[kind + "|" + id];
+  if (saved) return (saved.edit as Row).remove === "yes" ? null : recordFields(kind, saved.edit as Row);
+  var stored = recordStored(kind, id);
+  return stored ? recordFields(kind, stored) : null;
+}
+
+/** One field of a record as it will be, "" when it is not set. */
+function fieldNow(kind: string, key: Row, field: string): string {
+  var now = recordNow(kind, recordId(kind, key));
+  return now ? now[field] || "" : "";
+}
+
+/** Whether a field of a record rests on a change no run has applied: staged, saved, or "" for neither. */
+function fieldUnrun(kind: string, key: Row, field: string): Unrun {
+  var id = recordId(kind, key);
+  var t = kind + "|" + id;
+  var stored = recordStored(kind, id);
+  var was = stored ? String(stored[field] || "") : "";
+  var at = function (e: StagedEdit | undefined) {
+    if (!e) return false;
+    return (e.edit as Row).remove === "yes" ? was !== "" : String((e.edit as Row)[field] || "") !== was;
+  };
+  return at(staged[t]) ? "staged" : at(savedEdits[t]) ? "saved" : "";
+}
+
+/**
+ * Stage a record with some of its fields changed: the whole record goes, as it will stand, with the one it
+ * replaces. A change that leaves it as it already stands takes the staged edit back instead. remove takes the
+ * record out.
+ */
+function stageRecord(kind: string, key: Row, changes: Row, text: string, remove?: boolean) {
+  var id = recordId(kind, key);
+  var t = kind + "|" + id;
+  var was = recordWas(kind, id);
+  var next = recordFields(kind, recordNow(kind, id));
+  Object.keys(changes).forEach(function (f) {
+    next[f] = String(changes[f] || "").trim();
+  });
+  var head: Edit = { kind: kind };
+  Object.keys(RECORD_KINDS[kind].key).forEach(function (k) {
+    head[k] = String(key[k] || "").trim();
+  });
+  if (remove) {
+    if (!was) unstage(t);
+    else stage(Object.assign(head, { remove: "yes", was: was }), text);
+    return;
+  }
+  var same = Object.keys(next).every(function (f) {
+    return next[f] === (was ? was[f] : "");
+  });
+  if (same) {
+    unstage(t);
+    return;
+  }
+  stage(Object.assign(head, next, { was: was }), text);
+}
+
+// A record's field's history where it is changed, as a setting's is (settingHistory): every value it has had,
+// newest first, each with the day it was recorded. Null when it has only ever had one.
+function fieldHistory(kind: string, id: string, field: string): HTMLElement | null {
+  var rows = ((editor && editor.recordHistory) || [])
+    .filter(function (r) {
+      return r.kind === kind && r.id === id && r.field === field;
+    })
+    .sort(function (a, b) {
+      return Number(b.n) - Number(a.n);
+    });
+  if (rows.length < 2) return null;
+  var box = el("div", null, "setting-history");
+  box.appendChild(el("h4", "Its history"));
+  var list = el("ol");
+  rows.forEach(function (r, i) {
+    var li = el("li");
+    li.appendChild(el("strong", r.value === "" ? "(blank)" : r.value));
+    li.appendChild(el("span", (r.recorded ? " from " + longDay(r.recorded) : "") + (i === 0 ? ", in force" : ""), "support"));
+    list.appendChild(li);
+  });
+  box.appendChild(list);
+  return box;
+}
+
+/**
+ * One field of a record, shown with what changes it: its value, its name in plain words, and Change. The twin
+ * of settingControl for a fact kept on a record: a job's match, a grant's price. shown stands in for a value
+ * that is not set (what the engine takes it to be). choices, when the field is one of a few things (a person
+ * of the household), gives them once the editor's data is in, and the field is picked and not typed.
+ */
+function fieldControl(
+  kind: string,
+  key: Row,
+  field: string,
+  label: string,
+  shown?: string | null,
+  after?: () => void,
+  choices?: () => string[],
+): HTMLElement {
+  var box = el("span", null, "setting-control");
+  var id = recordId(kind, key);
+  box.dataset.record = kind + "|" + id + "|" + field;
+  var draw = function () {
+    box.textContent = "";
+    var now = fieldNow(kind, key, field);
+    var unrun = fieldUnrun(kind, key, field);
+    // before the editor's data is in, a field with nothing to show says nothing of its value (Change reads it)
+    if (now !== "" || shown || editor)
+      box.appendChild(el("strong", now !== "" ? now : shown != null && shown !== "" ? shown : "not set", "setting-value"));
+    box.appendChild(el("span", label, "setting-key"));
+    if (unrun)
+      box.appendChild(
+        el(
+          "span",
+          (now === "" ? "cleared" : "set to " + now) +
+            (unrun === "staged" ? ", waiting to be saved" : ", applies at the next run"),
+          "tag warn",
+        ),
+      );
+    var change = button(
+      "Change",
+      function () {
+        var at = "field-" + (kind + "-" + id + "-" + field).replace(/[^a-z0-9]+/gi, "-");
+        box.id = at;
+        withEditor(function () {
+          box.textContent = "";
+          var value: HTMLInputElement | HTMLSelectElement = choices
+            ? choice([""].concat(choices()), fieldNow(kind, key, field), { "": "not set" })
+            : textInput(fieldNow(kind, key, field), "");
+          value.setAttribute("aria-label", label);
+          box.appendChild(value);
+          var problem = el("span", "", "error");
+          problem.setAttribute("role", "alert");
+          box.appendChild(
+            button(
+              "Keep",
+              function () {
+                var v = value.value.trim();
+                var why = valueProblem(RECORD_KINDS[kind].fields[field], v);
+                if (why) {
+                  problem.textContent = label + " " + why;
+                  return;
+                }
+                var change: Row = {};
+                change[field] = v;
+                stageRecord(
+                  kind,
+                  key,
+                  change,
+                  RECORD_KINDS[kind].words + " " + id.split("|").join(", ") + ": " + label + " " + (v || "cleared"),
+                );
+                if (after) after();
+                else draw();
+              },
+              "text",
+            ),
+          );
+          if (fieldUnrun(kind, key, field) === "staged")
+            box.appendChild(
+              button(
+                "Undo",
+                function () {
+                  // back to what the staged change replaced: a saved change's value, else the ledger's
+                  var was = recordWas(kind, id);
+                  var back: Row = {};
+                  back[field] = was ? was[field] || "" : "";
+                  stageRecord(
+                    kind,
+                    key,
+                    back,
+                    RECORD_KINDS[kind].words + " " + id.split("|").join(", ") + ": " + label + " put back",
+                  );
+                  if (after) after();
+                  else draw();
+                },
+                "text",
+              ),
+            );
+          box.appendChild(button("Cancel", draw, "text"));
+          box.appendChild(problem);
+          var history = fieldHistory(kind, id, field); // what it was before, so a change can be checked or put back
+          if (history) box.appendChild(history);
+          value.focus();
+        }, at);
+      },
+      "text",
+    );
+    change.setAttribute("aria-label", "Change " + label);
+    box.appendChild(change);
+  };
+  draw();
+  return box;
+}
+
 var UNRUN_WORDS: Record<string, string> = {
   staged: "includes a change not saved yet",
   saved: "includes a saved change the next run will apply",

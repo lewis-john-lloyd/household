@@ -9,7 +9,11 @@ interface EquityGrant {
   award_type: string; // RSU, PSU, RS, ESPP, or an option type (OPTION, ISO, NSO, NQ)
   award_date: string;
   grant_price: number | null; // a share's price at grant, or an option's exercise price; null when neither says
-  price_from: string; // setting (grant_price:<grant id>), award page, or "" when there is none
+  price_from: string; // record (the grant's own), award page, or "" when there is none
+  person: string; // whose it is, "" when no record and no stub says
+  employer: string;
+  name: string; // the company, for a grant with no ticker
+  owner_from: string; // record, stubs (the one job the stubs show vests at), or ""
   granted: number;
   vested: number;
   unvested: number;
@@ -46,6 +50,7 @@ interface EquityPage {
   steps: number[]; // dollars a share the page moves the price by, up and down (equity_price_steps)
   stepsSet: string | null; // the setting as stored, or null when it is the default
   plan: Record<string, string>[]; // the latest year's federal withholding plan: the vest rate and top rate
+  rates?: Record<string, string>[]; // the supplemental rate over time: from the stubs, and the elections recorded
 }
 
 function equityPage(tabs: Record<string, unknown[][]>): EquityPage {
@@ -70,6 +75,10 @@ function equityPage(tabs: Record<string, unknown[][]>): EquityPage {
       award_date: r.award_date.slice(0, 10),
       grant_price: maybe(r.grant_price),
       price_from: r.price_from,
+      person: r.person || "",
+      employer: r.employer || "",
+      name: r.name || "",
+      owner_from: r.owner_from || "",
       granted: num(r.granted),
       vested: num(r.vested),
       unvested: num(r.unvested),
@@ -104,5 +113,6 @@ function equityPage(tabs: Record<string, unknown[][]>): EquityPage {
   const planRows = rows("withholding_plan").filter((r) => r.return === "federal");
   const year = planRows.reduce((y, r) => (r.year > y ? r.year : y), "");
   const plan = planRows.filter((r) => r.year === year);
-  return { symbols, grants, months, steps: equitySteps(set ? set.value : null), stepsSet: set ? set.value : null, plan };
+  const rates = rows("supplemental_rates");
+  return { symbols, grants, months, steps: equitySteps(set ? set.value : null), stepsSet: set ? set.value : null, plan, rates };
 }

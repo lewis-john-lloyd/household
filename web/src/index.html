@@ -275,7 +275,8 @@
       ul.stock-lines li.sum { border-top: 1px solid var(--outline-variant); padding-top: 8px; font-weight: 500; }
 
       /* taxes */
-      #taxes-body { display: grid; gap: 16px; padding-top: 8px; }
+      /* one column that keeps to the page's width: a part with something wide in it scrolls or wraps inside itself */
+      #taxes-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 8px; }
       .tax-head { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
       .tax-head h2 { font-size: 28px; line-height: 36px; font-weight: 400; }
       #taxes-body > .support { margin: -8px 0 0; }
@@ -322,7 +323,9 @@
       @media (max-width: 700px) { .card.plan { grid-column: auto; } }
 
       /* tables */
-      .scroll { overflow-x: auto; }
+      /* positioned, so what is placed out of the flow inside it (a screen reader's words) scrolls with it and
+         cannot widen the page */
+      .scroll { overflow-x: auto; position: relative; }
       table { border-collapse: collapse; margin-top: 8px; }
       th { padding: 12px 16px 12px 0; text-align: right; font-weight: 500; color: var(--on-surface-variant);
         border-bottom: 1px solid var(--outline-variant); white-space: nowrap; }
@@ -588,8 +591,8 @@
       .tax-figure-nums dd.refund { color: var(--success); }
       .tax-figures .card.plan { margin-top: 12px; }
       .tax-also { margin-top: 12px; }
-      .election-list { list-style: none; margin: 6px 0; padding: 0; }
-      .election-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0; }
+      .election-list , .stub-rates { list-style: none; margin: 6px 0; padding: 0; }
+      .election-list li , .stub-rates li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0; }
       .vest-elections form.inline input[type=number] { width: 6em; }
       .group-order { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
       .group-order button { border: 1px solid var(--outline); border-radius: 16px; background: transparent; color: var(--on-surface); min-height: 36px; padding: 0 14px; cursor: grab; touch-action: none; }
@@ -735,6 +738,7 @@
       .med-working summary, .med-history-more summary { cursor: pointer; color: var(--primary); width: fit-content; min-height: 36px; display: flex; align-items: center; }
       .med-sum { border-collapse: collapse; margin: 4px 0 8px; }
       .med-sum td { padding: 4px 24px 4px 0; }
+      .med-sum td:first-child { white-space: normal; } /* a long label wraps: on a phone the table keeps to the page */
       .med-sum td.num { text-align: right; font-variant-numeric: tabular-nums; padding-right: 0; }
       .med-sum tr.total td { border-top: 1px solid var(--outline); font-weight: 500; }
       .med-working h4 { margin: 12px 0 2px; font-size: 14px; font-weight: 500; }
@@ -984,6 +988,8 @@
       .alert .charge-name .key::after { content: ")"; }
       .charge-name input.rename { min-width: 16em; }
       .tag.warn { background: var(--waiting-container); color: var(--on-surface); }
+      /* a waiting tag says a sentence: where there is no room it wraps, and never runs past its card */
+      .tag.warn { white-space: normal; height: auto; min-height: 24px; padding-top: 2px; padding-bottom: 2px; max-width: 100%; }
       .spent-bar { position: relative; display: inline-block; width: 140px; height: 8px; border-radius: 4px;
         background: var(--surface-high); vertical-align: middle; }
       .spent-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--series-1); }
@@ -1040,7 +1046,16 @@
       .flow-items li.opens:hover { background: var(--surface-container-high); }
       .flow-items li.opens:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
       .setting-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
-      .setting-control code.setting-key { font-size: 12px; color: var(--on-surface-variant); }
+      .setting-control .setting-key { font-size: 12px; color: var(--on-surface-variant); }
+      .setting-control .error { flex-basis: 100%; }
+      /* a tag beside a value says a sentence: in a narrow cell it wraps and does not run over its neighbour */
+      .setting-control .tag, .grant-owner .tag { white-space: normal; height: auto; min-height: 24px; padding: 2px 8px; margin-left: 0; }
+      .job-record { margin-top: 16px; border-top: 1px solid var(--outline-variant); padding-top: 12px; }
+      .job-record h4 { margin: 0 0 4px; }
+      .job-fields { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+      .job-record details > summary, .grant-owner details > summary { cursor: pointer; color: var(--primary); font-size: 13px; }
+      .grant-owner details .setting-control { display: flex; margin-top: 4px; }
+      .stand-in { font-size: 12px; }
       .setting-control input { width: 9em; }
       .plan-settings { display: grid; gap: 8px; margin-top: 8px; }
       .plan-setting { display: grid; gap: 2px; }
@@ -1050,6 +1065,16 @@
       .plan-try h3 { margin: 0 0 2px; font-size: 15px; font-weight: 500; }
       .plan-knobs { display: grid; gap: 6px; margin: 8px 0; }
       .plan-knob { display: grid; grid-template-columns: minmax(0, 1fr) 5.5em 4.5em; align-items: center; gap: 8px; max-width: 26em; }
+      .knob-from { margin: -2px 0 8px; } /* where the rate comes from, under it */
+      /* a card's section folded to its heading (list.ts foldSections) */
+      .fold-head { cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+      .fold-head::before { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+        transform: rotate(-45deg); transition: transform 0.12s; margin-right: 4px; }
+      .fold-head[aria-expanded="true"]::before { transform: rotate(45deg); }
+      .fold-head:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+      section.editor-section.folded { padding-top: 6px; padding-bottom: 6px; }
+      section.editor-section.folded > h3 { margin: 0; }
+      section.editor-section > h3.fold-head:hover { color: var(--primary); }
       .plan-knob input.knob-input { width: 100%; box-sizing: border-box; text-align: right; font: inherit; font-variant-numeric: tabular-nums; }
       .plan-knob input.bad { outline: 2px solid var(--error); }
       .plan-result p { margin: 2px 0; }
@@ -1251,7 +1276,7 @@
       .w-table .sell { color: var(--error); }
       .w-table td .support { margin: 2px 0 0; font-size: 12px; white-space: normal; }
       .w-table td .tag { font-size: 12px; color: var(--on-surface-variant); margin-left: 6px; }
-      .w-scroll { overflow-x: auto; }
+      .w-scroll { overflow-x: auto; position: relative; }
       .w-meter { position: relative; height: 10px; width: 120px; background: var(--track); border-radius: 0 4px 4px 0; display: inline-block; vertical-align: middle; }
       .w-meter i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--series-1); border-radius: 0 4px 4px 0; }
       .w-meter b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--on-surface); }
@@ -1272,7 +1297,7 @@
       .w-notes { margin: 8px 0 0; padding-left: 18px; color: var(--on-surface-variant); font-size: 13px; }
       .w-chart-box { position: relative; }
       .tax-side { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-      @media (max-width: 1000px) { .tax-side { grid-template-columns: 1fr; } }
+      @media (max-width: 1000px) { .tax-side { grid-template-columns: minmax(0, 1fr); } }
       .history-column.projected rect:not([fill="transparent"]) { opacity: 0.55; }
       .history-chart .axis.strong { fill: var(--on-surface); font-weight: 600; }
       .w-tip .strong { font-weight: 600; margin-bottom: 2px; }

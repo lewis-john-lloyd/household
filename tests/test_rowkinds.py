@@ -236,24 +236,34 @@ def test_a_grant_from_the_views_vests_on_its_days_and_a_removed_one_is_not_in_fo
 def test_settings_know_their_group_and_a_name_the_engine_does_not_read_is_said():
     assert set(settings.GROUP_OF) == set(settings.SETTINGS)  # every setting is in one group
     assert sum(len(names) for names in settings.GROUPS.values()) == len(settings.SETTINGS)
+    assert set(settings.KIND) == set(settings.SETTINGS)  # and has a kind its value is held to
+    assert not set(settings.MOVED) & set(settings.SETTINGS)  # a fact kept on a record is not also a setting
     params = pd.DataFrame(
         [
-            {"year": "", "jurisdiction": "household", "key": k, "value": v, "source": ""}
-            for k, v in (
-                ("tarhet_refund", "2000"),
-                ("target_refund", "2000"),
-                ("bank_word:food_dining", "food"),
-                ("store_word:toys_games", "Not A Category"),
-                ("property_tax_paid:2000", "January"),
-                ("planned_supplemental_rate", ""),  # a retired setting left blank is not a problem
-                ("birth_date:alex", "1970-06-01"),
+            {"year": "", "jurisdiction": "household", "key": k, "value": v, "source": source}
+            for k, v, source in (
+                ("tarhet_refund", "2000", ""),
+                ("target_refund", "2000", ""),
+                ("hsa_established", "January", ""),
+                ("home_sale_cost_rate", "six", ""),
+                ("retirement_plan_to_age", "old", ""),
+                ("bank_word:food_dining", "food", ""),  # once a setting, now a fact on a record: said, not read past
+                ("store_word:toys_games", "kids", settings.RECORD_SOURCE),  # as its record gives it: not a setting
+                ("planned_supplemental_rate", "", ""),  # a retired setting left blank is not a problem
+                ("birth_date:alex", "1970-06-01", ""),
             )
         ]
     )
     assert settings.check(params) == [
         ("tarhet_refund", "2000", "is not a setting the engine reads"),
-        ("store_word:toys_games", "Not A Category", "is not a category name"),
-        ("property_tax_paid:2000", "January", "is not a date (YYYY-MM-DD)"),
+        ("hsa_established", "January", "is not a date (YYYY-MM-DD)"),
+        ("home_sale_cost_rate", "six", "is not a share (0.5, or 50%)"),
+        ("retirement_plan_to_age", "old", "is not a number"),
+        (
+            "bank_word:food_dining",
+            "food",
+            "is kept on the category's words, on Books, Categories now, and could not be carried there: set it there",
+        ),
         ("birth_date:alex", "1970-06-01", "is no longer read (birth dates are kept under Setup, Household): clear it"),
     ]
     household = settings.household(params)

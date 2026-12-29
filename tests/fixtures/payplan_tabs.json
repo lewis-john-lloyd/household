@@ -2629,6 +2629,7 @@
    "year",
    "key",
    "person",
+   "employer",
    "value",
    "setting",
    "about"
@@ -2636,6 +2637,7 @@
   [
    2027,
    "law_year",
+   "",
    "",
    2026,
    "",
@@ -2645,6 +2647,7 @@
    2027,
    "limit",
    "alex",
+   "Acme Widgets",
    14300.0,
    "",
    "The 2027 limit on elective deferrals, made up for this fixture."
@@ -2653,29 +2656,33 @@
    2027,
    "max_share",
    "alex",
+   "Acme Widgets",
    0.75,
-   "payplan_max_deferral:alex",
+   "job:max_deferral",
    "The most of a paycheck the plan lets be deferred"
   ],
   [
    2027,
    "match_true_up",
    "sam",
+   "Acme Widgets",
    "yes",
-   "match_true_up:sam",
+   "job:match_true_up",
    "Whether the plan makes up a match missed"
   ],
   [
    2027,
    "bonus",
    "alex",
+   "Acme Widgets",
    5720.0,
-   "next_bonus:alex",
+   "job:next_bonus",
    "Paid 2027-03-15, half of it deferred in the level plan"
   ],
   [
    2027,
    "spending",
+   "",
    "",
    6000.0,
    "payplan_monthly_spending",
@@ -2684,6 +2691,7 @@
   [
    2027,
    "sales",
+   "",
    "",
    "",
    "",

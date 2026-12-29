@@ -1,0 +1,109 @@
+{
+ "about": "The household's people before and after the edits, as people.py lists them (tests/test_after_edits.py).",
+ "edits": [
+  {
+   "kind": "person",
+   "person_id": "kit",
+   "name": "Kit",
+   "role": "child",
+   "birth_date": "1995-06-07",
+   "email": ""
+  },
+  {
+   "kind": "person",
+   "person_id": "partner",
+   "name": "Partner",
+   "role": "adult",
+   "birth_date": "1970-01-01",
+   "email": "partner@example.com"
+  },
+  {
+   "kind": "person",
+   "person_id": "alex",
+   "name": "Alexis",
+   "role": "adult",
+   "email": "",
+   "line_items": "Hobby, hobby"
+  },
+  {
+   "kind": "person",
+   "person_id": "sam",
+   "name": "Sam",
+   "role": "child",
+   "birth_date": "1991-02-03",
+   "remove": "TRUE"
+  }
+ ],
+ "before": {
+  "people": [
+   [
+    "person_id",
+    "name",
+    "role",
+    "birth_date",
+    "line_items",
+    "email"
+   ],
+   [
+    "partner",
+    "Partner",
+    "adult",
+    "1970-01-01",
+    "",
+    ""
+   ],
+   [
+    "alex",
+    "Alex",
+    "adult",
+    "",
+    "",
+    "alex@example.com"
+   ],
+   [
+    "sam",
+    "Sam",
+    "child",
+    "1991-02-03",
+    "kids",
+    ""
+   ]
+  ]
+ },
+ "after": {
+  "people": [
+   [
+    "person_id",
+    "name",
+    "role",
+    "birth_date",
+    "line_items",
+    "email"
+   ],
+   [
+    "partner",
+    "Partner",
+    "adult",
+    "1970-01-01",
+    "",
+    "partner@example.com"
+   ],
+   [
+    "alex",
+    "Alexis",
+    "adult",
+    "",
+    "hobby",
+    ""
+   ],
+   [
+    "kit",
+    "Kit",
+    "child",
+    "1995-06-07",
+    "",
+    ""
+   ]
+  ]
+ }
+}

@@ -4,7 +4,7 @@ from datetime import date
 
 import pandas as pd
 
-from household import projection, withholding
+from household import jobs as jobs_, projection, records, withholding
 
 
 def test_remaining_pay_dates_move_new_years_day_to_december_31():
@@ -211,8 +211,10 @@ def test_the_mega_backdoor_row_says_whether_the_plan_converts_after_tax_money():
         )
     stubs = pd.DataFrame(rows)
     plain = projection.elections(2026, stubs).set_index("plan").loc["Mega backdoor Roth (after-tax 401(k))"]
-    assert plain["ytd"] == 500 and plain["status"].endswith("; Roth conversion not tracked")
-    auto = projection.elections(2026, stubs, after_tax_converts=True).set_index("plan")
+    assert plain["ytd"] == 500 and "; Roth conversion not tracked (if the plan" in plain["status"]
+    job = {"person": stubs["person"].iloc[0], "employer": stubs["employer"].iloc[0], "after_tax_to_roth": "yes"}
+    said = pd.DataFrame([records.row(records.RECORDS["job_terms"], job, "2026-01-01T00:00:00+00:00")])
+    auto = projection.elections(2026, stubs, job_rows=said).set_index("plan")
     assert auto.loc["Mega backdoor Roth (after-tax 401(k))", "status"].endswith("converts it to Roth automatically")
 
 
@@ -512,8 +514,25 @@ def test_the_last_vest_that_can_still_close_a_gap():
 
 
 def test_each_vest_to_come_is_withheld_at_the_election_in_force_on_its_day():
-    household = {"vest_rate:2026-10-01": "0.37", "vest_rate:2026-08-01": "22", "vest_rate:soon": "0.3", "other": "1"}
-    rates = projection.vest_rates(household)
+    # the job's own elections, as the ledger keeps them: a percent is read as one, a removed one is gone
+    record = records.RECORDS["election"]
+    at = "2026-07-01T00:00:00+00:00"
+    job = {"person": "alex", "employer": "Acme Widgets"}
+    kept = pd.DataFrame(
+        [
+            records.row(record, {**job, "effective": "2026-10-01", "rate": "0.37"}, at),
+            records.row(record, {**job, "effective": "2026-08-01", "rate": "22%"}, at),
+            records.row(record, {**job, "effective": "2026-09-01", "rate": "0.3"}, at),
+            records.row(record, {**job, "effective": "2026-09-01", "remove": "yes"}, "2026-07-02T00:00:00+00:00"),
+            records.row(
+                record, {"person": "sam", "employer": "Blue Pump Fuel", "effective": "2026-01-01", "rate": "0.3"}, at
+            ),
+        ],
+        columns=list(record.columns),
+    )
+    by_job = jobs_.elections(kept)
+    rates = jobs_.elections_of(by_job, "alex", "Acme")  # the stubs name the employer their own way
+    assert jobs_.elections(kept, "alex", "Acme") == rates and jobs_.elections_of(by_job, "alex", "Other Co") == []
     facts = pd.DataFrame(columns=["year", "kind", "key", "person", "value"])
     sales = pd.DataFrame(columns=["sale_date", "gain", "term"])
     assert rates == [("2026-08-01", 0.22), ("2026-10-01", 0.37)]  # in date order, a percent read as one
@@ -529,6 +548,8 @@ def test_each_vest_to_come_is_withheld_at_the_election_in_force_on_its_day():
     elected, pos2 = projection.inputs_for(2026, stubs, sales, facts, None, None, {**vests, "rates": rates})
     # August and September at 22%, October to December at 37%, in place of the rate seen on the stubs
     seen = left["vest_rate"]
+    # with no election, that is the latest vest's rate: the one rate in force, not an average of two elections
+    assert seen == 0.35 and left["stub_rate"] == (0.35, "2026-07-15")
     moved = 5_000 * (2 * 0.22 + 3 * 0.37) - 5 * 5_000 * seen
     assert round(elected["federal_withheld"] - plain["federal_withheld"], 2) == round(moved, 2)
     assert [v for v in pos2.values() if v["vests_left"]][0]["vest_rate"] == round((2 * 0.22 + 3 * 0.37) / 5, 4)
@@ -542,6 +563,95 @@ def test_each_vest_to_come_is_withheld_at_the_election_in_force_on_its_day():
     late = pd.concat(
         [stubs, pd.DataFrame(vest_stub("2026-08-14", "v3", rate=0.35) + vest_stub("2026-10-15", "v4", rate=0.37))]
     )
-    off = projection.vest_rate_checks(2026, late, withholding.backtest(late), rates)
-    assert off == [("2026-08-14", "alex", 0.35, 0.22)]
-    assert projection.vest_rate_checks(2026, late, withholding.backtest(late), []) == []
+    off = projection.election_checks(2026, late, withholding.backtest(late), by_job)
+    assert off == [("2026-08-14", "alex", 0.35, 0.22, "vest")]
+    assert projection.election_checks(2026, late, withholding.backtest(late), {}) == []
+
+
+def supplemental_stub(pay_date, stub_id, base, rate, person="alex", employer="Acme", item="Bonus"):
+    rows = vest_stub(pay_date, stub_id, base, rate)
+    return [
+        {
+            **r,
+            "person": person,
+            "employer": employer,
+            "line_item": item if r["line_item"] == "RSU Vest" else r["line_item"],
+        }
+        for r in rows
+    ]
+
+
+def test_supplemental_pay_has_one_rate_a_vest_or_a_bonus_the_election_in_force_or_else_the_latest_stubs():
+    facts = pd.DataFrame(columns=["year", "kind", "key", "person", "value"])
+    sales = pd.DataFrame(columns=["sale_date", "gain", "term"])
+    stubs = pd.concat(
+        [
+            stubs_through(14),
+            pd.DataFrame(
+                vest_stub("2026-05-15", "v0", rate=0.35)
+                + vest_stub("2026-06-15", "v1", rate=0.35)
+                + vest_stub("2026-07-15", "v2", rate=0.3125)
+                + supplemental_stub("2026-07-17", "s1", 30.0, 0.22)  # a small payment payroll withheld its own way
+            ),
+        ]
+    )
+    bt = withholding.backtest(stubs)
+    # the latest vest's rate, not the small payment after it, and not the average of the three vests
+    assert projection.latest_rate(bt[bt["kind"] == "supplemental"]) == (0.3125, "2026-07-15")
+    small = bt[(bt["kind"] == "supplemental") & (bt["base"] < 100)]
+    assert projection.latest_rate(small) == (0.22, "2026-07-17")  # all there is, so it is the rate
+    assert projection.latest_rate(bt[bt["kind"] == "regular"].head(0)) is None
+    assert [projection.percent(r) for r in (0.35, 0.3125, 0.22)] == ["35%", "31.25%", "22%"]
+    # the rate over time, read from the stubs: the first day at each rate, the small payment left out
+    history = projection.rate_history(bt[bt["kind"] == "supplemental"])
+    assert history == [("2026-05-15", 0.35), ("2026-07-15", 0.3125)]
+    assert projection.rate_history(small) == [("2026-07-17", 0.22)]
+    assert projection.rate_history(bt[bt["kind"] == "regular"].head(0)) == []
+    # with the elections recorded: the latest on or before a day is in force, an election until a later stub
+    over = projection.rates_over_time(history, [("2026-06-01", 0.3), ("2026-08-01", 0.3)])
+    assert [(d, s) for d, _, s in over] == [
+        ("2026-05-15", "stub"),
+        ("2026-06-01", "election"),
+        ("2026-07-15", "stub"),
+        ("2026-08-01", "election"),
+    ]
+    days = ("2026-05-01", "2026-05-20", "2026-06-15", "2026-07-20", "2026-09-01")
+    # after the election of June the stubs moved on to another rate: what payroll did is the record
+    assert [projection.rate_on(over, d) for d in days] == [None, 0.35, 0.3, 0.3125, 0.3]
+    assert projection.rate_in_force(over, "2026-08-01", 0.22) == (0.3, "election 2026-08-01")
+    assert projection.rate_in_force(over, "2026-07-31", 0.22) == (0.3125, "stub 2026-07-15")
+    assert projection.rate_in_force([], "2026-07-31", 0.22) == (0.22, "none")
+    # the vests to come, with no election: every one at 31.25%, and the note says the rate as it was elected
+    schedule = [(f"2026-{m:02d}-15", 100.0) for m in range(5, 13)]
+    vests = {"schedule": schedule, "price": 50.0, "months": 3, "latest": 50.0, "price_date": "2026-07-15"}
+    _, pos = projection.inputs_for(2026, stubs, sales, facts, None, None, vests)
+    left = [v for v in pos.values() if v["vests_left"]][0]
+    assert left["vest_rate"] == 0.3125
+    assert any("withheld at 31.25%" in n for n in left["notes"])
+    # the plan's rows say the one rate and what says so, with vests left or none
+    plan = projection.withholding_plan(2026, stubs, sales, facts, 2000, None, None, vests, today="2026-07-20")
+    assert set(zip(plan["supplemental_rate"], plan["supplemental_from"])) == {(0.3125, "stub 2026-07-15")}
+    assert set(plan[plan["return"] == "federal"]["vest_rate"]) == {0.3125}
+    elected = projection.withholding_plan(
+        2026, stubs, sales, facts, 2000, None, None, {**vests, "rates": [("2026-07-18", 0.3)]}, today="2026-07-20"
+    )
+    assert set(zip(elected["supplemental_rate"], elected["supplemental_from"])) == {(0.3, "election 2026-07-18")}
+    ahead = projection.withholding_plan(
+        2026, stubs, sales, facts, 2000, None, None, {**vests, "rates": [("2026-09-01", 0.3)]}, today="2026-07-20"
+    )
+    assert set(ahead["supplemental_from"]) == {"stub 2026-07-15"}  # an election not yet in force is not the rate today
+    # held to the election: the vest job's bonus too, not another job's
+    paid = pd.concat(
+        [
+            stubs,
+            pd.DataFrame(
+                supplemental_stub("2026-08-14", "b1", 2_000.0, 0.22)
+                + supplemental_stub("2026-08-14", "b2", 2_000.0, 0.22, person="sam", employer="Blue Pump Fuel")
+                + vest_stub("2026-08-15", "v3", rate=0.3)
+            ),
+        ]
+    )
+    # each stub is held to its own job's election: alex's bonus to alex's, and sam's to none, having none
+    mine = {("alex", "Acme"): [("2026-08-01", 0.3)]}
+    off = projection.election_checks(2026, paid, withholding.backtest(paid), mine)
+    assert off == [("2026-08-14", "alex", 0.22, 0.3, "supplemental pay")]

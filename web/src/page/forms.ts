@@ -737,7 +737,7 @@ function categoryForm(given: Row | null, done: () => void) {
         category: isNew ? name!.value.trim() : c.category,
         group: group.value.trim(),
         priority: priority.value,
-        was: isNew ? null : { group: c.group, priority: c.priority },
+        was: isNew ? null : categoryWas(c),
       };
       if (!/^[a-z][a-z0-9_]*$/.test(e.category)) {
         error.textContent = "Use lower case letters, digits and _.";

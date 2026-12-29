@@ -35,7 +35,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from . import backup, drivecalls, ingest, logs, pdftext, schema, sheets, xlsx
+from . import backup, drivecalls, facts, ingest, logs, pdftext, schema, sheets, xlsx
 from .clock import Clock
 from .parsers import ParseError, identify
 from .parsers import amazon, changes, google_takeout
@@ -370,12 +370,34 @@ class _Tables:
             self.cache[name] = sheets.read_table(self.ledger, self.spec[name])
         return self.cache[name]
 
+    def settings(self):
+        """The parameters as the engine reads them: with the facts kept on records (an account's shown name)."""
+        return facts.with_records(self.read("parameters"), self.read)
+
     def stage(self, name, rows):
         if rows.empty:
             return
-        rows = rows[list(self.spec[name].columns)]
+        rows = self._carried(name, rows)[list(self.spec[name].columns)]
         self.cache[name] = _concat(self.read(name), rows)
         self.pending[name] = _concat(self.pending.get(name), rows)
+
+    def _carried(self, name, rows):
+        """rows with the columns a writer left out (schema.CARRIED): each row takes what the row it replaces
+        says there, blank when it replaces none."""
+        key, columns = schema.CARRIED.get(name, ([], ()))
+        missing = [c for c in columns if c not in rows.columns]
+        if not missing:
+            return rows
+        held = self.read(name)
+        last = held.drop_duplicates(key, keep="last") if len(held) else held
+        was = {tuple(str(r[k]).strip() for k in key): r for r in last.astype(str).to_dict("records")}
+        out = rows.copy()
+        for c in missing:
+            out[c] = [
+                was.get(tuple(str(r[k]).strip() for k in key), {}).get(c, "")
+                for r in rows.astype(str).to_dict("records")
+            ]
+        return out
 
     def flush(self):
         """Write every staged row in one atomic write (sheets.append_tables): each file's rows and its
@@ -544,7 +566,7 @@ def _read_one(
                 result,
                 f["name"],
                 ingest.named_accounts(
-                    schema.standing("accounts", ledger_tables.read("accounts")), ledger_tables.read("parameters")
+                    schema.standing("accounts", ledger_tables.read("accounts")), ledger_tables.settings()
                 ),
                 received_at,
             )
@@ -553,7 +575,7 @@ def _read_one(
                 result,
                 f["name"],
                 ingest.named_accounts(
-                    schema.standing("accounts", ledger_tables.read("accounts")), ledger_tables.read("parameters")
+                    schema.standing("accounts", ledger_tables.read("accounts")), ledger_tables.settings()
                 ),
                 received_at,
             )

@@ -43,12 +43,11 @@ additional amount for Wisconsin) on the paychecks of the person and employer wit
 the most left.
 """
 
-import re
 from datetime import date, timedelta
 
 import pandas as pd
 
-from . import care, tax, taxdata, valuation, wisconsin, withholding
+from . import care, jobs, tax, taxdata, valuation, wisconsin, withholding
 
 PAY_INTERVAL = timedelta(days=14)
 FULL_YEAR_PAYCHECKS = 26
@@ -222,7 +221,13 @@ def employer_position(rows, backtest, year, overrides, wi_backtest=None, ended=F
         pd.to_datetime(supplemental["pay_date"]) > pd.Timestamp(last["pay_date"]) - pd.Timedelta(days=90)
     ]
     by_day = recent.groupby("pay_date")["base"].sum()
-    vest_days = by_day[by_day > 1_000]
+    vest_days = by_day[by_day > jobs.VEST_SIZED]
+    latest = latest_rate(supplemental)
+    history = rate_history(supplemental)
+    if latest:
+        out["stub_rate"] = latest  # (rate, day): what the latest stub was withheld at
+        out["rate_history"] = history  # the rate over time, as this job's stubs show it
+    stub_rate = latest[0] if latest else None
     scheduled = overrides.get("vests") or {}
     if len(vest_days) >= 1 and scheduled.get("schedule") and scheduled.get("price"):
         # the grants' vesting schedule: each vest after the latest paid, this year, before the job ends
@@ -233,9 +238,10 @@ def employer_position(rows, backtest, year, overrides, wi_backtest=None, ended=F
             d = date.fromisoformat(str(day)[:10])
             if d > latest_vest and d.year == year and (ends is None or d < ends):
                 by_date[d] = by_date.get(d, 0.0) + float(shares)
-        rate = overrides.get("supplemental_rate", float((recent["withheld"].sum() / recent["base"].sum()).round(2)))
-        # each vest at the election in force on its day (vest_rates), unless the question asks for one rate
-        elected = None if "supplemental_rate" in overrides else scheduled.get("rates")
+        rate = overrides.get("supplemental_rate", stub_rate)
+        # each vest at the rate in force on its day (the stubs' history and the elections, rates_over_time),
+        # unless the question asks for one rate
+        elected = None if "supplemental_rate" in overrides else rates_over_time(history, scheduled.get("rates"))
         held = 0.0
         for _day, shares in sorted(by_date.items()):
             amount = shares * price
@@ -255,7 +261,7 @@ def employer_position(rows, backtest, year, overrides, wi_backtest=None, ended=F
         out["vest_rate"] = rate
         out["notes"].append(
             f"{len(by_date)} more scheduled vests, {sum(by_date.values()):,.0f} shares at about "
-            f"{price:,.2f}, withheld at {rate:.0%}"
+            f"{price:,.2f}, withheld at {percent(rate)}"
         )
         _parts(out, "vests", out["notes"][-1] + ", from the vesting schedule", before)
     elif len(vest_days) >= 2:
@@ -265,7 +271,7 @@ def employer_position(rows, backtest, year, overrides, wi_backtest=None, ended=F
         days = [d for d in days if ends is None or d < ends]
         months_left = len(days)
         amount = float(vest_days.mean()) * overrides.get("stock_price", 1.0)
-        rate = overrides.get("supplemental_rate", float((recent["withheld"].sum() / recent["base"].sum()).round(2)))
+        rate = overrides.get("supplemental_rate", stub_rate)
         out["wages"] += amount * months_left
         out["federal_withheld"] += amount * months_left * rate
         if wi_settings is not None:
@@ -278,7 +284,7 @@ def employer_position(rows, backtest, year, overrides, wi_backtest=None, ended=F
         out["vest_wages_left"] = amount * months_left
         out["vests"] = [(d.isoformat(), amount) for d in days]
         out["vest_rate"] = rate
-        out["notes"].append(f"{months_left} more monthly vests of about {amount:,.0f} at {rate:.0%}")
+        out["notes"].append(f"{months_left} more monthly vests of about {amount:,.0f} at {percent(rate)}")
         _parts(out, "vests", out["notes"][-1] + ", from the recent vests (no schedule on file)", before)
     return out
 
@@ -375,12 +381,7 @@ def break_even_extra(pos, owe):
     return round(max(v["extra_withholding"] + owe / v["paychecks_left"], 0.0), 2)
 
 
-def _same_employer(a, b):
-    """Whether two names are one employer: one's first word is a word of the other ("Acme" and "ACME
-    WIDGETS, LLC")."""
-    words = lambda name: re.sub(r"[^a-z0-9 ]", " ", str(name).lower()).split()  # noqa: E731
-    wa, wb = words(a), words(b)
-    return bool(wa and wb) and (wa[0] in wb or wb[0] in wa)
+_same_employer = jobs.same_employer
 
 
 def job_ends(comp_events, person, employer, first, last):
@@ -402,11 +403,12 @@ def job_ends(comp_events, person, employer, first, last):
     return date.fromisoformat(after["effective"].iloc[0]) if len(after) else None
 
 
-def positions(paystubs, year, overrides=None, comp_events=None):
+def positions(paystubs, year, overrides=None, comp_events=None, job_rows=None):
     """employer_position for every person and employer with stubs this year.
 
-    A job is projected to December 31 until comp_events says the person changed jobs (job_ends), and
-    none in a year before the latest stub's (that year is over).
+    A job is projected to December 31 until its own record says it ended (job_rows, the ledger's jobs) or,
+    with no record of an end, comp_events says the person changed jobs (job_ends); and none in a year before
+    the latest stub's (that year is over).
     """
     backtest = withholding.backtest(paystubs)
     wi_backtest = wisconsin.backtest(paystubs)
@@ -417,14 +419,15 @@ def positions(paystubs, year, overrides=None, comp_events=None):
         mine = lambda b, person=person, employer=employer: b[(b["person"] == person) & (b["employer"] == employer)]  # noqa: E731
         paid = rows["pay_date"].astype(str).str[:10]
         first, last = date.fromisoformat(paid.min()), date.fromisoformat(paid.max())
-        ends = job_ends(comp_events, person, employer, first, last)
+        # the job's own record says when it ended; with none, a later job in comp_events does
+        recorded = jobs.terms(job_rows, person, employer).get("ended", "")
+        ends = date.fromisoformat(recorded[:10]) if recorded else job_ends(comp_events, person, employer, first, last)
         out[(person, employer)] = employer_position(
             rows, mine(backtest), year, overrides or {}, mine(wi_backtest), ended=year < latest.year, ends=ends
         )
         if ends is not None and year == latest.year:
-            out[(person, employer)]["notes"].append(
-                f"ends {ends.isoformat()} (a new job in comp_events): nothing projected from then"
-            )
+            why = "the job's record" if recorded else "a new job in comp_events"
+            out[(person, employer)]["notes"].append(f"ends {ends.isoformat()} ({why}): nothing projected from then")
     return out
 
 
@@ -494,14 +497,14 @@ ESTIMABLE = (
 BOOKED = ("charity", "mortgage_interest", "real_estate_tax", "taxable_interest", "ordinary_dividends")
 
 
-def inputs_for(year, paystubs, sales, facts, overrides=None, comp_events=None, vests=None, booked=None):
+def inputs_for(year, paystubs, sales, facts, overrides=None, comp_events=None, vests=None, booked=None, job_rows=None):
     """federal_return inputs for the year: stubs plus projection, equity sales, estimates. vests: the grants'
     schedule and the share price ({"schedule": [(vest_date, shares)], "price": p}), for the vests left.
     booked: the year's figures as the books have them (taxbook.booked): each of BOOKED it holds stands in for
     the typed estimate, and its care figures earn the dependent care credits (care.credit), federal into
     nonrefundable_credits and Wisconsin's as wi_care_credit, with the working in care_credit."""
     overrides = {**(overrides or {}), **({"vests": vests} if vests else {})}
-    pos = positions(paystubs, year, overrides, comp_events)
+    pos = positions(paystubs, year, overrides, comp_events, job_rows)
     sales = sales[sales["sale_date"].astype(str).str[:4] == str(year)] if not sales.empty else sales
     gain = _num(sales["gain"]) if not sales.empty else pd.Series(dtype=float)
     term = sales["term"] if not sales.empty else pd.Series(dtype=str)
@@ -536,7 +539,7 @@ def inputs_for(year, paystubs, sales, facts, overrides=None, comp_events=None, v
     return i, pos
 
 
-def project(year, paystubs, sales, facts, comp_events=None, vests=None, booked=None):
+def project(year, paystubs, sales, facts, comp_events=None, vests=None, booked=None, job_rows=None):
     """Projected lines per scenario, plus the safe-harbor target from last year's return.
 
     Returns (summary, notes, detail, parts): one summary row per scenario, the notes, every line of both
@@ -553,7 +556,7 @@ def project(year, paystubs, sales, facts, comp_events=None, vests=None, booked=N
     harbor = tax.safe_harbor(prior_lines["24"], prior_lines.get("11a", 0)) if "24" in prior_lines else None
     notes, parts = [], pd.DataFrame(columns=WORKING_COLUMNS)
     for name, overrides in SCENARIOS.items():
-        i, pos = inputs_for(year, paystubs, sales, facts, overrides, comp_events, vests, booked)
+        i, pos = inputs_for(year, paystubs, sales, facts, overrides, comp_events, vests, booked, job_rows)
         r = tax.federal_return(i, year)
         w = wisconsin.wisconsin_return({**i, "federal_agi": r["11a"]}, year)
         if name == "as is":
@@ -585,48 +588,90 @@ def project(year, paystubs, sales, facts, comp_events=None, vests=None, booked=N
 
 
 FEDERAL = "Form 1040"
-VEST_RATE = "vest_rate:"  # vest_rate:<day> = the federal rate vests are withheld at from that day on
 
 
-def vest_rates(household):
-    """[(day, rate)] in date order: each election of the federal rate vests are withheld at, from the
-    household's settings ({key: value}). A rate is a fraction; one written as a percent (35) is read as one."""
+def percent(rate):
+    """A rate in words, to the hundredth of a point an election is made to: 35%, 31.25%."""
+    return f"{round(float(rate) * 100, 2):g}%"
+
+
+def latest_rate(supplemental):
+    """(rate, day) of the latest supplemental pay in a backtest's supplemental rows: what was withheld of it
+    that day, as a share. A day with a vest or a bonus on it (jobs.big_days) is taken before a later
+    day with only a small payment, which payroll does not always withhold at the elected rate. None with no
+    supplemental pay. This is the rate in force when no election is recorded for a day: the one rate, not an
+    average over stubs withheld at different elections."""
+    days = jobs.big_days(supplemental)
+    if days.empty:
+        return None
+    day = days.index.max()
+    return round(float(days.at[day, "withheld"] / days.at[day, "base"]), 4), day
+
+
+def rate_history(supplemental, tolerance=0.005):
+    """[(day, rate)]: the rate supplemental pay was withheld at over time, read from the stubs themselves (a
+    backtest's supplemental rows for one job): the first day at each rate, in date order. A stub is the record of
+    what payroll did, so the history needs no one to write it down, and an election kept in the settings is only
+    for a change no stub shows yet. Days with a vest or a bonus on them make the series when there are any
+    (jobs.big_days): a small payment is not always withheld at the elected rate."""
     out = []
-    for key, value in (household or {}).items():
-        if not str(key).startswith(VEST_RATE) or not str(value).strip():
-            continue
-        try:
-            day, rate = date.fromisoformat(str(key)[len(VEST_RATE) :].strip()[:10]), float(value)
-        except ValueError:
-            continue
-        out.append((day.isoformat(), rate / 100 if rate > 1 else rate))
-    return sorted(out)
+    for day, row in jobs.big_days(supplemental).iterrows():
+        rate = round(float(row["withheld"] / row["base"]), 4)
+        if not out or abs(rate - out[-1][1]) > tolerance:
+            out.append((str(day), rate))
+    return out
+
+
+def rates_over_time(history, elections):
+    """[(day, rate, "stub" or "election")] in date order: what the stubs show (rate_history) with the elections
+    recorded for the job (jobs.elections). The latest on or before a day is the rate in force on it, so an election stands from
+    its day until a later stub says otherwise, and a stub's rate from its day until an election or a stub after."""
+    both = [(d, r, "stub") for d, r in history or []] + [(d, r, "election") for d, r in elections or []]
+    return sorted(both, key=lambda e: (e[0], e[2] == "election"))
+
+
+def rate_in_force(over_time, day, floor=None):
+    """(rate, where it comes from) for supplemental pay on a day, from rates_over_time: "election <its day>" or
+    "stub <the day the stubs first showed it>", or the rate with nothing to go on and "none"."""
+    hit = [e for e in over_time or [] if e[0] <= str(day)[:10]]
+    if not hit:
+        return floor, "none"
+    return hit[-1][1], f"{hit[-1][2]} {hit[-1][0]}"
 
 
 def rate_on(rates, day, default=None):
-    """The election in force on a day: the latest dated on or before it, default when there is none."""
-    hit = [rate for since, rate in rates or [] if since <= str(day)[:10]]
+    """The rate in force on a day: the latest dated on or before it ((day, rate, ...) in date order), default
+    when there is none."""
+    hit = [e[1] for e in rates or [] if e[0] <= str(day)[:10]]
     return hit[-1] if hit else default
 
 
-def vest_rate_checks(year, paystubs, backtest, rates, tolerance=0.005):
-    """[(pay_date, person, withheld at, elected)] for each vest stub of the year, dated on or after the first
-    election, that was withheld at another rate than the election in force that day says: the election was
-    not applied at payroll, or the record of it here is not what was elected."""
-    if not rates or backtest is None or backtest.empty:
+def election_checks(year, paystubs, backtest, elections, tolerance=0.005):
+    """[(pay_date, person, withheld at, elected, what it was)] for each supplemental stub of the year, a vest's
+    or a bonus's, that was withheld at another rate than its own job's election in force that day says
+    (elections: jobs.elections, by job): the election was not applied at payroll, or the record of it here is
+    not what was elected. A stub from before a job's first election, or of a job with none, is held to nothing."""
+    if not elections or backtest is None or backtest.empty:
         return []
     bt = backtest[(backtest["pay_date"].astype(str).str[:4] == str(year)) & (backtest["kind"] == "supplemental")]
     ids = paystubs["stub_id"].astype(str)
     out = []
     for s in bt.sort_values("pay_date", kind="stable").to_dict("records"):
-        elected = rate_on(rates, s["pay_date"])
+        elected = rate_on(jobs.elections_of(elections, s["person"], s["employer"]), s["pay_date"])
         if elected is None or not float(s["base"]):
-            continue
-        if _current(paystubs[ids == str(s["stub_id"])], "income", contains=VEST_PAY) <= 0:
             continue
         at = float(s["withheld"]) / float(s["base"])
         if abs(at - elected) > tolerance:
-            out.append((str(s["pay_date"])[:10], str(s["person"]), round(at, 4), elected))
+            vest = _current(paystubs[ids == str(s["stub_id"])], "income", contains=VEST_PAY) > 0
+            out.append(
+                (
+                    str(s["pay_date"])[:10],
+                    str(s["person"]),
+                    round(at, 4),
+                    elected,
+                    "vest" if vest else "supplemental pay",
+                )
+            )
     return out
 
 
@@ -826,6 +871,8 @@ PLAN_COLUMNS = [
     "vests_left",
     "next_vest",
     "rate_by",
+    "supplemental_rate",
+    "supplemental_from",
     "note",
 ]
 
@@ -898,6 +945,7 @@ def withholding_plan(
     vests=None,
     today=None,
     booked=None,
+    job_rows=None,
 ):
     """For each return, the extra per paycheck that lands the year on a refund of target, on no balance, and
     on owing target, from the year so far plus the projection with future vests withheld at
@@ -923,6 +971,7 @@ def withholding_plan(
         comp_events,
         vests,
         booked,
+        job_rows,
     )
     r = tax.federal_return(i, year)
     w = wisconsin.wisconsin_return({**i, "federal_agi": r["11a"]}, year)
@@ -934,6 +983,7 @@ def withholding_plan(
         "wisconsin": round((w_more["wi_net_tax"] - w["wi_net_tax"]) / 100, 4),
     }
     day = str(today)[:10] if today else ""
+    vests_given = vests
     vests = sorted(day_wages for v in pos.values() for day_wages in v.get("vests", []))
     vests = [(d, wages) for d, wages in vests if str(d)[:10] > day]
     vest_wages = round(sum(wages for _, wages in vests), 2)
@@ -945,6 +995,10 @@ def withholding_plan(
     vest = next((v.get("vest_rate") for v in pos.values() if v.get("vest_rate") is not None), None)
     p = taxdata.params(year)
     floor, ceiling = p["supplemental_flat_rate"], p["supplemental_mandatory_rate"]
+    # the one rate supplemental pay, a vest or a bonus, is withheld at as of the day of the plan, and what says so
+    paying = max((v for v in pos.values() if v.get("stub_rate")), key=lambda v: v["stub_rate"][1], default={})
+    over_time = rates_over_time(paying.get("rate_history"), (vests_given or {}).get("rates"))
+    in_force = dict(zip(("supplemental_rate", "supplemental_from"), rate_in_force(over_time, day or "9999", floor)))
 
     def by_rate(row, extra, lands, goal):
         """The vest rate that closes what the extra leaves of a federal row's goal, where that lands, and the
@@ -972,6 +1026,7 @@ def withholding_plan(
             "vest_wages_left": vest_wages,
             "marginal_rate": marginal["federal"],
             **federal,
+            **in_force,
             "note": "no paychecks left this year to change",
         }
         row.update(by_rate(row, 0.0, -r["37"], target))
@@ -1010,6 +1065,7 @@ def withholding_plan(
                 "vest_wages_left": vest_wages,
                 "marginal_rate": marginal[name],
                 **(federal if name == "federal" else {}),
+                **in_force,
                 "note": note,
             }
             if name == "federal":
@@ -1040,18 +1096,18 @@ HEALTH_FSA_PLAN = "Limited-purpose FSA"
 BACKDOOR_ROTH = "Backdoor Roth IRA"
 
 
-def elections(year, paystubs, after_tax_converts=False, comp_events=None, iras=None):
+def elections(year, paystubs, comp_events=None, iras=None, job_rows=None):
     """401(k), HSA and dependent-care FSA so far and projected to year end against the year's limits.
 
     The mega backdoor Roth row is the after-tax 401(k): its limit is what 415(c) leaves after elective
     deferrals and the employer's contributions, projected. Its status says whether the plan converts
-    after-tax money to Roth on its own (after_tax_converts, the household setting
-    after_tax_401k_converts_to_roth), since the stubs can't show a conversion. A backdoor Roth IRA is not
+    after-tax money to Roth on its own (the job's own record says, after_tax_to_roth: a plan is one employer's),
+    since the stubs can't show a conversion. A backdoor Roth IRA is not
     on a pay stub: with the IRA histories (backdoor_roth's inputs) each person gets its row from them, else a
     row saying it is not tracked yet.
     """
     p = taxdata.params(year)
-    pos = positions(paystubs, year, comp_events=comp_events)
+    pos = positions(paystubs, year, comp_events=comp_events, job_rows=job_rows)
     out, people = [], []
     for (person, employer), v in pos.items():
         people.append(person)
@@ -1071,8 +1127,8 @@ def elections(year, paystubs, after_tax_converts=False, comp_events=None, iras=N
             mega = _election(year, person, employer, MEGA_BACKDOOR, y["after_tax"], v["after_tax"], room)
             mega["status"] += (
                 "; the plan converts it to Roth automatically"
-                if after_tax_converts
-                else "; Roth conversion not tracked"
+                if jobs.terms(job_rows, person, employer).get("after_tax_to_roth", "").lower() == "yes"
+                else "; Roth conversion not tracked (if the plan converts it, say so on the job, on Pay, Jobs)"
             )
             out.append(mega)
             out.append(

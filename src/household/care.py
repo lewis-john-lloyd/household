@@ -1,7 +1,7 @@
 """Dependent care: which care lines count for taxes, and the federal and Wisconsin credits they earn.
 
-A care line is a line whose type is one of the household's care categories (the tax_care_categories setting,
-else dcfsa_categories). It counts when three things hold:
+A care line is a line whose type is one of the household's care categories (the categories whose record counts
+as care, else the ones the dependent care FSA pays back). It counts when three things hold:
 
   1. it is marked tax eligible   a person's answer for its merchant or for the line (taxuse.py). Care counts
                                  only when it was paid so the adults could work, which the books can't see:

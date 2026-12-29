@@ -1126,7 +1126,9 @@ function drawSettings(body: HTMLElement) {
     },
     empty:
       "Household settings, such as the account transfers come from, the links in the weekly email and " +
-      "the FSA claim deadlines. Choose one to change it.",
+      "the FSA claim deadlines. Choose one to change it. A fact about a job, a grant, an account, a category, " +
+      "a person or a fund is not a setting: it is changed where it shows, on Pay, Setup's Accounts and " +
+      "Household, Books' Categories and Wealth's Investments.",
     add: [
       {
         label: "New setting",

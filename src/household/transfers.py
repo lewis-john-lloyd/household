@@ -114,7 +114,7 @@ def unmatched(transactions, accounts, paired):
 
 
 MAIN_ACCOUNT = "transfer_account"  # household parameter: the account a transfer from before its history was with
-PAYEE_PREFIX = "transfer_payee:"  # household parameter transfer_payee:<account>: payees that name that account
+PAYEE_PREFIX = "transfer_payee:"  # transfer_payee:<account>, from the account's own record: payees that name it
 ASSUMED = "assumed_before_history"
 
 

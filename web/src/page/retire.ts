@@ -842,7 +842,8 @@ function drawRetireSocialSecurity(body: HTMLElement, d: RetirementPage) {
   );
 }
 
-// The spending the plan uses, line by line. Each line starts at the last 12 months; a change here is a
+// The spending the plan uses, line by line. Each line starts at the budget's target for the year, or at the
+// last 12 months where the budget has none (its note says which); a change here is a
 // retirement_spending:<line> setting, staged like any other edit, and the next compute reruns the plan.
 var budgetOpen = ""; // the line whose editor is open
 
@@ -944,7 +945,7 @@ function budgetEditor(line: string, b: BudgetLine | null, start: number, done: (
   if (b && b.isSet && b.setting)
     actions.appendChild(
       button("Back to actual", function () {
-        put("", "back to the last 12 months");
+        put("", "back to where it starts");
       }),
     );
   actions.appendChild(
@@ -982,14 +983,15 @@ function drawRetireBudget(body: HTMLElement, d: RetirementPage) {
     return s + (b.kind === "group" ? b.now : 0);
   }, 0);
   retireFigures(body, [
-    [money.format(now), "spent in the last 12 months"],
+    [money.format(now), "spending now, a year"],
     [money.format(counted("firstYear")), "the plan's spending in " + start],
     [money.format(counted("atRetirement")), "the plan's spending in " + y + ", when you retire"],
   ]);
   body.appendChild(
     el(
       "p",
-      "Each line starts at what the last 12 months spent. Change a line that won't carry on (a renovation, " +
+      "Each line starts at the budget's target for the year, or at what the last 12 months spent where the " +
+        "budget has none; the Setting column says which. Change a line that won't carry on (a big repair, " +
         "the kids' costs, a car), leave it out, or add one you expect (a hobby). Changes wait in the bar " +
         "below until Save; the next compute reruns the plan with them. Health cover and taxes are worked " +
         "out separately and aren't here.",
@@ -1013,7 +1015,7 @@ function drawRetireBudget(body: HTMLElement, d: RetirementPage) {
         drawRetirement();
       }),
     );
-  var t = wTable(p, ["Line", "Last 12 months", "In " + start, "In " + y, "Setting", ""], [1, 2, 3]);
+  var t = wTable(p, ["Line", "Now", "In " + start, "In " + y, "Setting", ""], [1, 2, 3]);
   var cols = 6;
   lines.forEach(function (b) {
     var pending = edited(editTarget({ kind: "parameter", key: "retirement_spending:" + b.line }));
@@ -1048,7 +1050,7 @@ function drawRetireBudget(body: HTMLElement, d: RetirementPage) {
         b.kind === "loan" || b.kind === "added" ? "" : money.format(b.now),
         amount(b.firstYear),
         amount(b.atRetirement),
-        pending ? (pending.edit.value as string) || "(actual)" : b.setting || b.note,
+        pending ? (pending.edit.value as string) || "(where it starts)" : b.setting || b.note,
         change,
       ],
       b.kind === "group" ? "budget-group" : b.kind === "category" ? "budget-member" : "",

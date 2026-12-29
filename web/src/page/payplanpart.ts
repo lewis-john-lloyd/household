@@ -2,8 +2,9 @@
 // from payplan.py). Front-loaded defers all the plan allows until the limit is reached, the household living
 // meanwhile on vested shares sold; level reaches it by the last paycheck. The two are set side by side: each
 // adult's limit and the day it is reached, the match, the smallest paycheck, the months shares are sold and
-// what the sales realize. Everything the plan assumes is listed with the setting that changes it, changed here;
-// the plan itself follows at the next run (the payroll rules are the engine's alone).
+// what the sales realize. Everything the plan assumes is listed with what changes it, changed here: a setting,
+// or a field of the job's own record (its match, its bonus, the most it lets be deferred). The plan itself
+// follows at the next run (the payroll rules are the engine's alone).
 
 var payPlan: PayPlanPage | null = null;
 var PAY_PLAN_NAMES: Record<string, string> = { front: "Front-loaded", level: "Level" };
@@ -24,6 +25,20 @@ var PAY_PLAN_ASSUMES: Record<string, string> = {
   price: "A share",
   shares_held: "Shares held now",
   sales: "How shares are sold",
+};
+
+// A job's record, field by field, as the plan's rows name them.
+var JOB_FIELDS: Record<string, string> = {
+  ended: "ended",
+  max_deferral: "most of a paycheck the plan lets be deferred",
+  match_rate: "match for each dollar deferred",
+  match_up_to: "share of pay the match stops at",
+  match_true_up: "trues up the match (yes or no)",
+  next_bonus: "next bonus, before tax",
+  bonus_target: "target bonus, as a share of a year's base pay",
+  next_bonus_date: "day the next bonus is paid",
+  next_bonus_deferral: "share of the bonus deferred in the level plan",
+  after_tax_to_roth: "plan converts after-tax 401(k) money to Roth on its own (yes or no)",
 };
 
 function monthName(month: string) {
@@ -278,22 +293,26 @@ function drawPayPlan(body: HTMLElement) {
   // what the plan assumes, each with the setting that changes it
   var as = el("section", null, "panel w-wide pp-assumes");
   as.appendChild(el("h3", "What this assumes"));
-  as.appendChild(el("p", "A setting changed here is kept for the next run, which works the plan out again.", "support"));
+  as.appendChild(el("p", "What is changed here is kept for the next run, which works the plan out again.", "support"));
   var rows = el("div", null, "pp-assume-rows");
   d.assumptions.forEach(function (a) {
     if (a.key === "law_year") return;
     var row = el("div", null, "pp-assume");
     row.dataset.key = a.key + (a.person ? ":" + a.person : "");
     var name = el("div", null, "pp-assume-name");
-    name.appendChild(el("b", (a.person ? pretty(a.person) + ": " : "") + (PAY_PLAN_ASSUMES[a.key] || a.key)));
+    var whose = a.person ? pretty(a.person) + (a.employer ? " at " + a.employer : "") + ": " : "";
+    name.appendChild(el("b", whose + (PAY_PLAN_ASSUMES[a.key] || a.key)));
     var value = payPlanValue(a);
     if (value) name.appendChild(el("span", " " + value));
     row.appendChild(name);
     row.appendChild(el("div", a.about, "support"));
-    if (a.setting) row.appendChild(settingControl(a.setting, null));
+    var job = jobKey(a.person, a.employer);
+    var ofJob = a.setting.indexOf("job:") === 0 ? a.setting.slice(4) : "";
+    if (ofJob) row.appendChild(fieldControl("job_terms", job, ofJob, JOB_FIELDS[ofJob] || ofJob));
+    else if (a.setting) row.appendChild(settingControl(a.setting, null));
     if (a.key === "bonus")
-      ["next_bonus_date:", "next_bonus_deferral:"].forEach(function (k) {
-        row.appendChild(settingControl(k + a.person, null));
+      ["bonus_target", "next_bonus_date", "next_bonus_deferral"].forEach(function (f) {
+        row.appendChild(fieldControl("job_terms", job, f, JOB_FIELDS[f]));
       });
     rows.appendChild(row);
   });

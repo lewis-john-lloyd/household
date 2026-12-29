@@ -266,8 +266,8 @@ test("merchants: an answer changed, a key merged or split off shows at once, mos
 
 test("people: one added, changed or removed shows at once, adults first and then the oldest", () => {
   const ran = [
-    { id: "sam", name: "Sam", role: "child", born: "2001-02-03", lineItems: ["kids"] },
-    { id: "alex", name: "Alex", role: "adult", born: "", lineItems: [] },
+    { id: "sam", name: "Sam", role: "child", born: "2001-02-03", lineItems: ["kids"], email: "" },
+    { id: "alex", name: "Alex", role: "adult", born: "", lineItems: [], email: "alex@example.com" },
   ];
   assert.deepEqual(
     page.peopleAfter(ran, []).map((p) => [p.id, p.unrun]),
@@ -356,5 +356,111 @@ test("events: one added, renamed or removed shows at once, and lines tagged sinc
   assert.deepEqual(
     page.eventsNear(ran, "2026-01-01").map((e) => e.id),
     ["lake", "fair"],
+  );
+});
+
+// The three below are held to the engine: tests/test_after_edits.py works out each list before and after the
+// edits and writes both, and the page's own working of the same edits has to give the same.
+const tabRows = (tab: unknown[][]): Record<string, string>[] => {
+  const head = tab[0].map(String);
+  return tab.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, String(r[i] ?? "")])));
+};
+
+test("people: the page lists the people after the edits as the engine does, from the fixture both check", () => {
+  const doc = fixture("people_after_edits.json");
+  const person = (r: Record<string, string>) => ({
+    id: r.person_id,
+    name: r.name,
+    role: r.role,
+    born: r.birth_date,
+    lineItems: r.line_items ? r.line_items.split(", ") : [],
+    email: r.email,
+  });
+  const got = page.peopleAfter(tabRows(doc.before.people).map(person), inHand(doc.edits, false));
+  assert.deepEqual(
+    got.map(({ unrun, ...p }) => p),
+    tabRows(doc.after.people).map(person),
+  );
+  assert.deepEqual(
+    got.map((p) => p.unrun),
+    ["staged", "staged", "staged"],
+  ); // each is new or changed
+});
+
+test("events: the page lists the events after the edits as the engine does, from the fixture both check", () => {
+  const doc = fixture("events_after_edits.json");
+  const event = (r: Record<string, string>) => ({
+    id: r.event_id,
+    name: r.name,
+    date: r.date,
+    lines: Number(r.lines),
+    total: Number(r.total),
+    byType: Object.entries(JSON.parse(r.by_type)) as [string, number][],
+    byLineItem: Object.entries(JSON.parse(r.by_line_item)) as [string, number][],
+  });
+  const got = page.eventsAfter(tabRows(doc.before.events).map(event), inHand(doc.edits, false));
+  const said = (e: { id: string; name: string; date: string; lines: number; total: number }) => [
+    e.id,
+    e.name,
+    e.date,
+    e.lines,
+    e.total,
+  ];
+  const byDay = (a: unknown[], b: unknown[]) => (String(a[2]) < String(b[2]) ? -1 : 1);
+  assert.deepEqual(got.map(said).sort(byDay), tabRows(doc.after.events).map(event).map(said).sort(byDay));
+});
+
+test("merchants: the page lists the merchants after the edits as the engine does, from the fixture both check", () => {
+  const doc = fixture("merchants_after_edits.json");
+  const got = page.merchantsAfter(tabRows(doc.before.merchants), inHand(doc.edits, false));
+  // what an edit decides of a merchant, and its lines as the last run counted them: how each line is then
+  // filed is the run's to work out (filed, decided, open)
+  const said = (m: {
+    key: string;
+    answer: string;
+    category: string;
+    owner: string;
+    lines: number;
+    total: number;
+    type: string;
+  }) => [m.key, m.answer, m.category, m.owner, m.lines, m.total, m.type].join(" | ");
+  const want = tabRows(doc.after.merchants).map((r) =>
+    said({
+      key: r.key,
+      answer: r.answer,
+      category: r.category,
+      owner: r.owner,
+      lines: Number(r.lines),
+      total: Number(r.total),
+      type: r.type,
+    }),
+  );
+  assert.deepEqual(got.map(said).sort(), want.sort());
+});
+
+test("home projects: the page works a home's projects out after the edits as the engine does, from the fixture both check", () => {
+  const doc = fixture("projects_after_edits.json");
+  const before = page.homePage(doc.before),
+    want = page.homePage(doc.after);
+  const got = page.homeProjectsAfter(before.projectEvents, before.projects, inHand(doc.edits, false), "willow");
+  const said = (p: HomeProject) => [
+    p.project,
+    p.status,
+    p.first,
+    p.last,
+    p.quotedLow,
+    p.quotedHigh,
+    p.agreed,
+    p.invoiced,
+    p.paid,
+    p.basisAdded,
+  ];
+  assert.deepEqual(
+    got.projects.map(said),
+    want.projects.filter((p) => p.property === "willow").map(said), // another home's work is not this one's
+  );
+  assert.deepEqual(
+    got.projects.map((p) => p.unrun),
+    ["staged"],
   );
 });

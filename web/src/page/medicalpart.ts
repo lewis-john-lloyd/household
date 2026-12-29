@@ -147,7 +147,7 @@ function drawMedical(body: HTMLElement) {
     empty(
       body,
       "No medical lines yet.",
-      "The next compute lists every payment in the medical categories (the medical_categories setting).",
+      "The next compute lists every payment in the medical categories: the ones marked medical on Books, Categories.",
     );
     return;
   }

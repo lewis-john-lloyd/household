@@ -142,7 +142,12 @@ def test_the_ledgers_settings_are_read_with_their_days_whichever_way_the_ledger_
     typed = pd.DataFrame(
         [["", "household", "owned_from", 46023, "typed"]], columns=["year", "jurisdiction", "key", "value", "source"]
     )
-    monkeypatch.setattr(ledgerio.sheets, "read_table", lambda ledger, t: typed.copy())
+    # every other table is empty: the facts kept on records are read with the settings, and here there are none
+    monkeypatch.setattr(
+        ledgerio.sheets,
+        "read_table",
+        lambda ledger, t: typed.copy() if t.name == "parameters" else pd.DataFrame(columns=list(t.columns)),
+    )
     assert list(ledgerio.read_ledger(None, "parameters")["value"]) == ["2026-01-01"]
     view = ledgerio.LedgerView(None, ledgerio.LedgerReading())
     assert list(ledgerio.read_ledger(view, "parameters")["value"]) == ["2026-01-01"]

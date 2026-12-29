@@ -38,6 +38,7 @@ function drawEquity() {
     grantForms(body, [], drawEquity);
     return;
   }
+  var rateShown = false;
   d.symbols.forEach(function (s) {
     var grants = d.grants.filter(function (g) {
       return g.symbol === s.symbol;
@@ -46,8 +47,13 @@ function drawEquity() {
     box.appendChild(equityHead(s, grants));
     if (s.price == null) empty(box, "No price for " + s.symbol + " yet: compute values the shares once prices has a close.");
     else box.appendChild(equitySteps_(s, grants, d));
-    var tax = vestTaxPanel(s, grants, d);
-    if (tax) box.appendChild(tax);
+    // supplemental withholding is one card on the page: its rate and elections with the first symbol that has
+    // vests still to come, and for any other such symbol only the table, at the same rate
+    var tax = vestTaxPanel(s, grants, d, !rateShown);
+    if (tax) {
+      box.appendChild(tax);
+      rateShown = true;
+    }
     box.appendChild(grantsPanel(s, grants));
     box.appendChild(
       vestingChart(
@@ -60,14 +66,74 @@ function drawEquity() {
     );
     body.appendChild(box);
   });
-  // the rate vests are withheld at, beside the vests it applies to (the same elections as Taxes' plan shows)
-  var held = el("section", null, "panel w-wide");
-  held.appendChild(el("h3", "Withholding on vests"));
-  var ran = (d.plan || []).filter(function (p) {
-    return p.vest_rate !== "" && p.vest_rate !== undefined;
-  })[0];
-  held.appendChild(vestElectionBox(ran ? Number(ran.vest_rate) : null, drawEquity, "vest-elections-pay"));
-  body.appendChild(held);
+  // a grant with no ticker (a private company's options) has no price and no shares held to show: its own
+  // section, under the company's name when its record gives one, with the grants alone
+  var untraded = d.grants.filter(function (g) {
+    return !g.symbol;
+  });
+  if (untraded.length) {
+    var named = untraded
+      .map(function (g) {
+        return fieldNow("grant_about", { grant_id: g.grant_id }, "name") || g.name;
+      })
+      .filter(function (n, i, all) {
+        return n && all.indexOf(n) === i;
+      });
+    var apart = el("section", null, "equity-symbol equity-untraded");
+    var top = el("section", null, "a2-head");
+    var titles = el("div", null, "a2-titles");
+    titles.appendChild(el("span", named.length ? named.join(", ") : "No ticker", "a2-eyebrow"));
+    var toVest = untraded.reduce(function (t, g) {
+      return t + g.unvested;
+    }, 0);
+    titles.appendChild(el("h2", shares(toVest) + " still to vest, not publicly traded", "a2-headline"));
+    top.appendChild(titles);
+    apart.appendChild(top);
+    empty(
+      apart,
+      "These have no ticker, so there is no price to value them at. Their schedule and what they cost to exercise are below.",
+    );
+    apart.appendChild(
+      grantsPanel(
+        {
+          symbol: "",
+          price: null,
+          price_date: "",
+          held: 0,
+          basis: 0,
+          value: null,
+          gain: null,
+          unvested: toVest,
+          unvested_value: null,
+        },
+        untraded,
+      ),
+    );
+    body.appendChild(apart);
+  }
+  // with no vests left this year there is no table to put it with: the rate and its elections alone, once
+  if (!rateShown) {
+    var held = el("section", null, "panel w-wide");
+    held.id = "equity-supplemental";
+    held.appendChild(el("h2", "Supplemental withholding"));
+    held.appendChild(
+      el(
+        "p",
+        "Vests and bonuses are supplemental pay, and federal tax is withheld from both at one rate, the one you elect at payroll.",
+        "support",
+      ),
+    );
+    var nowRate = plannedVestRate(d.plan || []);
+    if (nowRate != null) {
+      var now = el("p", null, "supplemental-now");
+      now.appendChild(el("strong", ratePercent(nowRate) + "%"));
+      var from = supplementalSource(d.plan || []);
+      if (from) now.appendChild(el("span", " " + from, "support"));
+      held.appendChild(now);
+    }
+    held.appendChild(vestElectionBox(null, drawEquity, "vest-elections-pay"));
+    body.appendChild(held);
+  }
   grantForms(
     body,
     d.grants.map(function (g) {
@@ -79,10 +145,12 @@ function drawEquity() {
 
 var SHARE_AWARD_TYPES = ["RSU", "PSU", "RS"]; // schwab_awards.SHARE_AWARDS: shares delivered at vest, so a vest is pay
 
-// The federal tax on this year's vests still to come: what each has withheld at the rate vests are withheld
-// at (the knob the Taxes plan shares, knobRate in taxes.ts) beside what it adds to the tax at the household's
-// top federal rate (withholding_plan's marginal_rate). The gap comes back as a refund or is owed at filing.
-function vestTaxPanel(s: EquitySymbol, grants: EquityGrant[], d: EquityPage): HTMLElement | null {
+// Supplemental withholding, and the federal tax on this year's vests still to come: what each has withheld at
+// the one rate supplemental pay is withheld at (the knob the Taxes plan shares, knobRate in taxes.ts) beside
+// what it adds to the tax at the household's top federal rate (withholding_plan's marginal_rate). The gap comes
+// back as a refund or is owed at filing. With the rate (first), the card holds the knob, where the rate comes
+// from and the elections; a second symbol's card is its table alone, at the same rate.
+function vestTaxPanel(s: EquitySymbol, grants: EquityGrant[], d: EquityPage, withRate: boolean): HTMLElement | null {
   var plan = d.plan || [];
   if (!plan.length || plan[0].marginal_rate === "" || plan[0].marginal_rate === undefined) return null;
   var year = plan[0].year || today().slice(0, 4);
@@ -101,27 +169,32 @@ function vestTaxPanel(s: EquitySymbol, grants: EquityGrant[], d: EquityPage): HT
   var marginal = Number(plan[0].marginal_rate);
   var panel = el("section", null, "panel equity-tax");
   panel.id = "equity-tax-" + s.symbol.replace(/[^a-z0-9]+/gi, "-");
-  panel.appendChild(el("h2", "Tax on " + year + "'s vests still to come"));
+  panel.appendChild(el("h2", withRate ? "Supplemental withholding" : "Tax on " + s.symbol + "'s vests still to come"));
   panel.appendChild(
     el(
       "p",
-      "A vest is pay. Federal tax is withheld from it at the rate you choose, but what it adds to the tax is your top " +
-        "rate, " +
+      "Vests and bonuses are supplemental pay. Federal tax is withheld from both at one rate, the one you elect at " +
+        "payroll, but what they add to the tax is your top rate, " +
         Math.round(marginal * 100) +
         "%. The difference comes back as a refund, or is owed, when you file.",
       "support",
     ),
   );
   var knob = el("label", null, "plan-knob");
-  knob.appendChild(el("span", "Vests withheld at"));
+  knob.appendChild(el("span", "Withheld at"));
   var input = textInput(String(ratePercent(planKnobs.rate || 0)), "knob-input");
   input.inputMode = "decimal";
-  input.setAttribute("aria-label", "Rate future vests are withheld at, percent");
+  input.setAttribute("aria-label", "Rate supplemental pay to come is withheld at, percent");
   knob.appendChild(input);
   knob.appendChild(el("span", "%"));
-  panel.appendChild(knob);
+  var from = supplementalSource(plan);
+  if (withRate) {
+    panel.appendChild(knob);
+    if (from) panel.appendChild(el("p", from, "support knob-from")); // where the rate comes from, under it
+  }
   var actions = el("div", null, "plan-actions");
   panel.appendChild(actions);
+  panel.appendChild(el("h3", year + "'s vests still to come", "equity-tax-vests"));
   var wrap = el("div", null, "scroll");
   panel.appendChild(wrap);
   var words = el("p", null, "support");
@@ -180,15 +253,7 @@ function vestTaxPanel(s: EquitySymbol, grants: EquityGrant[], d: EquityPage): HT
     actions.textContent = "";
     var planned = plannedVestRate(plan);
     if (planned != null && Math.abs(rate - planned) > 1e-9) {
-      actions.appendChild(
-        button(
-          "Keep " + ratePercent(rate) + "% for vests",
-          function () {
-            keepVestRate(rate, panel.id, drawEquity);
-          },
-          "tonal",
-        ),
-      );
+      actions.appendChild(keepRateButton(rate, panel.id, drawEquity));
       actions.appendChild(
         button(
           "Put back",
@@ -220,6 +285,8 @@ function vestTaxPanel(s: EquitySymbol, grants: EquityGrant[], d: EquityPage): HT
     draw();
   };
   draw();
+  // the elections the rate comes from, in the same card: made, dated and taken back here
+  if (withRate) panel.appendChild(vestElectionBox(null, drawEquity, "vest-elections-pay"));
   return panel;
 }
 
@@ -359,6 +426,7 @@ function grantsPanel(s: EquitySymbol, grants: EquityGrant[]) {
     var who = cell(row, "", "text");
     who.appendChild(el("div", g.grant_id));
     who.appendChild(el("div", g.award_type + ", " + longDay(g.award_date), "support"));
+    who.appendChild(grantOwner(g));
     cell(row, (Math.round(g.granted * 1000) / 1000).toLocaleString("en-US"), "num");
     cell(row, (Math.round(g.vested * 1000) / 1000).toLocaleString("en-US"), "num");
     var left = cell(row, "", "num");
@@ -368,11 +436,20 @@ function grantsPanel(s: EquitySymbol, grants: EquityGrant[]) {
     cell(row, g.next_vest ? longDay(g.next_vest) : "Vested", "text");
     var priced = cell(row, "", "text");
     priced.appendChild(
-      settingControl("grant_price:" + grantKey(g.grant_id), g.grant_price != null ? String(g.grant_price) : null),
+      fieldControl(
+        "grant_about",
+        { grant_id: g.grant_id },
+        "grant_price",
+        "grant price",
+        g.grant_price != null ? String(g.grant_price) : null,
+        drawEquity,
+      ),
     );
     if (g.price_from === "award page") priced.appendChild(el("div", "from the award page", "support"));
     var since = cell(row, "", "num");
-    if (s.price == null || g.grant_price == null) since.appendChild(el("span", "Needs a grant price", "support"));
+    // nothing to compare: say which price is missing (the grant's is typed in the column beside this one)
+    if (g.grant_price == null) since.appendChild(el("span", "No grant price entered", "support"));
+    else if (s.price == null) since.appendChild(el("span", "No price for the shares yet", "support"));
     else if (OPTION_TYPES.indexOf(g.award_type) >= 0)
       since.appendChild(el("span", cents.format(Math.max(s.price - g.grant_price, 0)) + " a share over it", ""));
     else {
@@ -387,11 +464,44 @@ function grantsPanel(s: EquitySymbol, grants: EquityGrant[]) {
     el(
       "p",
       "A grant price is the one on the award page until you set one for the grant. Since grant: the price now less " +
-        "the grant price, a share and on the grant's shares.",
+        "the grant price, a share and on the grant's shares. Whose a grant is comes from its own record; a share " +
+        "award with none is taken to be the one job's that your pay stubs show vests at.",
       "support",
     ),
   );
   return panel;
+}
+
+// Whose a grant is and at which job, with the way to say so: kept on the grant's own record. A share award with
+// no record is the vesting job's, as the stubs show; whose an option is, no stub says, so it asks.
+function grantOwner(g: EquityGrant): HTMLElement {
+  var box = el("div", null, "grant-owner");
+  var key: Row = { grant_id: g.grant_id };
+  var person = fieldNow("grant_about", key, "person") || g.person;
+  var employer = fieldNow("grant_about", key, "employer") || g.employer;
+  var said = el("div", null, "support");
+  if (person) {
+    said.appendChild(document.createTextNode(pretty(person) + "'s" + (employer ? ", at " + employer : "")));
+    if (g.owner_from === "stubs" && !fieldNow("grant_about", key, "person"))
+      said.appendChild(document.createTextNode(", as the pay stubs show"));
+  } else said.appendChild(el("span", "No one's yet: say whose it is", "tag warn"));
+  box.appendChild(said);
+  var more = document.createElement("details");
+  more.appendChild(el("summary", "Whose it is"));
+  var people = function () {
+    return ((editor && editor.people) || [])
+      .filter(function (p) {
+        return p.role === "adult";
+      })
+      .map(function (p) {
+        return p.person_id;
+      });
+  };
+  more.appendChild(fieldControl("grant_about", key, "person", "whose it is", g.person || null, drawEquity, people));
+  more.appendChild(fieldControl("grant_about", key, "employer", "the job it came with", g.employer || null, drawEquity));
+  more.appendChild(fieldControl("grant_about", key, "name", "the company, when it has no ticker", g.name || null, drawEquity));
+  box.appendChild(more);
+  return box;
 }
 
 function nextMonth(m: string) {

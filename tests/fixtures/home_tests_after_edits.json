@@ -35,27 +35,27 @@
    "result": "present"
   },
   {
-   "kind": "parameter",
-   "key": "home_test_level:bedroom_co2",
-   "value": "1000",
+   "kind": "home_test_kind",
+   "test": "bedroom_co2",
+   "name": "",
+   "level": "1000",
+   "every": "6",
    "was": null
   },
   {
-   "kind": "parameter",
-   "key": "home_test_every:bedroom_co2",
-   "value": "6",
+   "kind": "home_test_kind",
+   "test": "radon",
+   "name": "",
+   "level": "0.5",
+   "every": "",
    "was": null
   },
   {
-   "kind": "parameter",
-   "key": "home_test_level:radon",
-   "value": "0.5",
-   "was": null
-  },
-  {
-   "kind": "parameter",
-   "key": "home_test_name:kitchen_pm",
-   "value": "Kitchen PM",
+   "kind": "home_test_kind",
+   "test": "kitchen_pm",
+   "name": "Kitchen PM",
+   "level": "",
+   "every": "",
    "was": null
   },
   {

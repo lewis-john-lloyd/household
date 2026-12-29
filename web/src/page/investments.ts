@@ -902,7 +902,14 @@ function drawAccounts(body: HTMLElement, d: WealthPage) {
   var ft = wTable(funds, ["Fund", "Class", "Accounts", "Value"], [3]);
   d.funds.forEach(function (f) {
     var name = f.security && f.security.name ? f.symbol + ", " + f.security.name : f.symbol;
-    ft.row([name, isFund(f) ? classControl(f, d) : f.assetClass || "", f.accounts.join(", "), money.format(f.value)], "", [
+    // a plan's fund has no price of its own between statements: the public fund it moves with is its own fact
+    var named: string | HTMLElement = name;
+    if (isFund(f) && f.security && !f.security.quote) {
+      named = el("div");
+      named.appendChild(el("div", name));
+      named.appendChild(standInControl(f));
+    }
+    ft.row([named, isFund(f) ? classControl(f, d) : f.assetClass || "", f.accounts.join(", "), money.format(f.value)], "", [
       name.toLowerCase(),
       (f.assetClass || "").toLowerCase(),
       f.accounts.join(", ").toLowerCase(),
@@ -1053,6 +1060,82 @@ function classCodes(d: WealthPage): [string, string][] {
     });
 }
 
+/** A fund's row as the page read it from the ledger, which a save holds against the ledger: null for a new one. */
+function securityWas(s: Record<string, string> | null): Row | null {
+  if (!s) return null;
+  return {
+    name: s.name || "",
+    asset_class: s.asset_class || "",
+    expense_ratio: s.expense_ratio || "",
+    quote: s.quote || "",
+    wash_group: s.wash_group || "",
+    proxy: s.proxy || "",
+  };
+}
+
+// The public fund a plan's fund moves with between its statements (its record's proxy), changed where the fund
+// shows. It is kept on the fund's own row, so it is staged as a security edit like the asset class.
+function standInControl(f: FundValue): HTMLElement {
+  var box = el("span", null, "setting-control stand-in");
+  var t = "security|" + f.symbol;
+  var s = f.security!;
+  var draw = function () {
+    box.textContent = "";
+    var e = edited(t);
+    var now = e && (e.edit as Row).proxy !== undefined ? String((e.edit as Row).proxy) : s.proxy || "";
+    box.appendChild(el("span", now ? "moves with " : "moves with no public fund", "support"));
+    if (now) box.appendChild(el("strong", now, "setting-value"));
+    if (e && String((e.edit as Row).proxy || "") !== (s.proxy || ""))
+      box.appendChild(el("span", stagedText(t) ? "waiting to be saved" : "applies at the next run", "tag warn"));
+    var klass = e ? String((e.edit as Row).asset_class) : f.assetClass;
+    if (!klass) {
+      box.appendChild(el("span", "Give it an asset class first.", "support"));
+      return;
+    }
+    var change = button(
+      now ? "Change" : "Set",
+      function () {
+        box.textContent = "";
+        var input = textInput(now, "", "VFIAX");
+        input.setAttribute("aria-label", "The public fund " + f.symbol + " moves with");
+        var error = el("span", "", "error");
+        error.setAttribute("role", "alert");
+        box.appendChild(input);
+        box.appendChild(
+          button(
+            "Keep",
+            function () {
+              var v = input.value.trim().toUpperCase();
+              var why = valueProblem("ticker", v);
+              if (why) {
+                error.textContent = "That " + why + ".";
+                return;
+              }
+              var same = v === (s.proxy || "") && klass === (s.asset_class || "");
+              if (same && !savedEdits[t]) unstage(t);
+              else
+                stage(
+                  { kind: "security", symbol: f.symbol, asset_class: klass, proxy: v, was: securityWas(s) },
+                  "security " + f.symbol + ": " + (v ? "moves with " + v : "moves with no public fund"),
+                );
+              draw();
+            },
+            "text",
+          ),
+        );
+        box.appendChild(button("Cancel", draw, "text"));
+        box.appendChild(error);
+        input.focus();
+      },
+      "text",
+    );
+    change.setAttribute("aria-label", (now ? "Change" : "Set") + " the public fund " + f.symbol + " moves with");
+    box.appendChild(change);
+  };
+  draw();
+  return box;
+}
+
 // A fund's asset class, changed where it shows: one code or a blend ("SDT 60, BT 40"), each code a class of the
 // allocation targets, staged as a security edit that carries the fund's row as the ledger has it.
 function classControl(f: FundValue, d: WealthPage): HTMLElement {
@@ -1115,26 +1198,21 @@ function classControl(f: FundValue, d: WealthPage): HTMLElement {
                   : "Give a class, or a blend like SDT 60, BT 40.";
                 return;
               }
-              if (v === f.assetClass) {
+              var s = f.security;
+              var standIn = e ? String((e.edit as Row).proxy || "") : s ? s.proxy || "" : "";
+              if (v === f.assetClass && standIn === (s ? s.proxy || "" : "")) {
                 if (staged[t]) unstage(t);
                 draw();
                 return;
               }
-              var s = f.security;
               stage(
                 {
                   kind: "security",
                   symbol: f.symbol,
                   asset_class: v,
-                  was: s
-                    ? {
-                        name: s.name,
-                        asset_class: s.asset_class,
-                        expense_ratio: s.expense_ratio,
-                        quote: s.quote,
-                        wash_group: s.wash_group,
-                      }
-                    : null,
+                  // what the fund stands in for rides with it: an edit of its class leaves that as it is
+                  proxy: standIn,
+                  was: securityWas(s),
                 },
                 "security " + f.symbol + ": asset class " + v,
               );

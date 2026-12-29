@@ -1,6 +1,6 @@
 // Home, Mortgage: each month's payment in its parts from the first payment to payoff (mortgage_parts), stacked:
 // the loan's principal and interest below, the escrow's parts (mortgage insurance, property tax, insurance, as
-// the loan's loan_split setting names them) above. Each part, or a whole group, is shown or hidden from the
+// the loan's parts name them) above. Each part, or a whole group, is shown or hidden from the
 // picks above the chart, kept for the page's life; the pointer reads any month.
 
 var mortgageHidden: Record<string, boolean> = {}; // parts hidden ("<loan>|<part>")

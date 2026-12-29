@@ -22,6 +22,15 @@ function parameterForm(given: Row | null, done: () => void) {
         error.textContent = "A setting is lower case letters, digits, _ and one ':'.";
         return;
       }
+      if (!settingKnown(e.key)) {
+        error.textContent = "The engine reads no setting of that name: pick one from the list.";
+        return;
+      }
+      var why = settingProblem(e.key, e.value);
+      if (why) {
+        error.textContent = "That " + why + ".";
+        return;
+      }
       stage(e, "setting " + e.key + " = " + (e.value || "(blank)"));
       done();
     }),
@@ -29,6 +38,28 @@ function parameterForm(given: Row | null, done: () => void) {
   form.appendChild(actions);
   form.appendChild(error);
   return form;
+}
+
+// The row of a setting's own kind in the editor's list: a setting narrowed with ":" is its base's kind.
+function settingRow(key: string): Row | null {
+  var base = key.split(":")[0];
+  return (
+    ((editor && editor.parameters) || []).filter(function (p) {
+      return p.key.split(":")[0] === base;
+    })[0] || null
+  );
+}
+
+/** Whether the engine reads a setting of this name (its base is in the list the engine gave). */
+function settingKnown(key: string): boolean {
+  return !editor || !editor.parameters.length || !!settingRow(key);
+}
+
+/** Why a setting's value can't be used, by the kind the engine holds it to (editor_parameters.kind), or "".
+ * A kind only a setting has is checked by the engine alone, which says so on Status. */
+function settingProblem(key: string, value: string): string {
+  var row = settingRow(key);
+  return row && row.kind ? valueProblem(row.kind, value) : "";
 }
 
 // Where a setting's value came from, in words: "web 2026-11-13" (saved from the views that day), "web" (saved

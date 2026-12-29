@@ -13,6 +13,7 @@ function peopleNow(): PersonAfter[] {
       role: r.role,
       born: (r.birth_date || "").slice(0, 10),
       lineItems: lineItemsOf(r.line_items || ""),
+      email: r.email || "",
     };
   });
   return peopleAfter(rows, editsInHand());
@@ -30,7 +31,18 @@ function personWas(id: string): Record<string, string> | null {
     role: r.role || "",
     birth_date: (r.birth_date || "").slice(0, 10),
     line_items: lineItemsOf(r.line_items || "").join(", "),
+    email: r.email || "",
   };
+}
+
+// The person's whole record as an edit, with one address in place of theirs: the address is the person's own
+// fact, so it is kept with them. "" takes it away.
+function stagePersonEmail(p: PersonAfter, email: string) {
+  if (email === p.email) return;
+  var edit: Edit = { kind: "person", person_id: p.id, name: p.name, role: p.role, email: email, was: personWas(p.id) };
+  if (p.born) edit.birth_date = p.born;
+  if (p.lineItems.length) edit.line_items = p.lineItems.join(", ");
+  stage(edit, email ? "email " + p.name + " at " + email : "stop emailing " + p.name);
 }
 
 function personTarget(id: string) {
@@ -146,6 +158,10 @@ function memberForm(p: PersonAfter | null, done: () => void) {
   var name = field(form, "Name", textInput(p ? p.name : "", "wide"));
   var role = field(form, "Role", choice(["adult", "child"], p ? p.role : "adult", ROLE_WORDS));
   var born = field(form, "Birth date", dateInput(p ? p.born : ""));
+  var mail = field(form, "Email", textInput(p ? p.email : "", "wide", "sam@example.com"));
+  mail.type = "email";
+  (form as HTMLFormElement).noValidate = true; // what is wrong with an address is said here, in the page's own words
+  form.appendChild(el("p", "Where the weekly emails reach them, when they are sent any. Leave it blank for none.", "support"));
   form.appendChild(el("p", "A child's birth date is needed: which care counts for taxes turns on their age.", "support"));
   var mine = p ? p.lineItems.slice() : [];
   var taken: string[] = [];
@@ -182,7 +198,18 @@ function memberForm(p: PersonAfter | null, done: () => void) {
       error.textContent = "Give the child's birth date.";
       return;
     }
-    if (p && n === p.name && role.value === p.role && born.value === p.born && mine.join(",") === p.lineItems.join(",")) {
+    if (valueProblem("email", mail.value.trim())) {
+      error.textContent = "Give one email address, or leave it blank.";
+      return;
+    }
+    if (
+      p &&
+      n === p.name &&
+      role.value === p.role &&
+      born.value === p.born &&
+      mail.value.trim() === p.email &&
+      mine.join(",") === p.lineItems.join(",")
+    ) {
       error.textContent = "Nothing changed.";
       return;
     }
@@ -194,7 +221,7 @@ function memberForm(p: PersonAfter | null, done: () => void) {
             return x.id;
           }),
         );
-    var edit: Edit = { kind: "person", person_id: id, name: n, role: role.value, was: personWas(id) };
+    var edit: Edit = { kind: "person", person_id: id, name: n, role: role.value, email: mail.value.trim(), was: personWas(id) };
     if (born.value) edit.birth_date = born.value;
     if (mine.length) edit.line_items = mine.join(", ");
     stage(edit, "person " + n + ": " + ROLE_WORDS[role.value].toLowerCase() + (born.value ? ", born " + born.value : ""));
@@ -219,7 +246,7 @@ function memberForm(p: PersonAfter | null, done: () => void) {
         "Remove person",
         function () {
           stage(
-            { kind: "person", person_id: p.id, name: p.name, role: p.role, remove: "TRUE", was: personWas(p.id) },
+            { kind: "person", person_id: p.id, name: p.name, role: p.role, email: p.email, remove: "TRUE", was: personWas(p.id) },
             "person " + p.name + ": removed",
           );
           selected[editTab] = null;

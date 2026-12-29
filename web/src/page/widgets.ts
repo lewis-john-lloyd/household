@@ -99,7 +99,7 @@ function ownerChoice(value?: string | null, blank?: string) {
   return select;
 }
 
-// The usual owners as buttons, one tap each, over the full list: the household's owners setting names them.
+// The usual owners as buttons, one tap each, over the full list: the categories whose record says they are offered first.
 function ownerChips(pick: HTMLSelectElement, chosen: () => void): HTMLElement | null {
   var usual = (editor ? editor.categories : []).filter(function (c) {
     return c.use === "owner";

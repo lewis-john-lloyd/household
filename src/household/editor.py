@@ -9,7 +9,7 @@ so these tables carry each row's fields exactly as the ledger holds them.
 
 import pandas as pd
 
-from . import allocation, budget, compute, decisions, mortgage, owners, schema, settings
+from . import allocation, budget, compute, decisions, facts, mortgage, owners, records as records_, schema, settings
 
 PER_WORDS = {
     "monthly": "a month",
@@ -169,6 +169,7 @@ def parameters(params):
     """Household settings (jurisdiction household): the last row per key, and every known setting not set yet,
     each with what it is for (settings.SETTINGS)."""
     columns = _columns("editor_parameters")
+    params = _settings_only(params)
     if params is None or params.empty:
         rows = pd.DataFrame(columns=["key", "value", "source"])
     else:
@@ -177,11 +178,50 @@ def parameters(params):
     return settings.known(rows).reindex(columns=columns, fill_value="")
 
 
+def _settings_only(params):
+    """The parameters that are settings: the facts records gave left out, and with them every row of a setting
+    that has since become a fact on a record, which ingest cleared when it carried it there."""
+    params = facts.kept(params)
+    if params is None or params.empty:
+        return params
+    latest = params.assign(_n=range(len(params))).drop_duplicates(["jurisdiction", "key"], keep="last")
+    base = latest["key"].astype(str).str.split(":").str[0]
+    cleared = latest[base.isin(settings.MOVED) & (latest["value"].astype(str).str.strip() == "")]
+    gone = set(zip(cleared["jurisdiction"].astype(str), cleared["key"].astype(str)))
+    keep = [(j, k) not in gone for j, k in zip(params["jurisdiction"].astype(str), params["key"].astype(str))]
+    return params[keep].reset_index(drop=True)
+
+
+def record_fields(read):
+    """Every record that stands, a row a field (editor_records): the records of records.py, and each step of
+    a loan's parts as the text the views edit. read(table) gives a ledger table."""
+    rows = []
+    for record in records_.RECORDS.values():
+        for r in records_.in_force(read(record.table), record).to_dict("records"):
+            id_ = "|".join(r[k] for k in record.key)
+            rows += [
+                [record.kind, id_, f, r[f]] for f in (*record.key, *record.fields) if r[f] != "" or f in record.key
+            ]
+    for loan, parts in sorted(facts.loan_parts(read("loan_parts")).items()):
+        steps: dict[str, list[dict[str, str]]] = {}
+        for part in parts:
+            steps.setdefault(part["from_month"], []).append(part)
+        for month, found in sorted(steps.items()):
+            text = facts.split_text([{**f, "from_month": ""} for f in found])
+            if text:
+                id_ = f"{loan}|{month}"
+                rows += [
+                    ["loan_split", id_, f, v] for f, v in (("loan_id", loan), ("from_month", month), ("parts", text))
+                ]
+    return pd.DataFrame(rows, columns=_columns("editor_records"))
+
+
 def parameter_history(params):
     """Every value each household setting has had, in the order the ledger took them (n from 1, the last in force),
     with its source ("web 2026-11-13" for one saved from the views on that day), for the views to show a setting's
     history where it is changed. The ledger keeps every row, so nothing is lost by a change."""
     columns = _columns("editor_parameter_history")
+    params = _settings_only(params)
     if params is None or params.empty:
         return pd.DataFrame(columns=columns)
     rows = params[params["jurisdiction"].astype(str) == "household"].copy()
@@ -200,7 +240,17 @@ def review_queue(review):
     return review.reindex(columns=columns, fill_value="")
 
 
-SECURITY_COLUMNS = ["symbol", "name", "asset_class", "expense_ratio", "quote", "wash_group"]
+def record_history(read):
+    """Every value a record's field has had, where it has had more than one (editor_record_history), for the
+    views to show beside the field as a setting's history is shown beside the setting."""
+    rows = []
+    for record in records_.RECORDS.values():
+        for at, field, n, value, day in records_.history(read(record.table), record):
+            rows.append([record.kind, "|".join(map(str, at if isinstance(at, tuple) else (at,))), field, n, value, day])
+    return pd.DataFrame(rows, columns=_columns("editor_record_history"))
+
+
+SECURITY_COLUMNS = ["symbol", "name", "asset_class", "expense_ratio", "quote", "wash_group", "proxy"]
 
 
 def securities(rows):

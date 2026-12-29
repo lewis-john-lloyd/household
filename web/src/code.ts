@@ -529,6 +529,8 @@ function getEditor(): Timed<EditorData> {
     "editor_loans",
     "editor_loan_events",
     "editor_allocation",
+    "editor_records",
+    "editor_record_history",
   ];
   const data = editorData(readTabsIfAny_(names));
   console.log(`editor: run ${data.baseRun}, ${data.budgetLines.length} budget lines, ${data.review.length} review questions`);
@@ -877,6 +879,7 @@ function getTaxes(): Timed<TaxPage> {
     "tax_lines",
     "projection",
     "withholding_plan",
+    "supplemental_rates",
     "elections",
     "run_log",
     "run_notes",
@@ -958,7 +961,16 @@ function getMedical(): Timed<MedicalPage> {
 function getEquity(): Timed<EquityPage> {
   allow_();
   return timed_(
-    equityPage(readTabsIfAny_(["equity_grants", "equity_vesting", "equity_summary", "editor_parameters", "withholding_plan"])),
+    equityPage(
+      readTabsIfAny_([
+        "equity_grants",
+        "equity_vesting",
+        "equity_summary",
+        "editor_parameters",
+        "withholding_plan",
+        "supplemental_rates",
+      ]),
+    ),
   );
 }
 

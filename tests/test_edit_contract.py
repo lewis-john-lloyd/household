@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from household import facts, records, valuekinds
 from household.parsers import changes
 
 EDITS_JS = Path(__file__).parent.parent / "web" / "dist" / "edits.js"
@@ -208,9 +209,68 @@ SAMPLES = {
     ],
     "security": [
         {"symbol": "ACME", "asset_class": "SDT"},
-        {"symbol": "ACME", "asset_class": "SDT 60, BT 40"},
+        {"symbol": "ACME", "asset_class": "SDT 60, BT 40", "proxy": "VFIAX"},
         {"symbol": "WILLOW", "asset_class": "BT"},
     ],
+    "loan_split": [
+        {"loan_id": "home_loan", "from_month": "", "parts": "misc=interest, household=principal, gifts=50"},
+        {"loan_id": "home_loan", "from_month": "", "parts": "misc=interest, household=principal, gifts=60"},
+        {"loan_id": "home_loan", "from_month": "2027-01", "parts": "gifts=70"},
+        {"loan_id": "cabin_loan", "from_month": "", "parts": "misc=interest, household=principal"},
+    ],
+    "job_terms": [
+        {"person": "alex", "employer": "Acme Widgets", "match_rate": "50%"},
+        {"person": "alex", "employer": "Acme Widgets", "remove": "yes"},
+        {"person": "sam", "employer": "Acme Widgets", "bonus_target": "0.2"},
+        {"person": "alex", "employer": "Blue Pump Fuel", "ended": "2026-06-30"},
+    ],
+    "election": [
+        {"person": "alex", "employer": "Acme Widgets", "effective": "2026-06-01", "rate": "0.3125"},
+        {"person": "alex", "employer": "Acme Widgets", "effective": "2026-06-01", "rate": "22%"},
+        {"person": "alex", "employer": "Acme Widgets", "effective": "2026-09-01", "rate": "0.3"},
+    ],
+    "grant_about": [
+        {"grant_id": "G1", "person": "alex", "employer": "Acme Widgets"},
+        {"grant_id": "G1", "grant_price": "20"},
+        {"grant_id": "G2", "name": "Blue Pump"},
+    ],
+    "type": [{"type": "hobby", "asks": "yes"}, {"type": "hobby", "asks": "no"}, {"type": "petrol"}],
+    "category_word": [
+        {"source": "bank", "word": "groceries", "category": "food"},
+        {"source": "bank", "word": "groceries", "category": ""},
+        {"source": "store", "word": "groceries", "category": "food"},
+    ],
+    "home_test_kind": [
+        {"test": "bedroom_co2", "name": "Bedroom CO2", "level": "1000"},
+        {"test": "bedroom_co2", "every": "12"},
+        {"test": "radon", "level": "2"},
+    ],
+    "tax_paid": [
+        {"property_id": "home", "tax_year": "2026", "paid": "2027-01-15"},
+        {"property_id": "home", "tax_year": "2026", "paid": ""},
+        {"property_id": "home", "tax_year": "2025", "paid": "2026-01-15"},
+    ],
+}
+
+# values each kind is asked about on both sides: some it takes, some it does not
+VALUES = {
+    "text": ["Acme Widgets", "x" * 201, "two\nlines"],
+    "day": ["2026-02-28", "2026-02-30", "2026-2-3", "tomorrow"],
+    "month": ["2027-01", "2027-13", "2027-1", "January"],
+    "share": ["0.5", "50%", "100%", "1", "1.5", "150%", "half", "-0.1"],
+    "amount": ["50", "1,000.50", "-5", "fifty"],
+    "number": ["50", "-5", "1,000", "fifty"],
+    "year": ["2026", "1899", "26"],
+    "whole": ["12", "0", "601", "1.5"],
+    "true_false": ["TRUE", "false", "yes"],
+    "yes_no": ["yes", "No", "TRUE"],
+    "name": ["kids", "Kids", "2kids", "kids and"],
+    "names": ["kids, hobby", "kids", "kids, Hobby", "kids,,hobby"],
+    "id": ["home_loan", "Home", "x" * 61],
+    "email": ["alex@example.com", "alex@example", "alex example.com", "a@b.co, c@d.co"],
+    "ticker": ["VFIAX", "NYSEARCA:BND", "vfiax", "A" * 21],
+    "pattern": ["ACME ?GROCER|WILLOW", "ACME (", "["],
+    "link": ["https://example.com", "http://example.com", "example.com"],
 }
 
 
@@ -222,10 +282,22 @@ def views():
         + "const targets = {};\n"
         + "for (const [kind, list] of Object.entries(samples))\n"
         + "  targets[kind] = list.map((e) => editTarget({ kind, ...e }));\n"
-        + "process.stdout.write(JSON.stringify({ kinds: EDIT_KINDS, was: WAS_FIELDS, targets }));\n"
+        + "const values = JSON.parse(process.argv[2]);\n"
+        + "const usable = {};\n"
+        + "for (const [kind, list] of Object.entries(values))\n"
+        + "  usable[kind] = list.map((v) => valueProblem(kind, v) === '');\n"
+        + "const problems = {};\n"
+        + "for (const [kind, list] of Object.entries(samples))\n"
+        + "  problems[kind] = list.map((e) => editProblems({ kind, ...e }).length);\n"
+        + "process.stdout.write(JSON.stringify({ kinds: EDIT_KINDS, was: WAS_FIELDS, targets, usable, problems,\n"
+        + "  records: RECORD_KINDS, valueKinds: Object.keys(VALUE_KINDS), counts: CATEGORY_COUNTS }));\n"
     )
     done = subprocess.run(
-        ["node", "-e", script, json.dumps(SAMPLES)], capture_output=True, text=True, check=True, timeout=60
+        ["node", "-e", script, json.dumps(SAMPLES), json.dumps(VALUES)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
     )
     return json.loads(done.stdout)
 
@@ -248,3 +320,23 @@ def test_both_sides_agree_on_which_edits_replace_each_other():
             same_here = side["targets"][kind][i] == side["targets"][kind][j]
             same_there = changes._target({"kind": kind, **a}) == changes._target({"kind": kind, **b})
             assert same_here == same_there, (kind, a, b)
+
+
+def test_both_sides_keep_the_same_records_and_hold_a_value_to_its_kind_alike():
+    side = views()
+    here = {
+        kind: {"table": r.table, "key": dict(r.key), "fields": dict(r.fields), "words": r.words}
+        for kind, r in records.RECORDS.items()
+    }
+    assert side["records"] == here
+    assert sorted(side["valueKinds"]) == sorted(valuekinds.KINDS) and set(VALUES) == set(valuekinds.KINDS)
+    assert side["counts"] == list(facts.COUNTS)
+    for kind, values in VALUES.items():
+        ingest = [valuekinds.problem(kind, v) == "" for v in values]
+        assert side["usable"][kind] == ingest, (kind, values)
+        assert True in ingest and False in ingest, f"{kind}: a sample it takes and one it does not"
+    # every sample edit is one both sides take as it stands (a record's `was` aside, which each page supplies)
+    for kind, samples in SAMPLES.items():
+        for sample, problems in zip(samples, side["problems"][kind]):
+            mine = changes._shape({"kind": kind, **sample})
+            assert bool(problems) == bool(mine), (kind, sample, mine)

@@ -18,7 +18,7 @@ import pandas as pd
 
 ADULT, CHILD = "adult", "child"
 ROLES = (ADULT, CHILD)
-COLUMNS = ["person_id", "name", "role", "birth_date", "line_items"]
+COLUMNS = ["person_id", "name", "role", "birth_date", "line_items", "email"]
 
 
 def line_items(text):
@@ -38,6 +38,8 @@ def in_force(people):
         return pd.DataFrame(columns=COLUMNS)
     latest = people.sort_values("recorded_at", kind="stable").groupby("person_id", as_index=False).last()
     removed = latest["removed"].astype(str).str.strip().str.upper() == "TRUE"
+    if "email" not in latest.columns:  # a list read before the column was there
+        latest = latest.assign(email="")
     out = latest.loc[~removed, COLUMNS].astype(str).apply(lambda c: c.str.strip())
     out["role"] = out["role"].str.lower()
     out["birth_date"] = out["birth_date"].str[:10]
@@ -110,3 +112,45 @@ def problems(folks, categories, today):
         if len(names) > 1:
             out.append(f"{' and '.join(names)} both have the line item {item}: it can be one person's")
     return out
+
+
+SHARED = ("", "joint")  # an owner that is no one person: money or a home two people hold together
+
+
+def unknown(folks, accounts=None, properties=None, paystubs=None, statements=None):
+    """What the rest of the ledger says of people that the people who stand (in_force) do not bear out, as
+    sentences for the log: an account or a home owned by, or a pay stub or a Social Security statement for,
+    someone who is not among them; and a birth date on a Social Security statement that is not the person's.
+    The household's people are the one list of who is in it: a name used anywhere else is one of theirs."""
+    if not len(folks):  # no one is listed yet: there is no list to hold a name against
+        return []
+    ids = {str(p).strip().lower() for p in folks["person_id"]}
+    born_on = birth_dates_of(folks)
+    out = []
+    for rows, column, what in (
+        (accounts, "owner", "{n} account{s} owned by"),
+        (properties, "owner", "{n} home{s} owned by"),
+        (paystubs, "person", "pay stubs for"),
+        (statements, "person", "a Social Security statement for"),
+    ):
+        if rows is None or not len(rows):
+            continue
+        named = rows[column].astype(str).str.strip().str.lower()
+        for who, n in named[~named.isin(SHARED) & ~named.isin(ids)].value_counts().sort_index().items():
+            said = what.format(n=n, s="" if n == 1 else "s")
+            out.append(f"{said} {who}, who is not among the household's people: add them under Setup, Household")
+    if statements is not None and len(statements):
+        latest = statements.sort_values("as_of", kind="stable").drop_duplicates("person", keep="last")
+        for who, day in zip(latest["person"].astype(str).str.strip().str.lower(), latest["birth_date"].astype(str)):
+            day = day.strip()[:10]
+            if born(day) and who in born_on and born_on[who] != day:
+                out.append(
+                    f"{who}'s birth date is {born_on[who]} under Setup, Household and {day} on their Social Security "
+                    "statement: one of them is wrong"
+                )
+    return out
+
+
+def birth_dates_of(folks):
+    """{person id, lower case: birth date} from the people who stand (in_force), for those that have one."""
+    return {i.lower(): d for i, d in zip(folks["person_id"], folks["birth_date"]) if born(d)} if len(folks) else {}

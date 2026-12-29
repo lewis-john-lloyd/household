@@ -61,7 +61,8 @@ def parse(text: str) -> Result:
     for n, at in enumerate(starts):
         block = cells[at : starts[n + 1] if n + 1 < len(starts) else len(cells)]
         award_date, symbol, award_type = _day(block[0]), block[1], block[2].upper()
-        grant_price = _count(block[3], "Award Price", "")
+        # a share award has no price to pay: the page's 0.00 is no price, and is not kept as one
+        grant_price = _count(block[3], "Award Price", "") or ""
         granted = _count(block[4], "Granted", "")
         try:
             k = block.index("Canceled")

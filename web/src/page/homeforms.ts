@@ -63,19 +63,21 @@ function homeTaxForms(body: HTMLElement, d: HomePage, h: Home) {
         ),
       );
       billed.forEach(function (t) {
-        var key = "property_tax_paid:" + t.year;
+        // the day a bill was paid is the bill's own fact: kept with it, for this home and year
+        var paid: Row = { property_id: h.id, tax_year: String(t.year) };
         var row = el("form", null, "edit inline-form");
-        var day = field(row, "The " + t.year + " bill was paid on", dateInput(settingNow(key)));
+        var day = field(row, "The " + t.year + " bill was paid on", dateInput(fieldNow("tax_paid", paid, "paid")));
         var keep = el("button", "Keep", "text");
         keep.type = "submit";
         row.appendChild(keep);
-        var note = changeNote(editTarget({ kind: "parameter", key: key }));
+        var note = changeNote("tax_paid|" + recordId("tax_paid", paid));
         if (note) row.appendChild(el("span", note, "tag warn"));
         row.onsubmit = function (ev) {
           ev.preventDefault();
-          stageSetting(
-            key,
-            day.value,
+          stageRecord(
+            "tax_paid",
+            paid,
+            { paid: day.value },
             "the " + t.year + " property tax bill: " + (day.value ? "paid " + day.value : "no day paid"),
           );
           drawHome();
@@ -393,11 +395,74 @@ function loanEventsForm(box: HTMLElement, id: string) {
   box.appendChild(form);
 }
 
-// What a payment splits into (loan_split:<loan>): interest and principal each to a category, and the escrow
+// A loan's parts as they stand with the edits in hand, as the text splitSteps reads: the opening step, then each
+// later one after "; from YYYY-MM:". The ledger keeps each step as its own rows (loan_parts), and an edit
+// changes one step (kind loan_split); inHand false leaves out what is only staged, for what a change is held to.
+function loanSplitText(id: string, inHand: boolean): string {
+  var by: Record<string, string> = {};
+  var of = (editor && editor.records && editor.records.loan_split) || {};
+  Object.keys(of).forEach(function (k) {
+    if (of[k].loan_id === id) by[of[k].from_month || ""] = of[k].parts || "";
+  });
+  var apply = function (held: Record<string, StagedEdit>) {
+    Object.keys(held).forEach(function (t) {
+      var e = held[t].edit as Row;
+      if (e.kind === "loan_split" && e.loan_id === id) by[e.from_month || ""] = e.parts || "";
+    });
+  };
+  apply(savedEdits);
+  if (inHand) apply(staged);
+  if (!by[""]) return "";
+  return Object.keys(by)
+    .filter(function (m) {
+      return by[m];
+    })
+    .sort()
+    .map(function (m) {
+      return m ? "from " + m + ": " + by[m] : by[m];
+    })
+    .join("; ");
+}
+
+// One step's parts as its edit carries them: the opening names interest and principal, a later one the escrow alone.
+function splitStepText(s: SplitStep, opening: boolean): string {
+  var words = s.parts.map(function (p) {
+    return p.category + "=" + p.amount;
+  });
+  return (opening ? [s.interest + "=interest", s.principal + "=principal"] : []).concat(words).join(", ");
+}
+
+// Stage what changed of a loan's parts, a step an edit: a step that reads as it stands again takes its edit back.
+function stageSplit(id: string, next: SplitStep[], text: string) {
+  var standing: Record<string, string> = {};
+  splitSteps(loanSplitText(id, false)).forEach(function (s, i) {
+    standing[s.from] = splitStepText(s, i === 0);
+  });
+  var wanted: Record<string, string> = {};
+  next.forEach(function (s, i) {
+    wanted[s.from] = splitStepText(s, i === 0);
+  });
+  var months: Record<string, boolean> = {};
+  Object.keys(standing)
+    .concat(Object.keys(wanted))
+    .forEach(function (m) {
+      months[m] = true;
+    });
+  Object.keys(staged).forEach(function (t) {
+    var e = staged[t].edit as Row;
+    if (e.kind === "loan_split" && e.loan_id === id) months[e.from_month || ""] = true;
+  });
+  Object.keys(months).forEach(function (m) {
+    var edit: Edit = { kind: "loan_split", loan_id: id, from_month: m, parts: wanted[m] || "" };
+    if ((wanted[m] || "") === (standing[m] || "")) unstage(editTarget(edit));
+    else stage(edit, text + (m ? ", from " + monthName(m) : "") + (wanted[m] ? "" : ": taken back"));
+  });
+}
+
+// What a payment splits into (the loan's parts): interest and principal each to a category, and the escrow
 // shared across its parts by their monthly amounts, as they stood from each month the escrow changed.
 function loanSplitForm(box: HTMLElement, id: string) {
-  var key = "loan_split:" + id;
-  var steps = splitSteps(settingNow(key));
+  var steps = splitSteps(loanSplitText(id, true));
   box.appendChild(el("h4", "What a payment splits into"));
   box.appendChild(
     el(
@@ -407,7 +472,12 @@ function loanSplitForm(box: HTMLElement, id: string) {
       "support",
     ),
   );
-  var note = changeNote(editTarget({ kind: "parameter", key: key }));
+  var changed = Object.keys(staged)
+    .concat(Object.keys(savedEdits))
+    .filter(function (t) {
+      return t.indexOf("loan_split|" + id + "|") === 0;
+    });
+  var note = changed.length ? changeNote(changed[0]) : "";
   if (note) box.appendChild(el("div", note, "tag warn"));
   var first = steps.length ? steps[0] : { from: "", interest: "", principal: "", parts: [] as SplitPart[] };
   if (steps.length) {
@@ -427,7 +497,7 @@ function loanSplitForm(box: HTMLElement, id: string) {
               var left = steps.filter(function (_x, n) {
                 return n !== i;
               });
-              stageSetting(key, splitText(left), "loan " + id + ": the escrow from " + monthName(s.from) + " removed");
+              stageSplit(id, left, "loan " + id + ": what a payment splits into");
               drawHome();
             },
             "text",
@@ -506,14 +576,7 @@ function loanSplitForm(box: HTMLElement, id: string) {
       if (JSON.stringify(given) !== JSON.stringify(latest))
         next.push({ from: from!.value, interest: interest.value, principal: principal.value, parts: given });
     }
-    stageSetting(
-      key,
-      splitText(next),
-      "loan " +
-        id +
-        ": what a payment splits into" +
-        (from && next.length > steps.length ? " from " + monthName(from.value) : ""),
-    );
+    stageSplit(id, next, "loan " + id + ": what a payment splits into");
     drawHome();
   };
   form.appendChild(actions);
@@ -562,21 +625,6 @@ function splitSteps(value: string): SplitStep[] {
     out.push({ from: m ? m[1] : "", interest: interest, principal: principal, parts: parts });
   }
   return out.length && interest && principal ? out : [];
-}
-
-// The steps as the setting's value: the opening split, then each later step after a ";".
-function splitText(steps: SplitStep[]): string {
-  var words = function (parts: SplitPart[]) {
-    return parts.map(function (p) {
-      return p.category + "=" + p.amount;
-    });
-  };
-  return steps
-    .map(function (s, i) {
-      if (i === 0) return [s.interest + "=interest", s.principal + "=principal"].concat(words(s.parts)).join(", ");
-      return "from " + s.from + ": " + words(s.parts).join(", ");
-    })
-    .join("; ");
 }
 
 function monthInput(value: string) {

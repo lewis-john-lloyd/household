@@ -39,6 +39,15 @@ BOOK_TABLES = (
     "item_categories",
     "loans",
     "loan_events",
+    # the records whose facts the parameters are read with (facts.with_records)
+    "types",
+    "category_words",
+    "people",
+    "securities",
+    "home_test_kinds",
+    "loan_parts",
+    "property_tax_payments",
+    "grants",
 )
 
 

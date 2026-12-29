@@ -67,8 +67,9 @@ interface PayPlanScenario {
 interface PayPlanAssumption {
   key: string;
   person: string;
+  employer: string; // with person, the job a row is about; "" for the household's
   value: string;
-  setting: string; // the household setting that changes it, or ""
+  setting: string; // what changes it: a household setting, job:<a field of the job's own record>, or ""
   about: string;
 }
 
@@ -174,6 +175,7 @@ function payPlanPage(tabs: Record<string, unknown[][]>): PayPlanPage {
     assumptions: payPlanRows(tabs.payplan_assumptions || []).map((r) => ({
       key: r.key,
       person: r.person,
+      employer: r.employer || "",
       value: r.value,
       setting: r.setting,
       about: r.about,

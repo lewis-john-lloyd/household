@@ -56,6 +56,7 @@ interface TaxPage {
   years: TaxYear[];
   totals: ScenarioTotals[]; // the current year's scenarios
   plan: Record<string, string>[];
+  rates?: Record<string, string>[]; // the supplemental rate over time: from the stubs, and the elections recorded
   accounts: Record<string, string>[];
   notes: string[];
   law: Record<string, string>[]; // the latest year's tax law values, each with its document, page and quote
@@ -163,6 +164,7 @@ function taxPage(tabs: Record<string, unknown[][]>): TaxPage {
     years: Array.from(years.values()).sort((a, b) => b.year.localeCompare(a.year)),
     totals,
     plan: latest(rowsOf(tabs.withholding_plan || [])),
+    rates: rowsOf(tabs.supplemental_rates || []),
     accounts: latest(rowsOf(tabs.elections || [])),
     notes,
     law: latest(rowsOf(tabs.tax_sources || [])).filter((r) => r.item && r.document),

@@ -355,7 +355,7 @@ function budgetTable(v: BudgetView) {
         if (giftsOpen[l.category + "|" + r.key]) body.appendChild(recipientGifts(r, l.category, v.through, nest, l.recipients));
       });
     };
-    // a loan's parts (its loan_split setting's categories) roll up into one row, opened to show each part
+    // a loan's parts (the categories its payment splits into) roll up into one row, opened to show each part
     var rolled: Record<string, ViewLine[]> = {};
     planned.forEach(function (l) {
       var id = loanOf[l.category];

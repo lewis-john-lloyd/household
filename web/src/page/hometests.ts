@@ -209,10 +209,7 @@ function homeTestForm(h: Home, d: HomePage, start: Record<string, string>, editi
           return x.test === key;
         });
         if (test.value === OTHER && !known && named && named !== homeTestName(key) && named.length <= 60)
-          stage(
-            { kind: "parameter", key: "home_test_name:" + key, value: named, was: null },
-            "home test " + key + " is named " + named,
-          );
+          stageRecord("home_test_kind", { test: key }, { name: named }, "home test " + key + " is named " + named);
         if (link || (editing && start.link)) edit.link = link || start.link;
         stage(
           edit,
@@ -407,7 +404,7 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
       if (kind.checked) why.appendChild(el("span", "Read against its source " + longDate(kind.checked) + ".", "test-checked"));
       card.appendChild(why);
     }
-    // the level and the interval are settings, changed here with what each was before
+    // the level and the interval are the kind's own, kept on its record and changed here
     var set = document.createElement("details");
     set.className = "test-settings";
     var setTitle =
@@ -422,20 +419,19 @@ function drawHomeTests(body: HTMLElement, d: HomePage, h: Home) {
       if (!set.open || filled) return;
       filled = true;
       var rows = el("div", null, "test-setting-rows");
-      var one = function (label: string, key: string, shown: string) {
+      var one = function (label: string, field: string, shown: string) {
         var row = el("div", null, "test-setting");
-        row.appendChild(el("span", label, "support"));
-        row.appendChild(settingControl(key, shown, redraw));
+        row.appendChild(fieldControl("home_test_kind", { test: first.test }, field, label, shown, redraw));
         rows.appendChild(row);
       };
       if (!(kind && kind.found))
         one(
           "Act " + (kind && kind.inclusive ? "at" : "above"),
-          "home_test_level:" + first.test,
+          "level",
           kind && kind.level != null ? String(kind.level) : "", // the value in use, the kind's own when none is set
         );
-      one("Months until it is due again", "home_test_every:" + first.test, kind && kind.every ? String(kind.every) : "");
-      if (!kind || kind.own) one("Its name", "home_test_name:" + first.test, name === homeTestName(first.test) ? "" : name);
+      one("Months until it is due again", "every", kind && kind.every ? String(kind.every) : "");
+      if (!kind || kind.own) one("Its name", "name", name === homeTestName(first.test) ? "" : name);
       set.appendChild(rows);
       set.appendChild(
         el(

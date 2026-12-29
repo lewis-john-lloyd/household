@@ -202,7 +202,7 @@ interface Payment {
   balance: number;
 }
 // a month's loan payment in one of its parts (mortgage_parts): principal or interest (kind loan), or an escrow
-// part (kind escrow) by the loan's loan_split setting, the mortgage insurance ending by rule
+// part (kind escrow) by the loan's parts (loan_parts), the mortgage insurance ending by rule
 interface PaymentPart {
   month: string;
   loan: string;
@@ -275,7 +275,7 @@ interface HomeTestKind {
   says: string;
   source: string;
   own: boolean; // a kind of the household's own
-  ownLevel: boolean; // its level is the household's (a home_test_level setting)
+  ownLevel: boolean; // its level is the household's (on the kind's own record)
   everyFound: number | null; // months until it is due again once a reading has found any
   checked: string; // the day its figures were last read against its source
   defaultLevel: number | null; // the kind's own level and interval, which a setting emptied goes back to

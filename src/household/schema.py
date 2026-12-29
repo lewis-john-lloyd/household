@@ -35,6 +35,11 @@ LEDGER = (
             "last4",
             "expected_docs",
             "max_gap_days",
+            # what the account is shown as, the payee a transfer to it is named by, and the ids the old
+            # investments workbook read it under (comma separated): facts about the account, kept with it
+            "shown_as",
+            "transfer_payee",
+            "legacy_ids",
         ),
         {
             "type": (
@@ -103,7 +108,17 @@ LEDGER = (
     # a person's category for one item an order history or receipt listed (the latest per item wins), so a
     # line those items explain splits by it
     Table("item_categories", ("item_id", "category", "recorded_at", "source")),
-    Table("categories", ("category", "group", "priority"), {"priority": ("high", "medium", "low")}),
+    # counts_as: what the category counts as (facts.COUNTS, comma separated); offered: yes when it is a line
+    # item the views offer first when they ask whose a line was; retired: the day it stopped being used
+    Table(
+        "categories",
+        ("category", "group", "priority", "counts_as", "offered", "retired"),
+        {"priority": ("high", "medium", "low")},
+    ),
+    # the types that describe what a line was; one that asks is filed under the line item it is given
+    Table("types", ("type", "asks", "removed", "recorded_at")),
+    # what a bank's download or a store's order history calls a kind of spending, and the category that means
+    Table("category_words", ("source", "word", "category", "removed", "recorded_at")),
     # old category names (the 2017 to 2024 books) and the category each now counts as
     Table("category_aliases", ("alias", "category", "note")),
     # a pattern on the payee and the category it means from `effective` on; ask TRUE only pre-fills the
@@ -140,6 +155,30 @@ LEDGER = (
     ),
     # the household's history of pay changes: each raise, promotion, new job or schedule change
     Table("comp_events", ("effective", "person", "employer", "salary", "band", "rating", "fte", "note")),
+    # a job: a person at an employer, the day it ended when it has, and what its plan allows (records.py). When it
+    # started is what its first pay stub and comp_events already say
+    Table(
+        "jobs",
+        (
+            "person",
+            "employer",
+            "ended",
+            "match_rate",
+            "match_up_to",
+            "match_true_up",
+            "max_deferral",
+            "bonus_target",
+            "next_bonus",
+            "next_bonus_date",
+            "next_bonus_deferral",
+            "after_tax_to_roth",
+            "note",
+            "removed",
+            "recorded_at",
+        ),
+    ),
+    # an election of the federal rate a job withholds from supplemental pay, from a day on
+    Table("supplemental_elections", ("person", "employer", "effective", "rate", "removed", "recorded_at")),
     Table(
         "paystubs",
         (
@@ -164,6 +203,8 @@ LEDGER = (
         "vest_schedule",
         ("grant_id", "award_date", "symbol", "award_type", "grant_price", "expires", "vest_date", "shares", "doc_id"),
     ),
+    # whose a grant is and what its documents do not say (the company, for one with no ticker; a price)
+    Table("grants", ("grant_id", "person", "employer", "name", "grant_price", "note", "removed", "recorded_at")),
     Table(
         "equity_sales",
         ("sale_date", "grant_id", "vest_date", "shares", "sale_price", "proceeds", "basis", "gain", "term", "doc_id"),
@@ -222,7 +263,8 @@ LEDGER = (
     ),
     # each fund or stock the household holds: its name, asset class and expense ratio, and the symbol
     # GOOGLEFINANCE knows it by (quote; blank for a fund with no public price, such as a plan-only trust)
-    Table("securities", ("symbol", "name", "asset_class", "expense_ratio", "quote", "wash_group")),
+    # proxy: the public fund a plan's fund tracks, so its value between statements moves with it
+    Table("securities", ("symbol", "name", "asset_class", "expense_ratio", "quote", "wash_group", "proxy")),
     # a stock split: from date on, one share is ratio shares (lots.py restates lots and sales in today's shares)
     Table("stock_splits", ("symbol", "date", "ratio", "note")),
     # a security's closing price on or before a date (priced_date is the trading day it came from); a row with
@@ -236,6 +278,13 @@ LEDGER = (
     Table("loan_facts", ("loan_id", "key", "value", "as_of", "note")),
     # a loan's balance on a date, for loans with no amortization in loans (the legacy workbook's mortgages)
     Table("loan_balances", ("as_of", "loan_id", "balance", "doc_id")),
+    # what a loan's payment splits into on the budget, in steps: the rows of a (loan, from_month) written last
+    # stand, kind interest or principal from the schedule, or escrow with its monthly amount
+    Table(
+        "loan_parts",
+        ("loan_id", "from_month", "category", "kind", "amount", "recorded_at"),
+        {"kind": ("interest", "principal", "escrow", "removed")},
+    ),
     # each home: when and for what it was bought (basis_costs: closing costs that add to basis), its loans
     # (loan_ids, separated by commas: loans rows or loan_balances ids) and its sale
     Table(
@@ -293,6 +342,8 @@ LEDGER = (
     ),
     # work done on a home: capital adds to basis, a repair doesn't, an energy_credit improvement adds its cost
     # less the credit claimed for it
+    # the day a year's bill was paid: it counts on the return of the year it was paid
+    Table("property_tax_payments", ("property_id", "tax_year", "paid", "removed", "recorded_at")),
     Table(
         "improvements",
         ("date", "property_id", "description", "kind", "cost", "credit", "receipt", "note", "doc_id", "project"),
@@ -308,6 +359,8 @@ LEDGER = (
     ),
     # a home's tests (hometests.py): a dated reading of radon, well water or indoor air, its lab report a link.
     # A reading is its home, test, day and place; the latest row for it stands, one marked removed takes it out.
+    # a kind of home test of the household's own, or its own level and interval for a built-in one
+    Table("home_test_kinds", ("test", "name", "level", "every", "removed", "recorded_at")),
     Table(
         "home_tests",
         ("date", "property_id", "test", "location", "result", "unit", "by", "link", "note", "removed", "recorded_at"),
@@ -319,7 +372,10 @@ LEDGER = (
     # the household's people (people.py): each an adult or a child, with a birth date and the line items that
     # are theirs alone, separated by commas. The latest row for a person_id stands; one marked removed takes
     # the person out.
-    Table("people", ("person_id", "name", "role", "birth_date", "line_items", "note", "removed", "recorded_at")),
+    # email: where the weekly emails reach the person, when they are sent any
+    Table(
+        "people", ("person_id", "name", "role", "birth_date", "line_items", "note", "removed", "recorded_at", "email")
+    ),
     # medical care paid out of pocket (medical.py): where each line stands (the latest row per transaction)
     # and its papers (a paper is its transaction and its link; the latest row stands, removed takes it out)
     Table(
@@ -507,7 +563,17 @@ REPORTS = (
     # person and employer, capital gains by term, and the estimates used
     Table("tax_inputs", ("year", "key", "person", "employer", "part", "amount", "detail", "run_id")),
     # each fund as the ledger has it (editor.securities), for the Investments page to change its asset class
-    Table("editor_securities", ("symbol", "name", "asset_class", "expense_ratio", "quote", "wash_group", "run_id")),
+    Table(
+        "editor_securities",
+        ("symbol", "name", "asset_class", "expense_ratio", "quote", "wash_group", "proxy", "run_id"),
+    ),
+    # every record of records.py that stands, and each loan's parts, a row a field: kind is the edit kind, id the
+    # record's key (its parts joined by |), so the views read any record the same way and an edit can carry the
+    # record it replaces
+    Table("editor_records", ("kind", "id", "field", "value", "run_id")),
+    # every value a record's field has had, for the fields that have had more than one (editor.record_history): n
+    # from 1 in the ledger's order, the last in force; recorded is the day the row was written
+    Table("editor_record_history", ("kind", "id", "field", "n", "value", "recorded", "run_id")),
     # the records a form on a page changes, as the ledger has them (editor.records): an edit carries the row it replaces
     Table(
         "editor_accounts",
@@ -523,6 +589,9 @@ REPORTS = (
             "last4",
             "expected_docs",
             "max_gap_days",
+            "shown_as",
+            "transfer_payee",
+            "legacy_ids",
             "run_id",
         ),
     ),
@@ -530,6 +599,9 @@ REPORTS = (
     Table("editor_loan_events", ("date", "loan_id", "kind", "amount", "run_id")),
     Table("editor_allocation", ("node", "parent", "weight", "weights", "run_id")),
     # what withholding lands the year near the target refund (projection.withholding_plan)
+    # the rate supplemental pay (a vest, a bonus) is withheld at over time, for each job that pays any: what its
+    # stubs show (source "stub": the first day at each rate) and the elections recorded (source "election")
+    Table("supplemental_rates", ("person", "employer", "from", "rate", "source", "run_id")),
     Table(
         "withholding_plan",
         (
@@ -558,6 +630,10 @@ REPORTS = (
             "vests_left",
             "next_vest",
             "rate_by",
+            # the one rate supplemental pay (a vest, a bonus) is withheld at on the day of the plan, and what says
+            # so: "election <day>", "stub <day>" (the latest stub's, with no election recorded) or "none"
+            "supplemental_rate",
+            "supplemental_from",
             "note",
             "run_id",
         ),
@@ -714,7 +790,7 @@ REPORTS = (
         ),
     ),
     # the household's people as they stand (people.in_force), adults first
-    Table("people", ("person_id", "name", "role", "birth_date", "line_items", "run_id")),
+    Table("people", ("person_id", "name", "role", "birth_date", "line_items", "email", "run_id")),
     # each investment account's money in and out each year, by kind (investments.flows)
     Table("investment_flows", ("year", "account_id", "kind", "amount", "rows", "run_id")),
     Table("sinking_funds", ("month", "line", "category", "set_aside", "spent", "balance", "run_id")),
@@ -850,7 +926,8 @@ REPORTS = (
         ),
     ),
     Table("payplan_summary", ("year", "scenario", "person", "key", "value", "detail", "run_id")),
-    Table("payplan_assumptions", ("year", "key", "person", "value", "setting", "about", "run_id")),
+    # setting: the setting that changes a row, or job:<field> for a field of the job's own record (person, employer)
+    Table("payplan_assumptions", ("year", "key", "person", "employer", "value", "setting", "about", "run_id")),
     # net worth on each valuation date, by part (a tax bucket, home equity, other debt) and owner (networth.py)
     Table("net_worth", ("date", "part", "owner", "value", "run_id")),
     # the Equity page (equity.py): each grant, each month's vesting over the grants' lives, and per symbol the
@@ -864,6 +941,10 @@ REPORTS = (
             "award_date",
             "grant_price",
             "price_from",
+            "person",
+            "employer",
+            "name",
+            "owner_from",
             "granted",
             "vested",
             "unvested",
@@ -1181,7 +1262,7 @@ REPORTS = (
         ),
     ),
     # each month's loan payment in its parts (mortgage.payment_parts): principal and interest, and the escrow
-    # by the loan_split setting's parts, the mortgage insurance ending by rule
+    # by the loan's parts (loan_parts), the mortgage insurance ending by rule
     Table("mortgage_parts", ("month", "loan_id", "part", "kind", "label", "amount", "run_id")),
     # each month's gifts by recipient (giving.py): what was given, and whether the recipient is deductible
     Table("giving", ("month", "key", "name", "category", "given", "gifts", "deductible", "run_id")),
@@ -1257,12 +1338,27 @@ REPORTS = (
         ("line", "effective", "category", "account", "priority", "rule", "amount", "per", "note", "run_id"),
     ),
     Table("editor_payee_rules", ("pattern", "category", "precedence", "effective", "ask", "status", "run_id")),
-    # each category in force; loan names the loan whose payment splits into it (its loan_split setting)
+    # each category in force; loan names the loan whose payment splits into it (its loan_parts)
     # use: owned for a type that is filed under who it was for, retired for one no longer used (owners.py),
     # owner for a line item offered first when asking who something was for
-    Table("editor_categories", ("category", "group", "priority", "loan", "use", "type", "same_as", "run_id")),
+    Table(
+        "editor_categories",
+        (
+            "category",
+            "group",
+            "priority",
+            "counts_as",
+            "offered",
+            "retired",
+            "loan",
+            "use",
+            "type",
+            "same_as",
+            "run_id",
+        ),
+    ),
     Table("editor_aliases", ("alias", "category", "note", "run_id")),
-    Table("editor_parameters", ("key", "value", "source", "about", "group", "run_id")),
+    Table("editor_parameters", ("key", "value", "source", "about", "group", "kind", "run_id")),
     Table("editor_parameter_history", ("key", "n", "value", "source", "run_id")),
     Table(
         "editor_review",
@@ -1418,6 +1514,17 @@ REPLACED_BY_KEY: dict[str, list[str]] = {
     "categories": ["category"],
     "category_aliases": ["alias"],
     "securities": ["symbol"],
+}
+
+
+# Columns that say a fact about a record and were added to its table after the writers of that table were
+# written: (the key, the columns). A row written without them (a parser's, an older seed's) keeps what the
+# row it replaces says there (inbox stages it so); only an edit that names a column changes it.
+CARRIED: dict[str, tuple[list[str], tuple[str, ...]]] = {
+    "accounts": (["account_id"], ("shown_as", "transfer_payee", "legacy_ids")),
+    "categories": (["category"], ("counts_as", "offered", "retired")),
+    "securities": (["symbol"], ("proxy",)),
+    "people": (["person_id"], ("email",)),
 }
 
 

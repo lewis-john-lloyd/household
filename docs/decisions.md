@@ -153,7 +153,7 @@ of the mortgage), so categories multiply; a group is a label, with no budget of 
 
 ## 12. A loan payment is split as it is categorized, by the schedule
 
-**Decided.** A loan's monthly payment is one bank line. With a `loan_split:<loan id>` setting, categorizing
+**Decided.** A loan's monthly payment is one bank line. With the loan's parts recorded (`loan_parts`), categorizing
 the books splits it: interest and principal from the amortization schedule that month, and what is left,
 the escrow, shared across the escrow parts by their amounts (`mortgage.split_payments`). The ledger keeps the
 payment as it came; the split is derived every compute. A `loan` budget rule budgets a part from the same
@@ -247,13 +247,13 @@ discarded after that makes the second one stale, and ingest refuses it with the 
 **Decided.** A line's category was being asked three things: what was bought, which budget line pays, and
 what happening it belonged to. They are kept apart (`owners.py`). Categorization still says what a line is,
 and that is its **type**. For most lines the type is also the line item that pays. For the types the
-household's `owned_types` setting names, from the day in `owned_from`, it is not: such a line is filed under
+household's types that ask name (the `types` records marked asking), from the day in `owned_from`, it is not: such a line is filed under
 its **owner**, the line item it was for, and keeps its type beside it. The owner is the first of: a person's
 answer for the line (a `txn_corrections` row, field `owner`), a standing answer for its merchant
 (`proposal_decisions`, kind `owner`), the `default_owner` setting, and failing all three the line stays
 under its type's name and Review asks who it was for. An **event** is a named happening with a day (the
 `events` table) that a line is tagged with by hand (field `event`); the tag changes neither the line's line
-item nor the day it counts on. A category in `retired_categories` is asked about again from `owned_from`.
+item nor the day it counts on. A category whose record says it ended (`retired`) is asked about again from that day.
 
 **Why.** With one label, a meal out on a child's tournament weekend was either a meal or the child's
 activity, chosen differently each time, so neither total could be trusted. A line item should say who or
@@ -308,11 +308,15 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 
 ## 22. The rate vests are withheld at is an election with a day
 
-**Decision.** A household elects the federal rate its vests are withheld at, and can change it whenever it likes. So it is kept as what it is: each election a setting named for the day it starts (`vest_rate:<day>`), the latest on or before a vest's day in force. The projection withholds each vest to come at the election in force on its day, the plan card shows the elections as a history, and a vest stub withheld at another rate than the election in force that day is flagged.
+**Decision.** A household elects the federal rate its vests are withheld at, and can change it whenever it likes. So it is kept as what it is: each election a record of the day it starts and the rate (decision 30 says where it is kept), the latest on or before a vest's day in force. The projection withholds each vest to come at the election in force on its day, the plan card shows the elections as a history, and a vest stub withheld at another rate than the election in force that day is flagged.
 
 **Why.** It was one number, `planned_supplemental_rate`, meaning "from now on". That could not say a rate was changed in October, so a year with two rates projected the vests to come at whichever the recent stubs happened to show, and there was nothing to hold a stub against: a payroll that ignored an election looked the same as one that applied it.
 
-**What stayed.** A household that records no election is planned as before, at the one planned rate. A what-if that asks for one rate (a scenario, the knob's preview) still gets that rate whatever was elected.
+**What stayed.** A what-if that asks for one rate (a scenario, the knob's preview) still gets that rate whatever was elected.
+
+**Amended: one rate, for vests and bonuses, said once.** The election is of the rate supplemental pay is withheld at, and a bonus is supplemental pay as a vest is: the stubs show both at the same rate. So the pages name it for supplemental pay, next year's plan withholds the bonus and the vests at it, and a bonus stub of the job that pays the vests is held to the election as a vest stub is. With no election in force on a day, the rate is what the latest supplemental stub was withheld at (a vest's or a bonus's before a small payment's, which payroll does not always withhold at the elected rate). It had been the average of the last ninety days of stubs, and across a change of election that is a rate no one ever chose: two months at one rate and one at another gave a third. The plan's rows carry the rate in force and what says so (`supplemental_rate`, `supplemental_from`), so every page shows the same number and where it comes from, and Pay's Equity has one card for it, not a knob in one card and the elections in another. It was a setting named for its day, `vest_rate:<day>`; decision 30 moved it to the job it is made at.
+
+**Amended again: the history is read from the stubs.** A stub records what payroll withheld, so the rate over time needs no one to write it down: for each job, the first day at each rate (`projection.rate_history`, in Reports as `supplemental_rates`). The elections stay for the one thing a stub cannot say, a change made at payroll that no stub shows yet. The two are read together in date order, the latest on or before a day in force, so an election stands from its day until a later stub says otherwise. The pages list the history from the stubs above the elections, and only an election can be removed.
 
 ## 23. Pages are grouped by what a person comes to do
 
@@ -332,7 +336,7 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 
 ## 25. The household's words are in its ledger
 
-**Decision.** What a bank's download calls a kind of spending, and a store's department for an item, are household settings (`bank_word:`, `store_word:`), shown and changed on the category they mean. The engine's source holds no such list.
+**Decision.** What a bank's download calls a kind of spending, and a store's department for an item, are the household's own records (`category_words`: a source, a word, the category it means), shown and changed on the category they mean. The engine's source holds no such list.
 
 **Why.** The lists named one household's categories in a public repo, against the repo's own rule, and they went stale whenever a category was renamed or ended. As settings they follow a rename, show where they are used, and are nobody else's business.
 
@@ -369,4 +373,22 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 **Until a reload, not until a run.** A check for a new run was built (a small ask when the tab was looked at again, then everything read afresh with the unsaved changes kept) and taken out. The household uses the views from one device at a time and knows when it has run the engine, so reloading the tab is a rule one sentence long, where the check was the most intricate part of the page's memory and redrew pages by itself.
 
 **Cost.** A tab left open through an engine run shows the run before it until it is reloaded, and nothing on the page says so; a reload drops changes not saved yet (the browser asks first). The lines' tables are the largest thing the page reads (about a megabyte for a made-up Reports of the real size), and are read even by a visit that never opens Search (not with `&warm=no`). An answer made in the page and one made by the server must agree, so both are made by one table of functions in a module both load, and a test compares them. A page open from before a deploy that changes what the server offers must be reloaded. Reading every page in the background spends requests to Sheets that a visit to one page would not, so the server keeps Reports' tab names for ten minutes and each call makes one request where it made two.
+
+## 30. A fact about a thing is kept on that thing's record
+
+**Decision.** A setting is something the household chose, or what a plan supposes: a target refund, the order of the pages, the age the retirement plan runs to. A fact about a thing the ledger has a record of is kept on that thing's record. So a job has a record (`jobs`: the day it ended, its plan's match, the most it lets be deferred, whether it converts after-tax money to Roth, its bonus) and its own elections of the supplemental rate (`supplemental_elections`); a grant has one (`grants`: whose it is and at which job, the company when it has no ticker, a price); an account's record holds the name it is shown as, the payee a transfer to it is named by and the ids the old workbook read it under; a category's holds what it counts as, whether it is offered first and the day it ended; a person's holds their address; a fund's holds the public fund it moves with. The types, a bank's or a store's words for a category, the kinds of home test, a loan's parts and the day a tax bill was paid are tables of their own (`types`, `category_words`, `home_test_kinds`, `loan_parts`, `property_tax_payments`). `records.py` lists the records and what kind of value each field holds; a setting may be keyed only by something that has no record (a page, an alert, a store, a plan year, a deduction's name).
+
+**Why.** Thirty-four kinds of setting were facts about an account, a loan, a grant, a category, a person or a job, kept in the settings beside the thing's own table. Each was untyped, so a day typed as a date cell switched a feature off for two days; each was keyed by a name and not the thing, so a match "for a person" would have been read for both of that person's jobs in a year they changed; and a grant, having nowhere to say whose it was, belonged to no one. Next year's plan left a job out because nothing but the age of its stubs said whether it went on.
+
+**How a value is held.** `valuekinds.py` is the one list of what a value may be (a day, a share, an amount, a name). Every setting has a kind (`settings.KIND`) and every field of a record has one, checked where the value is typed in the views and again when ingest reads the change. The views' copy is in `web/src/edits.ts`; `tests/test_edit_contract.py` holds the two together, record by record and value by value.
+
+**How the views edit one.** A record is edited whole: an edit gives its key, every field as it should stand and, in `was`, every field as the page read it, so a change made against a record that has since changed is refused. Compute publishes every record that stands a row a field (`editor_records`), and the page reads any of them the same way (`recordNow`, `stageRecord`, `fieldControl`). A category, a person, a fund and an account were already edited whole; their edits now carry the new columns.
+
+**How the engine reads them.** A job's terms, its elections and a grant's owner are read where they are used (`jobs.py`, `equity.grants`). The rest were read all over the engine by a setting's name, and still are: `facts.as_settings` gives each under the name it has always had, from the records, and `ledgerio.read_ledger` adds those rows to the parameters as they are read (source `record`), so no reader changed and nothing writes them down. The settings list and the settings check pass them over.
+
+**How a ledger gets there.** A ledger table that gained columns at its end takes them in its header with its rows left alone (`sheets.ensure_tables`); a writer that does not know the new columns leaves what the row it replaces says there (`schema.CARRIED`). Every run of ingest, a fact still found as a setting is written to its record and the setting cleared, in one write (`facts.move`); one that names nothing the ledger knows stays where it is and is said, so nothing is dropped unseen. A second run finds nothing to do.
+
+**What stayed a setting.** What a plan supposes of a person or a category (`retirement_spending:<category>`, `social_security_claim_age:<person>`), a store's receipt senders, a deduction's kind (`pay_line`), who gets an alert (`alert_to`), and the household's cutover day (`owned_from`).
+
+**Also from the same audit.** The retirement plan's spending starts from the budget's targets where the budget has one for a category, as next year's pay plan does, and from what was spent where it has none (`retirement.ledger.budget_year`). A name the ledger uses (an account's owner, a pay stub's person) is held against the household's people and said when it is not one of them, as is a birth date on a Social Security statement that is not the person's (`people.unknown`). What on a stub is big enough to be a vest or a bonus is said in one place (`jobs.VEST_SIZED`). And each list the page works out again from changes in hand is held to the engine's working of the same changes by a fixture both check (`tests/test_after_edits.py`): medical, home tests, people, events, merchants and home projects.
 

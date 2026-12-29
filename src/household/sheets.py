@@ -271,7 +271,11 @@ def ensure_tables(spreadsheet: Spreadsheet, tables: tuple[Table, ...] | list[Tab
 
     A tab whose header differs from the schema is an error, unless the tab has no
     data rows yet: then its header is rewritten, which is how a table that has
-    never held data picks up a schema change. On the Reports spreadsheet every
+    never held data picks up a schema change. A ledger table that gained columns
+    at its end is the one change made to a tab with data: the new names are written
+    after the old ones and every row reads blank under them. A cell someone left to the right of the old
+    header would be read as a value of a new column, so a tab with any is an error that names the cells and
+    nothing is written. On the Reports spreadsheet every
     table is derived and rebuilt each run, so a changed header clears that tab
     and takes the new one; ledger data is never cleared. The ledger's review tab is
     a work surface rewritten by every review: its header follows on that rewrite,
@@ -280,6 +284,7 @@ def ensure_tables(spreadsheet: Spreadsheet, tables: tuple[Table, ...] | list[Tab
     existing = {ws.title: ws for ws in spreadsheet.worksheets()}
     present = [t for t in tables if t.name in existing]
     migrate = []
+    grown = []
     if present:  # one batched read for every header, to stay well inside the Sheets quota
         ranges = [f"'{t.name}'!1:2" for t in present]
         # unformatted, so a column's number format (accounting pads text with spaces) can't change the header
@@ -291,9 +296,14 @@ def ensure_tables(spreadsheet: Spreadsheet, tables: tuple[Table, ...] | list[Tab
                 continue
             if len(values) > 1 and any(str(c).strip() for c in values[1]):
                 if spreadsheet.title != REPORTS_TITLE:
-                    raise SchemaMismatch(f"{spreadsheet.title}/{t.name}: header {header} != {list(t.columns)}")
-                existing[t.name].clear()  # derived rows; this run rebuilds them
+                    if not _grew(header, t):
+                        raise SchemaMismatch(f"{spreadsheet.title}/{t.name}: header {header} != {list(t.columns)}")
+                    grown.append((t, len(header), existing[t.name]))
+                else:
+                    existing[t.name].clear()  # derived rows; this run rebuilds them
             migrate.append((t, existing[t.name], len(header)))
+    if grown:
+        _nothing_beside(spreadsheet, grown)
     if migrate:
         _migrate_empty_tables(spreadsheet, migrate)
     refresh = [r for t in present if t not in [m[0] for m in migrate] for r in _dropdowns(existing[t.name].id, t)]
@@ -306,8 +316,45 @@ def ensure_tables(spreadsheet: Spreadsheet, tables: tuple[Table, ...] | list[Tab
     return [t.name for t in missing]
 
 
+def _grew(header, t):
+    """Whether a tab's header is the table's columns but for ones added at the end since."""
+    return 0 < len(header) < len(t.columns) and tuple(header) == t.columns[: len(header)]
+
+
+def _column(n):
+    """A column's letters from its number: 1 is A, 27 is AA."""
+    letters = ""
+    while n:
+        n, r = divmod(n - 1, 26)
+        letters = chr(ord("A") + r) + letters
+    return letters
+
+
+def _nothing_beside(spreadsheet, grown):
+    """Raise when a tab about to take new columns has a cell to the right of its header: the cell would be
+    read as a value of a new column, which nobody wrote there as one. One batched read, of the tabs whose grid
+    reaches past their header at all (a range outside a tab's grid is an error to ask for)."""
+    grown = [(t, width, int(getattr(ws, "col_count", 0) or 0)) for t, width, ws in grown]
+    grown = [(t, width, wide) for t, width, wide in grown if wide > width]
+    if not grown:
+        return
+    ranges = [f"'{t.name}'!{_column(width + 1)}2:{_column(wide)}" for t, width, wide in grown]
+    result = spreadsheet.values_batch_get(ranges, params={"valueRenderOption": "UNFORMATTED_VALUE"})
+    for (t, width, _), value_range in zip(grown, result.get("valueRanges", [])):
+        rows = value_range.get("values") or []
+        found = [n for n, row in enumerate(rows, start=2) if any(str(c).strip() for c in row)]
+        if found:
+            more = f" and {len(found) - 3} more" if len(found) > 3 else ""
+            raise SchemaMismatch(
+                f"{spreadsheet.title}/{t.name}: the table gained columns ({', '.join(t.columns[width:])}), and "
+                f"row {', '.join(map(str, found[:3]))}{more} has a value to the right of {t.columns[width - 1]}, "
+                "which would be read as one of them. Move or clear it, then run again"
+            )
+
+
 def _migrate_empty_tables(spreadsheet, migrate):
-    """Rewrite the header of tables that hold no data; two API calls (three with dropdowns)."""
+    """Rewrite the header of tables that hold no data, or that gained columns at the end: the header row
+    alone is written; two API calls (three with dropdowns)."""
     spreadsheet.batch_update(
         {
             "requests": [
@@ -400,7 +447,19 @@ def _drop_default_sheet(spreadsheet, existing, tables):
             spreadsheet.del_worksheet(ws)
 
 
-DATE_COLUMNS = {"date", "effective", "originated", "as_of", "period_start", "period_end", "covers_from", "covers_to"}
+DATE_COLUMNS = {
+    "date",
+    "effective",
+    "originated",
+    "as_of",
+    "period_start",
+    "period_end",
+    "covers_from",
+    "covers_to",
+    "ended",
+    "retired",
+    "paid",
+}
 SHEETS_EPOCH = date(1899, 12, 30)  # day 0 of a Sheets date serial
 US_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
 
@@ -431,22 +490,28 @@ def read_table(spreadsheet: Spreadsheet, t: Table) -> Frame:
     if not rows:
         return pd.DataFrame(columns=list(t.columns))
     header, body = [str(h).strip() for h in rows[0]], rows[1:]
-    if tuple(header) != t.columns and t.name != REVIEW:
+    if tuple(header) != t.columns and t.name != REVIEW and not _grew(header, t):
         raise SchemaMismatch(f"{t.name}: header {header} != {list(t.columns)}")
     width = len(header)
     df = pd.DataFrame([list(r) + [""] * (width - len(r)) for r in body], columns=header)
-    if tuple(header) != t.columns:
+    if tuple(header) != t.columns:  # the review tab, or a table read before its new columns were written
         df = df.loc[:, ~df.columns.duplicated()].reindex(columns=list(t.columns), fill_value="")
     for column in [c for c in header if is_date_column(c)]:
         df[column] = df[column].map(iso_date)
     return df
 
 
+def _in_columns(df, t):
+    """Rows in the table's column order, blank where they give no value: a column the table gained since a
+    writer was written is one it leaves blank."""
+    return df.reindex(columns=list(t.columns)).astype(object).where(lambda d: d.notna(), "")
+
+
 def append_rows(spreadsheet, t, df):
     """Append records in declared column order. The only write path into the ledger."""
     if df.empty:
         return 0
-    values = df[list(t.columns)].astype(object).where(df.notna(), "").values.tolist()
+    values = _in_columns(df, t).values.tolist()
     spreadsheet.worksheet(t.name).append_rows(values, value_input_option="RAW")
     _wrote(spreadsheet, t.name)
     return len(values)
@@ -478,7 +543,7 @@ def append_tables(
         counts[t.name] = 0 if df is None else len(df)
         if df is None or df.empty:
             continue
-        values = df[list(t.columns)].astype(object).where(df.notna(), "").values.tolist()
+        values = _in_columns(df, t).values.tolist()
         requests.append(
             {
                 "appendCells": {

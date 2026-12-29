@@ -415,7 +415,7 @@ def test_a_change_set_from_the_views_reaches_the_ledger_and_the_editor_tables(se
                 "category": "food",
                 "group": "groceries",
                 "priority": "high",
-                "was": {"group": "living", "priority": "high"},
+                "was": {"group": "living", "priority": "high", "counts_as": "", "offered": "", "retired": ""},
             },
             {"kind": "parameter", "key": "transfer_account", "value": "checking", "was": None},
         ],

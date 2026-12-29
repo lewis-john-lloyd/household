@@ -160,4 +160,67 @@ function showJob(box: HTMLElement, name: string, r: PayStretch, next: PayStretch
   );
   actions.appendChild(el("span", "A row with the same date, person and employer replaces this one.", "support"));
   box.appendChild(actions);
+  box.appendChild(jobRecordBox(r.person, r.employer));
+}
+
+// The key of a job's own record: the person and the employer as the record that stands names it, since pay
+// changes, stubs and a record do not always spell an employer alike (jobs.named); with no record, as given.
+function jobKey(person: string, employer: string): Row {
+  var ids = Object.keys((editor && editor.records && editor.records.job_terms) || {});
+  [staged, savedEdits].forEach(function (held) {
+    Object.keys(held).forEach(function (t) {
+      if (t.indexOf("job_terms|") === 0) ids.push(t.slice("job_terms|".length));
+    });
+  });
+  for (var i = 0; i < ids.length; i++) {
+    var at = ids[i].indexOf("|");
+    var who = ids[i].slice(0, at),
+      where = ids[i].slice(at + 1);
+    if (who === person && sameEmployer(where, employer) && recordNow("job_terms", ids[i]))
+      return { person: who, employer: where };
+  }
+  return { person: person, employer: employer };
+}
+
+// What no pay stub says of a job, kept on the job's own record and changed here: when it ended, and what its
+// plan allows. The year's projection and next year's plan read it for this job and no other.
+function jobRecordBox(person: string, employer: string): HTMLElement {
+  var key = jobKey(person, employer);
+  var box = el("section", null, "job-record");
+  box.appendChild(el("h4", "The job itself"));
+  box.appendChild(
+    el(
+      "p",
+      "What no pay stub says of " +
+        personName(person) +
+        "'s job at " +
+        key.employer +
+        ". With no end here it goes on: it is planned for next year even when its newest stubs are missing. " +
+        "With one, nothing is projected or planned from that day.",
+      "support",
+    ),
+  );
+  var row = el("div", null, "job-fields");
+  row.appendChild(fieldControl("job_terms", key, "ended", JOB_FIELDS.ended));
+  box.appendChild(row);
+  var plan = document.createElement("details");
+  plan.appendChild(el("summary", "What its plan allows, and its bonus"));
+  plan.appendChild(
+    el(
+      "p",
+      "Each is read from the pay stubs where they say it (the match, from a paycheck that deferred). Set one here to say otherwise, or what no stub can say.",
+      "support",
+    ),
+  );
+  var terms = el("div", null, "job-fields");
+  Object.keys(JOB_FIELDS)
+    .filter(function (f) {
+      return f !== "ended";
+    })
+    .forEach(function (f) {
+      terms.appendChild(fieldControl("job_terms", key, f, JOB_FIELDS[f]));
+    });
+  plan.appendChild(terms);
+  box.appendChild(plan);
+  return box;
 }

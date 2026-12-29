@@ -143,7 +143,7 @@ def test_every_kind_becomes_its_ledger_row():
         ["camp", "scheduled", "90"],
     ]
     assert t["payee_rules"]["category"].tolist() == [""]
-    assert t["categories"].values.tolist() == [["gifts", "family", "medium"]]
+    assert t["categories"].values.tolist() == [["gifts", "family", "medium", "", "", ""]]
     assert t["category_aliases"].values.tolist() == [["presents", "gifts", ""]]
     assert t["parameters"].values.tolist() == [
         ["", "household", "transfer_account", "savings", "web 2026-01-31"]
@@ -756,7 +756,10 @@ def test_a_change_set_from_the_future_is_refused():
 
 
 FUND = {"symbol": "ACME", "name": "Acme Total Market", "asset_class": "", "expense_ratio": "0.04", "quote": "ACME"}
-FUND_WAS = {k: FUND[k] for k in ("name", "asset_class", "expense_ratio", "quote")} | {"wash_group": "total"}
+FUND_WAS = {k: FUND[k] for k in ("name", "asset_class", "expense_ratio", "quote")} | {
+    "wash_group": "total",
+    "proxy": "",
+}
 TARGETS = table(
     "allocation_targets",
     {"effective": "2020-01-01", "node": "stocks", "parent": "", "weight": "80"},
@@ -771,8 +774,16 @@ def test_a_funds_asset_class_is_set_from_the_views_and_its_other_fields_are_carr
     result = changes.parse(doc(edit))
     result.check(ledger_reader(**WITH_FUND))
     assert result.tables["securities"].values.tolist() == [
-        ["ACME", "Acme Total Market", "SDT 60, BT 40", "0.04", "ACME", "total"]  # quote and wash group kept
+        ["ACME", "Acme Total Market", "SDT 60, BT 40", "0.04", "ACME", "total", ""]  # quote and wash group kept
     ]
+    # the fund it stands in for is the fund's own fact: set with it, and carried when the edit does not name it
+    stood = WITH_FUND | {"securities": table("securities", FUND | {"wash_group": "total", "proxy": "VFIAX"})}
+    kept = changes.parse(doc(edit | {"was": FUND_WAS | {"proxy": "VFIAX"}}))
+    kept.check(ledger_reader(**stood))
+    assert kept.tables["securities"]["proxy"].tolist() == ["VFIAX"]
+    named = changes.parse(doc(edit | {"proxy": "NYSEARCA:BND", "was": FUND_WAS | {"proxy": "VFIAX"}}))
+    assert named.tables["securities"]["proxy"].tolist() == ["NYSEARCA:BND"]
+    assert "proxy 'not a ticker' is not a ticker" in refused(doc(edit | {"proxy": "not a ticker"}))
     assert "security ACME: asset class SDT 60, BT 40" in result.notes
 
 
@@ -789,7 +800,7 @@ def test_a_funds_asset_class_must_be_codes_the_targets_know_and_its_row_as_seen(
     new = {"kind": "security", "symbol": "WILLOW", "asset_class": "BT", "was": None}
     result = changes.parse(doc(new))
     result.check(ledger_reader(**WITH_FUND))
-    assert result.tables["securities"].values.tolist() == [["WILLOW", "", "BT", "", "", ""]]
+    assert result.tables["securities"].values.tolist() == [["WILLOW", "", "BT", "", "", "", ""]]
 
 
 def test_a_looks_right_change_set_is_read_whole_and_becomes_a_decision():
@@ -1409,7 +1420,7 @@ def test_a_person_or_an_event_changed_since_the_page_read_it_is_refused():
     events_now = table("events", lake_now).assign(recorded_at="2001-03-01T00:00:00+00:00")
     read = ledger_reader(**LEDGER, people=people_now, events=events_now)
     sam = {"kind": "person", "person_id": "sam", "name": "Sam", "role": "child", "birth_date": "2001-02-04"}
-    seen = {"name": "Sam", "role": "child", "birth_date": "2001-02-03", "line_items": "kids"}
+    seen = {"name": "Sam", "role": "child", "birth_date": "2001-02-03", "line_items": "kids", "email": ""}
     changes.parse(doc(sam | {"was": seen})).check(read)  # as the page read it: applied
     changes.parse(doc(sam)).check(read)  # saved by views from before they sent it: applied as it always was
 

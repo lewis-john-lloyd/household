@@ -1,0 +1,258 @@
+{
+ "about": "A home's projects and their timelines before and after the edits, as house.py works them out (tests/test_after_edits.py).",
+ "edits": [
+  {
+   "kind": "improvement",
+   "property_id": "willow",
+   "date": "2001-05-02",
+   "description": "Final",
+   "work": "capital",
+   "cost": "60",
+   "project": "deck"
+  },
+  {
+   "kind": "improvement",
+   "property_id": "willow",
+   "date": "2001-04-01",
+   "description": "Gutters",
+   "work": "removed"
+  },
+  {
+   "kind": "project_document",
+   "property_id": "willow",
+   "project": "Deck",
+   "date": "2001-02-10",
+   "document": "quote",
+   "link": "https://example.test/q2",
+   "amount": "80"
+  },
+  {
+   "kind": "improvement",
+   "property_id": "elm",
+   "date": "2001-05-02",
+   "description": "Fence",
+   "work": "capital",
+   "cost": "70"
+  }
+ ],
+ "before": {
+  "home_project_events": [
+   [
+    "property_id",
+    "project",
+    "date",
+    "event",
+    "kind",
+    "description",
+    "amount",
+    "credit",
+    "basis_added",
+    "link",
+    "note"
+   ],
+   [
+    "willow",
+    "Deck",
+    "2001-02-01",
+    "document",
+    "quote",
+    "",
+    100.0,
+    "",
+    "",
+    "https://example.test/q1",
+    ""
+   ],
+   [
+    "willow",
+    "Deck",
+    "2001-03-01",
+    "payment",
+    "capital",
+    "Deposit",
+    90.0,
+    "",
+    90.0,
+    "",
+    ""
+   ],
+   [
+    "willow",
+    "Gutters",
+    "2001-04-01",
+    "payment",
+    "repair",
+    "Gutters",
+    40.0,
+    "",
+    0.0,
+    "",
+    ""
+   ]
+  ],
+  "home_projects": [
+   [
+    "property_id",
+    "project",
+    "status",
+    "first",
+    "last",
+    "quoted_low",
+    "quoted_high",
+    "agreed",
+    "invoiced",
+    "paid",
+    "basis_added"
+   ],
+   [
+    "willow",
+    "Deck",
+    "paid",
+    "2001-02-01",
+    "2001-03-01",
+    100.0,
+    100.0,
+    "",
+    "",
+    90.0,
+    90.0
+   ],
+   [
+    "willow",
+    "Gutters",
+    "paid",
+    "2001-04-01",
+    "2001-04-01",
+    "",
+    "",
+    "",
+    "",
+    40.0,
+    0.0
+   ]
+  ]
+ },
+ "after": {
+  "home_project_events": [
+   [
+    "property_id",
+    "project",
+    "date",
+    "event",
+    "kind",
+    "description",
+    "amount",
+    "credit",
+    "basis_added",
+    "link",
+    "note"
+   ],
+   [
+    "elm",
+    "Fence",
+    "2001-05-02",
+    "payment",
+    "capital",
+    "Fence",
+    70.0,
+    "",
+    70.0,
+    "",
+    "from the views 2001-06-01"
+   ],
+   [
+    "willow",
+    "Deck",
+    "2001-02-01",
+    "document",
+    "quote",
+    "",
+    100.0,
+    "",
+    "",
+    "https://example.test/q1",
+    ""
+   ],
+   [
+    "willow",
+    "Deck",
+    "2001-02-10",
+    "document",
+    "quote",
+    "",
+    80.0,
+    "",
+    "",
+    "https://example.test/q2",
+    "from the views 2001-06-01"
+   ],
+   [
+    "willow",
+    "Deck",
+    "2001-03-01",
+    "payment",
+    "capital",
+    "Deposit",
+    90.0,
+    "",
+    90.0,
+    "",
+    ""
+   ],
+   [
+    "willow",
+    "Deck",
+    "2001-05-02",
+    "payment",
+    "capital",
+    "Final",
+    60.0,
+    "",
+    60.0,
+    "",
+    "from the views 2001-06-01"
+   ]
+  ],
+  "home_projects": [
+   [
+    "property_id",
+    "project",
+    "status",
+    "first",
+    "last",
+    "quoted_low",
+    "quoted_high",
+    "agreed",
+    "invoiced",
+    "paid",
+    "basis_added"
+   ],
+   [
+    "elm",
+    "Fence",
+    "paid",
+    "2001-05-02",
+    "2001-05-02",
+    "",
+    "",
+    "",
+    "",
+    70.0,
+    70.0
+   ],
+   [
+    "willow",
+    "Deck",
+    "paid",
+    "2001-02-01",
+    "2001-05-02",
+    80.0,
+    100.0,
+    "",
+    "",
+    150.0,
+    150.0
+   ]
+  ]
+ }
+}

@@ -26,8 +26,8 @@ var TAX_TREATMENT_WORDS: Record<string, string> = {
 };
 var ACCOUNT_FIELDS = ["institution", "owner", "type", "tax_treatment", "opened", "closed", "last4"];
 
-// The id an account's rows are written with: its own, or the one it had before a setting renamed it
-// (account_renamed:<that id>), which is the id an edit of it carries.
+// The id an account's rows are written with, which is the id an edit of it carries. An account shown under
+// another name (its record's shown_as) keeps the id its rows were written with.
 function ledgerId(a: Row): string {
   return a.ledger_id || a.account_id;
 }
@@ -79,6 +79,11 @@ function accountsNow(): (Row & { unrun: Unrun })[] {
     ACCOUNT_FIELDS.forEach(function (f) {
       at[f] = e[f] || "";
     });
+    // the name it is shown under is the account's own fact: an edit that gives one, or takes it away, shows at once
+    if (e.shown_as !== undefined) {
+      at.ledger_id = e.account_id; // the id its rows carry stays what an edit names it by
+      at.account_id = e.shown_as || e.account_id;
+    }
     at.unrun = h.saved ? "saved" : "staged";
   });
   return rows;
@@ -102,12 +107,7 @@ function drawAccountsList(body: HTMLElement) {
       return a.closed && a.closed <= today() ? "Closed" : "Open";
     },
     staged: function (a) {
-      return [
-        changeNote(accountTarget(ledgerId(a))),
-        changeNote(editTarget({ kind: "parameter", key: "account_renamed:" + ledgerId(a) })),
-      ]
-        .filter(Boolean)
-        .join(" ");
+      return changeNote(accountTarget(ledgerId(a)));
     },
     empty: "Choose an account to change what the ledger says of it, or add one.",
     none: "No accounts yet. Add each account whose statements or downloads the inbox will be given.",
@@ -197,6 +197,8 @@ function accountForm(a: Row | null, done: () => void) {
     Object.keys(given).forEach(function (f) {
       if (given[f]) edit[f] = given[f];
     });
+    // the name it is shown under, when it is not the id its rows carry: kept on the account, "" for none
+    if (a) edit.shown_as = named === key ? "" : named;
     var taken = accountsNow().some(function (x) {
       return (!a || ledgerId(x) !== key) && (x.account_id === named || ledgerId(x) === named);
     });
@@ -228,18 +230,13 @@ function accountForm(a: Row | null, done: () => void) {
       error.textContent = "Nothing changed.";
       return;
     }
-    // a new name is a setting of its own: the ledger's rows keep their id, and everything reads it under the name
-    if (a && renamed)
-      stageSetting("account_renamed:" + key, named === key ? "" : named, "account " + pretty(a.account_id) + ": named " + named);
-    if (same) {
-      done();
-      return;
-    }
+    // a new name is the account's own fact: the ledger's rows keep their id, and everything reads it under the name
     stage(
       edit,
       "account " +
         pretty(key) +
         ": " +
+        (edit.shown_as ? "named " + edit.shown_as + ", " : "") +
         ACCOUNT_TYPE_WORDS[kind.value].toLowerCase() +
         (given.closed ? ", closed " + given.closed : ""),
     );

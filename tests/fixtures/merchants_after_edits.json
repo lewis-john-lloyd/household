@@ -1,0 +1,193 @@
+{
+ "about": "The merchants before and after the edits, as merchants.py lists them (tests/test_after_edits.py).",
+ "edits": [
+  {
+   "kind": "merchant",
+   "key": "ACME GROCER",
+   "answer": "ask"
+  },
+  {
+   "kind": "merchant",
+   "key": "QUILL & INK",
+   "answer": "every",
+   "category": "gifts"
+  },
+  {
+   "kind": "owner",
+   "key": "quill & ink",
+   "owner": "Kids"
+  },
+  {
+   "kind": "merchant_type",
+   "key": "ACME GROCER",
+   "type": "food"
+  },
+  {
+   "kind": "payee",
+   "key": "PAGE TURNER BOOKS",
+   "category": "media"
+  }
+ ],
+ "before": {
+  "merchants": [
+   [
+    "key",
+    "answer",
+    "category",
+    "filed",
+    "owner",
+    "lines",
+    "total",
+    "first",
+    "last",
+    "open",
+    "by_hand",
+    "by_answer",
+    "decided",
+    "merged",
+    "example",
+    "swept",
+    "tax_use",
+    "tax_eligible",
+    "tax_waiting",
+    "type"
+   ],
+   [
+    "QUILL & INK",
+    "every",
+    "hobby",
+    "hobby",
+    "",
+    2,
+    -50.0,
+    "2025-08-01",
+    "2025-08-09",
+    0,
+    0,
+    2,
+    "your decision",
+    "",
+    "QUILL & INK 12",
+    "",
+    "",
+    "",
+    0,
+    ""
+   ],
+   [
+    "ACME GROCER",
+    "every",
+    "food",
+    "food",
+    "",
+    1,
+    -40.0,
+    "2025-09-02",
+    "2025-09-02",
+    0,
+    0,
+    1,
+    "your decision",
+    "",
+    "ACME GROCER 7",
+    "",
+    "",
+    "",
+    0,
+    ""
+   ]
+  ]
+ },
+ "after": {
+  "merchants": [
+   [
+    "key",
+    "answer",
+    "category",
+    "filed",
+    "owner",
+    "lines",
+    "total",
+    "first",
+    "last",
+    "open",
+    "by_hand",
+    "by_answer",
+    "decided",
+    "merged",
+    "example",
+    "swept",
+    "tax_use",
+    "tax_eligible",
+    "tax_waiting",
+    "type"
+   ],
+   [
+    "QUILL & INK",
+    "every",
+    "gifts",
+    "gifts",
+    "kids",
+    2,
+    -50.0,
+    "2025-08-01",
+    "2025-08-09",
+    0,
+    0,
+    2,
+    "your decision",
+    "",
+    "QUILL & INK 12",
+    "",
+    "",
+    "",
+    0,
+    ""
+   ],
+   [
+    "ACME GROCER",
+    "ask",
+    "food",
+    "food",
+    "",
+    1,
+    -40.0,
+    "2025-09-02",
+    "2025-09-02",
+    1,
+    0,
+    1,
+    "merchant, asks each time",
+    "",
+    "ACME GROCER 7",
+    "",
+    "",
+    "",
+    0,
+    "food"
+   ],
+   [
+    "PAGE TURNER BOOKS",
+    "every",
+    "media",
+    "",
+    "",
+    0,
+    0.0,
+    "",
+    "",
+    0,
+    0,
+    0,
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    0,
+    ""
+   ]
+  ]
+ }
+}

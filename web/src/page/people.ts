@@ -97,10 +97,12 @@ function drawPeople(body: HTMLElement) {
       facts(panel, [
         ["Role", unrunMark(who, p.unrun)],
         ["Born", p.born ? born : "Not given"],
+        ["Email", p.email || "Not given"],
         ["Their own line items", p.lineItems.map(pretty).join(", ") || "None"],
       ]);
-      var change = section(panel, "What is recorded");
+      var change = section(panel, "Change what is recorded");
       change.appendChild(memberForm(p, done));
+      foldSections(panel, "person|" + p.id);
     },
   });
 }

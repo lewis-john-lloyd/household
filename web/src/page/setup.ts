@@ -128,9 +128,11 @@ function drawAccountsList(body: HTMLElement) {
         ["Taxed as", TAX_TREATMENT_WORDS[a.tax_treatment || ""] || a.tax_treatment],
         ["Opened", a.opened ? longDay(a.opened) : "Not said"],
         ["Closed", a.closed ? longDay(a.closed) : "Open"],
+        ["Last four digits", a.last4 || "Not said"],
       ]);
-      var change = section(panel, "What the ledger says of it");
+      var change = section(panel, "Change what the ledger says of it");
       change.appendChild(accountForm(a, done));
+      foldSections(panel, "account|" + a.account_id);
     },
   });
 }

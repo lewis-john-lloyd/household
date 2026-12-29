@@ -536,6 +536,7 @@ function drawTypes(body: HTMLElement) {
           ? "A type that asks is also a category: rename or merge it in Categories, and the type follows."
           : "Counted as another type, everything said to be this one is read as the other. Removed, its lines are untyped.",
       ).appendChild(typeChangeForm(t, done));
+      foldSections(panel, "type|" + t.name);
     },
   });
 }
@@ -814,6 +815,7 @@ function drawGroups(body: HTMLElement) {
         "Rename or fold",
         "Each of its categories moves to the new name. A name that is already a group folds this one into it.",
       ).appendChild(form);
+      foldSections(panel, "group|" + g.name);
     },
   });
 }

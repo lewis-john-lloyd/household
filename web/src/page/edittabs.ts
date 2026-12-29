@@ -1072,7 +1072,8 @@ function drawRules(body: HTMLElement) {
         ["Asks each line", r.ask === "TRUE" ? "yes" : "no"],
         ["Status", r.status],
       ]);
-      panel.appendChild(ruleForm(r, done));
+      section(panel, "Change the rule").appendChild(ruleForm(r, done));
+      foldSections(panel, "rule|" + r.pattern);
     },
   });
 }

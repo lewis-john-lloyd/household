@@ -121,22 +121,17 @@ function drawEvents(body: HTMLElement) {
           "text",
         ),
       );
-      // changing or removing an event is rare: the form comes when it is asked for, and stays while its change waits
-      var asks = "event-form-" + e.id;
-      var open = askedFor[asks] || !!staged[eventTarget(e.id)];
-      if (!open) panel.appendChild(askButton(asks, "Change or remove", done));
       eventSums_(panel, "By what was bought", e.byType, e.total);
       eventSums_(panel, "By who paid", e.byLineItem, e.total);
-      if (!open) return;
       var change = section(
         panel,
-        "Name and days",
+        "Change or remove it",
         "Its first day places it in a year. Lines dated in or near its days are offered it first when tagging; " +
           "a line paid long before or after is tagged with it all the same.",
       );
-      change.id = asks;
       change.appendChild(eventForm(e, done));
-      if (!staged[eventTarget(e.id)]) change.appendChild(askClose(asks, done));
+      // changing or removing an event is rare: its form is behind its heading, as on every list's card
+      foldSections(panel, "event|" + e.id);
     },
   });
 }
@@ -150,6 +145,7 @@ function eventPending(e: EventAfter) {
 function eventSums_(panel: HTMLElement, title: string, sums: [string, number][], total: number) {
   if (!sums.length) return;
   var box = section(panel, title);
+  box.classList.add("shown-open"); // it shows what the event cost: nothing to fold away
   var table = el("table", null, "w-table event-sums");
   sums.forEach(function (s) {
     var row = el("tr");

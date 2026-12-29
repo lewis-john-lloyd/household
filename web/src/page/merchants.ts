@@ -217,6 +217,7 @@ function drawMerchants(body: HTMLElement) {
           "Whether what this merchant is paid counts as care for taxes: paid so the adults could work, and not an overnight camp. A line can say otherwise on its own page.",
         ).appendChild(merchantTaxForm(m, done));
       merchantSame(panel, m, done);
+      foldSections(panel, "merchant|" + m.key);
     },
   });
 }

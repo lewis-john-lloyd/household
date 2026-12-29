@@ -36,43 +36,48 @@ var sectionsOpen: Record<string, boolean> = {};
 /**
  * Fold a card's sections (each made by section, above) down to their headings: the card shows its facts, and a
  * change is one tap on its heading away. Most visits to a card change nothing, and a card of six open forms
- * hides the facts it is opened for. A section someone opened stays open while the page is (a redraw after a
+ * hides the facts it is opened for. Every list's card that is read more than it is changed folds this way; a
+ * section that only shows something (class shown-open) stays open, and so does a card that is itself a question
+ * to answer (Review, the pay stubs not yet explained, the duplicates) or one value to set (a setting). A section someone opened stays open while the page is (a redraw after a
  * change keeps the form that made it in view); key says whose card it is.
  */
 function foldSections(panel: HTMLElement, key: string) {
-  Array.prototype.forEach.call(panel.querySelectorAll(":scope > section.editor-section"), function (s: HTMLElement) {
-    var head = s.querySelector(":scope > h3");
-    if (!head) return;
-    var id = key + "|" + head.textContent;
-    var body = el("div", null, "fold-body");
-    Array.prototype.slice.call(s.childNodes).forEach(function (n: Node) {
-      if (n !== head) body.appendChild(n);
-    });
-    s.appendChild(body);
-    // the heading itself is what is pressed: it keeps its words, and says whether its section is open
-    var toggle = head as HTMLElement;
-    toggle.classList.add("fold-head");
-    toggle.setAttribute("role", "button");
-    toggle.tabIndex = 0;
-    var show = function () {
-      var open = !!sectionsOpen[id];
-      toggle.setAttribute("aria-expanded", String(open));
-      body.hidden = !open;
-      s.classList.toggle("folded", !open);
-    };
-    var flip = function () {
-      sectionsOpen[id] = !sectionsOpen[id];
+  Array.prototype.forEach.call(
+    panel.querySelectorAll(":scope > section.editor-section:not(.shown-open)"),
+    function (s: HTMLElement) {
+      var head = s.querySelector(":scope > h3");
+      if (!head) return;
+      var id = key + "|" + head.textContent;
+      var body = el("div", null, "fold-body");
+      Array.prototype.slice.call(s.childNodes).forEach(function (n: Node) {
+        if (n !== head) body.appendChild(n);
+      });
+      s.appendChild(body);
+      // the heading itself is what is pressed: it keeps its words, and says whether its section is open
+      var toggle = head as HTMLElement;
+      toggle.classList.add("fold-head");
+      toggle.setAttribute("role", "button");
+      toggle.tabIndex = 0;
+      var show = function () {
+        var open = !!sectionsOpen[id];
+        toggle.setAttribute("aria-expanded", String(open));
+        body.hidden = !open;
+        s.classList.toggle("folded", !open);
+      };
+      var flip = function () {
+        sectionsOpen[id] = !sectionsOpen[id];
+        show();
+      };
+      toggle.onclick = flip;
+      toggle.onkeydown = function (e) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          flip();
+        }
+      };
       show();
-    };
-    toggle.onclick = flip;
-    toggle.onkeydown = function (e) {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        flip();
-      }
-    };
-    show();
-  });
+    },
+  );
 }
 
 /** An editor part as a list and an editor: its items, how each is named, and its editor. */

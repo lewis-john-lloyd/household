@@ -5883,6 +5883,41 @@ test("a merchant is said to be of a type, one of those that only describe", asyn
   await page.close();
 });
 
+test("a list's card shows its facts with its forms behind their headings: an event, a person", async () => {
+  // an event: what it cost stays in view, and its name and days are one heading away
+  let page = await open("window.__fold = true; window.__location = { parameter: { view: 'edit', tab: 'events' } };" + OWNERS);
+  await page.waitForSelector("#edit:not([hidden]) .md-list .md-row");
+  await page.click(".md-row:has-text('The lake')");
+  await page.waitForSelector(".md-detail .facts");
+  const heads = () => page.$$eval(".md-detail .fold-head", (b) => b.map((x) => [x.textContent, x.getAttribute("aria-expanded")]));
+  const open_ = ".md-detail form:visible, .md-detail input:visible, .md-detail select:visible";
+  assert.deepEqual(await heads(), [["Change or remove it", "false"]]);
+  assert.equal(await page.locator(open_).count(), 0);
+  assert.equal(await page.isVisible(".md-detail table.event-sums"), true);
+  await page.click(".md-detail .fold-head:text-is('Change or remove it')");
+  assert.equal(await page.isVisible(".md-detail label:has-text('Last day') input"), true);
+  assert.equal(await page.isVisible(".md-detail button:has-text('Remove event')"), true);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+  // a person: everything the form holds is among the facts, so folding it hides nothing
+  page = await open(
+    "window.__fold = true; window.__location = { parameter: { view: 'edit', tab: 'people' } };" +
+      OWNERS +
+      "window.__answers.getEditor.people = [" +
+      "{ person_id: 'sam', name: 'Sam', role: 'child', birth_date: '2001-02-03', line_items: 'kids', email: 'sam@example.com' }];",
+  );
+  await page.waitForSelector("#edit:not([hidden]) .md-list .md-row");
+  await page.click(".md-row:has-text('Sam')");
+  await page.waitForSelector(".md-detail .facts");
+  assert.match(await page.textContent(".md-detail .facts"), /RoleChild.*Emailsam@example\.com.*Their own line itemsKids/);
+  assert.deepEqual(await heads(), [["Change what is recorded", "false"]]);
+  assert.equal(await page.locator(open_).count(), 0);
+  await page.click(".md-detail .fold-head:text-is('Change what is recorded')");
+  assert.equal(await page.inputValue(".md-detail label:has-text('Email') input"), "sam@example.com");
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test("household: the people listed, adults first; one added with a birth date and their own line items, changed and removed", async () => {
   const page = await open(
     "window.__location = { parameter: { view: 'edit', tab: 'people' } };" +
@@ -6135,13 +6170,9 @@ test("events: each with what it cost by type and by who paid; added, renamed and
   await page.click(".md-row:has-text('The lake')");
   assert.match(await page.textContent(".md-detail"), /By what was boughtHobby\$70\.0078%Household\$20\.0022%/); // leak-guard: allow (made up)
   assert.match(await page.textContent(".md-detail"), /By who paidKids\$60\.0067%Household\$20\.0022%Family\$10\.0011%/); // leak-guard: allow (made up)
-  // an event of one day says its day; its form is not on the page until it is asked for
+  // an event of one day says its day; its form is behind its heading, and what it cost is not
   assert.match(await page.textContent(".md-detail"), /Happens2001-03-02Cost/);
-  assert.equal(await page.locator(".md-detail form").count(), 0);
-  await page.click(".md-detail button:has-text('Change or remove')");
-  await page.click(".md-detail button:text-is('Close')");
-  assert.equal(await page.locator(".md-detail form").count(), 0);
-  await page.click(".md-detail button:has-text('Change or remove')");
+  assert.deepEqual(await page.$$eval(".md-detail .fold-head", (b) => b.map((x) => x.textContent)), ["Change or remove it"]);
   // an event spans days: a last day before the first is refused, and one after it is the event's span
   await page.fill(".md-detail label:has-text('Name') input", "Lake week");
   await page.fill(".md-detail label:has-text('Last day') input", "2001-03-01");
@@ -6152,14 +6183,12 @@ test("events: each with what it cost by type and by who paid; added, renamed and
   assert.deepEqual(await staged(page), ["event Lake week from 2001-03-02 to 2001-03-08"]);
   assert.match(await page.textContent(".md-row.selected, .md-row[aria-current='true']"), /Lake week2001-03-02 to 2001-03-08, /); // shows at once
   assert.match(await page.textContent(".md-detail"), /Happens2001-03-02 to 2001-03-08, 7 daysCost/);
-  assert.equal(await page.locator(".md-detail form").count(), 1); // the form stays while its change waits, with its Undo
   await page.click(".md-add button:has-text('New event'), button:has-text('New event')");
   await page.fill(".md-detail label:has-text('Name') input", "Camp");
   await page.fill(".md-detail label:has-text('First day') input", "2001-09-01");
   await page.click(".md-detail button:text-is('Add event')");
   assert.equal(await heading(page), "Camp");
   await page.click(".md-row:has-text('Fair')");
-  await page.click(".md-detail button:has-text('Change or remove')");
   await page.click(".md-detail button:has-text('Remove event')");
   assert.deepEqual(await page.$$eval(".md-row", (r) => r.map((x) => x.textContent.replace(/20.*$/, ""))), ["Camp", "Lake week"]);
   await page.click("#pending-save");

@@ -180,6 +180,7 @@ function drawOneHome(body: HTMLElement, d: HomePage, h: Home, line: Record<strin
       et.row([e.source.replace(/_/g, " "), money.format(e.value), longDate(e.asOf)]);
     });
   }
+  es.appendChild(askButton("home-value-form", "Add a reading", drawHome)); // an appraisal, or a figure of your own
   homeValueForm(body, h);
 }
 

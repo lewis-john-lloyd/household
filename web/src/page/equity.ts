@@ -31,10 +31,11 @@ function drawEquity() {
       el(
         "p",
         "No grants yet. Copy the award page (each grant and its vesting schedule) as text into the inbox, then run " +
-          "compute, or add a grant below.",
+          "compute, or add one here.",
         "support",
       ),
     );
+    body.appendChild(grantFormsButton(drawEquity));
     grantForms(body, [], drawEquity);
     return;
   }
@@ -413,7 +414,10 @@ function equitySteps_(s: EquitySymbol, grants: EquityGrant[], d: EquityPage) {
 // place), and what its price has done since.
 function grantsPanel(s: EquitySymbol, grants: EquityGrant[]) {
   var panel = el("section", null, "panel equity-grants");
-  panel.appendChild(el("h2", "Grants"));
+  var top = el("div", null, "item-panel-head");
+  top.appendChild(el("h2", "Grants"));
+  top.appendChild(grantFormsButton(drawEquity)); // adding or removing one is rare: its card comes when asked for
+  panel.appendChild(top);
   var table = el("table", null, "txns equity-table");
   var head = el("tr");
   ["Grant", "Granted", "Vested", "To vest", "Next vest", "Grant price", "Since grant"].forEach(function (h, i) {
@@ -474,6 +478,128 @@ function grantsPanel(s: EquitySymbol, grants: EquityGrant[]) {
 
 // Whose a grant is and at which job, with the way to say so: kept on the grant's own record. A share award with
 // no record is the vesting job's, as the stubs show; whose an option is, no stub says, so it asks.
+// The jobs the ledger knows, a person's newest first: from the jobs' own records, the pay stubs (the
+// supplemental rates) and comp_events, one entry a job however each spells its employer.
+function knownJobs(): { person: string; employer: string }[] {
+  var out: { person: string; employer: string; latest: string }[] = [];
+  var add = function (who: unknown, at: unknown, day?: unknown) {
+    var person = String(who || "")
+      .trim()
+      .toLowerCase();
+    var employer = String(at || "").trim();
+    if (!person || !employer) return;
+    var held = out.filter(function (j) {
+      return j.person === person && sameEmployer(j.employer, employer);
+    })[0];
+    var latest = String(day || "").slice(0, 10);
+    if (held) {
+      if (latest > held.latest) held.latest = latest;
+    } else out.push({ person: person, employer: employer, latest: latest });
+  };
+  var records = (editor && editor.records && editor.records.job_terms) || {};
+  Object.keys(records).forEach(function (id) {
+    add(records[id].person, records[id].employer);
+  });
+  ((equityData && equityData.rates) || []).forEach(function (r) {
+    add(r.person, r.employer, r.from);
+  });
+  ((editor && editor.jobs) || []).forEach(function (r) {
+    add(r.person, r.employer, r.effective);
+  });
+  return out.sort(function (a, b) {
+    return a.person !== b.person ? (a.person < b.person ? -1 : 1) : a.latest > b.latest ? -1 : a.latest < b.latest ? 1 : 0;
+  });
+}
+
+// Whose a grant is and the job it came with, picked as one thing from the jobs the ledger knows: a grant belongs
+// to a person at an employer, and the two are never chosen apart. Both are fields of the grant's own record.
+function grantJobControl(g: EquityGrant, key: Row): HTMLElement {
+  var box = el("span", null, "setting-control");
+  box.dataset.record = "grant_about|" + g.grant_id + "|job";
+  var words = function (person: string, employer: string) {
+    return person ? personName(person) + (employer ? " at " + employer : "") : "";
+  };
+  var draw = function () {
+    box.textContent = "";
+    var person = fieldNow("grant_about", key, "person"),
+      employer = fieldNow("grant_about", key, "employer");
+    var now = words(person, employer) || words(g.person, g.employer);
+    box.appendChild(el("strong", now || "not set", "setting-value"));
+    box.appendChild(el("span", "whose it is, and the job it came with", "setting-key"));
+    var unrun = fieldUnrun("grant_about", key, "person") || fieldUnrun("grant_about", key, "employer");
+    if (unrun)
+      box.appendChild(
+        el(
+          "span",
+          (person ? "set to " + words(person, employer) : "cleared") +
+            (unrun === "staged" ? ", waiting to be saved" : ", applies at the next run"),
+          "tag warn",
+        ),
+      );
+    var change = button(
+      "Change",
+      function () {
+        var at = "field-grant-" + g.grant_id.replace(/[^a-z0-9]+/gi, "-") + "-job";
+        box.id = at;
+        withEditor(function () {
+          box.textContent = "";
+          var jobs = knownJobs();
+          var labels: Record<string, string> = { "": "not set" };
+          var mine = "";
+          jobs.forEach(function (j, i) {
+            labels[String(i)] = words(j.person, j.employer);
+            if (j.person === (person || g.person) && sameEmployer(j.employer, employer || g.employer || "")) mine = String(i);
+          });
+          var pick = choice(
+            [""].concat(
+              jobs.map(function (_, i) {
+                return String(i);
+              }),
+            ),
+            mine,
+            labels,
+          );
+          pick.setAttribute("aria-label", "Whose it is, and the job it came with");
+          box.appendChild(pick);
+          var stageJob = function (who: string, where: string, text: string) {
+            stageRecord("grant_about", key, { person: who, employer: where }, "grant " + g.grant_id + ": " + text);
+            drawEquity();
+          };
+          box.appendChild(
+            button(
+              "Keep",
+              function () {
+                var j = pick.value === "" ? null : jobs[Number(pick.value)];
+                stageJob(j ? j.person : "", j ? j.employer : "", j ? words(j.person, j.employer) : "no one's");
+              },
+              "text",
+            ),
+          );
+          if (unrun === "staged")
+            box.appendChild(
+              button(
+                "Undo",
+                function () {
+                  var was = recordWas("grant_about", g.grant_id);
+                  stageJob(was ? was.person || "" : "", was ? was.employer || "" : "", "whose it is put back");
+                },
+                "text",
+              ),
+            );
+          box.appendChild(button("Cancel", draw, "text"));
+          box.appendChild(el("span", "A job that is not listed is added on Pay, Jobs.", "support"));
+          pick.focus();
+        }, at);
+      },
+      "text",
+    );
+    change.setAttribute("aria-label", "Change whose it is");
+    box.appendChild(change);
+  };
+  draw();
+  return box;
+}
+
 function grantOwner(g: EquityGrant): HTMLElement {
   var box = el("div", null, "grant-owner");
   var key: Row = { grant_id: g.grant_id };
@@ -488,17 +614,7 @@ function grantOwner(g: EquityGrant): HTMLElement {
   box.appendChild(said);
   var more = document.createElement("details");
   more.appendChild(el("summary", "Whose it is"));
-  var people = function () {
-    return ((editor && editor.people) || [])
-      .filter(function (p) {
-        return p.role === "adult";
-      })
-      .map(function (p) {
-        return p.person_id;
-      });
-  };
-  more.appendChild(fieldControl("grant_about", key, "person", "whose it is", g.person || null, drawEquity, people));
-  more.appendChild(fieldControl("grant_about", key, "employer", "the job it came with", g.employer || null, drawEquity));
+  more.appendChild(grantJobControl(g, key));
   more.appendChild(fieldControl("grant_about", key, "name", "the company, when it has no ticker", g.name || null, drawEquity));
   box.appendChild(more);
   return box;

@@ -1770,9 +1770,7 @@ test("jobs: choosing a stretch of a pay line shows it, and a correction is stage
   const ended = `${record} [data-record='job_terms|alex|Quill and Ink, LLC|ended']`;
   assert.match(await page.textContent(ended), /not set.*ended/);
   await page.click(`${ended} button:has-text('Change')`);
-  await page.fill(`${ended} input`, "next June");
-  await page.click(`${ended} button:text-is('Keep')`);
-  assert.match(await page.textContent(`${ended} [role=alert]`), /ended is not a date \(YYYY-MM-DD\)/);
+  assert.equal(await page.getAttribute(`${ended} input`, "type"), "date"); // a day is picked, not typed
   await page.fill(`${ended} input`, "2026-06-30");
   await page.click(`${ended} button:text-is('Keep')`);
   assert.equal((await staged(page)).at(-1), "job alex, Quill and Ink, LLC: ended 2026-06-30");
@@ -3054,8 +3052,11 @@ test("a setting a number uses is changed beside it: the tax plan's target, a ret
   assert.deepEqual(sent, [{ kind: "parameter", key: "target_refund", value: "40", was: { value: "50" } }]);
   // a setting not in the ledger yet is a new one: no was
   // the rate vests are withheld at is an election from a day, kept with its history
-  await page.waitForSelector("#vest-elections form"); // the editor's data is loaded by now: its form is open
+  // the editor's data is loaded by now. Recording an election is rare, so its form comes when it is asked for
+  await page.waitForSelector("#vest-elections button[data-asks='vest-elections-form']");
+  assert.equal(await page.locator("#vest-elections form").count(), 0);
   assert.match(await page.textContent("#vest-elections"), /read from your pay stubs, so there is nothing to keep up/);
+  await page.click("#vest-elections button:has-text('Record an election')");
   assert.match(await page.textContent("#vest-elections"), /Recorded with Alex's job at Acme Widgets\./);
   await page.click("#vest-elections button:has-text('Keep')");
   assert.match(await page.textContent("#vest-elections .error"), /Give the day it starts and the rate as a percent/);
@@ -3340,7 +3341,10 @@ test("a tax line's estimate is changed where it shows, as the whole figure in pl
   await page.click("#taxes-body .estimate-control button:has-text('Change')");
   await page.click("#taxes-body .estimate-control button:has-text('Undo')");
   assert.deepEqual(await staged(page), []);
-  // a figure the year has no estimate for yet is added below the return; one it has is changed on its line
+  // a figure the year has no estimate for yet is added below the return, from a form that comes when it is
+  // asked for; one it has is changed on its line
+  assert.equal(await page.locator("#taxes-body .add-estimate form").count(), 0);
+  await page.click("#taxes-body .add-estimate button:has-text('Add your estimate')");
   const offered = await page.$$eval("#taxes-body .add-estimate select option", (os) => os.map((o) => o.value));
   assert.ok(offered.includes("taxable_interest") && !offered.includes("charity"));
   // nor is one a loan's schedule already gives: its line says where it comes from, and has no estimate to change
@@ -3363,6 +3367,7 @@ test("a tax line's estimate is changed where it shows, as the whole figure in pl
     was: null,
   });
   assert.match(await page.textContent("#taxes-body .add-estimate"), /Taxable interest: \$25, your estimate waiting to be saved/); // leak-guard: allow (made up)
+  assert.equal(await page.locator("#taxes-body .add-estimate form").count(), 0); // kept: the form is put away again
   await page.click("#taxes-body .add-estimate button:has-text('Undo')");
   assert.deepEqual(await staged(page), []);
   assert.deepEqual(page.errors, []);
@@ -3444,6 +3449,10 @@ test("equity: shares held and to vest, at the price and steps either side, each 
         stepsSet: null,
       }) +
       "; window.__answers.getEditor.people = [{ person_id: 'sam', name: 'Sam', role: 'adult', birth_date: '', line_items: '' }];" +
+      "window.__answers.getEditor.jobs = [" +
+      "{ effective: '2026-01-05', person: 'sam', employer: 'Blue Pump Fuel', salary: '90' }," +
+      "{ effective: '2020-01-05', person: 'sam', employer: 'Quill & Ink', salary: '80' }," +
+      "{ effective: '2019-01-05', person: 'sam', employer: 'QUILL & INK, LLC', salary: '70' }];" +
       "window.__answers.getEditor.recordHistory = [" +
       "{ kind: 'grant_about', id: 'g1', field: 'grant_price', n: '1', value: '25', recorded: '2026-10-01' }," +
       "{ kind: 'grant_about', id: 'g1', field: 'grant_price', n: '2', value: '', recorded: '2026-11-02' }," +
@@ -3499,12 +3508,30 @@ test("equity: shares held and to vest, at the price and steps either side, each 
   assert.equal(await page.textContent(`${untraded} .a2-headline`), "10 shares still to vest, not publicly traded");
   assert.equal(await page.textContent(`${untraded} .a2-eyebrow`), "No ticker");
   await page.click(`${untraded} tr[data-grant='p1'] .grant-owner summary`);
-  const whose = `${untraded} [data-record='grant_about|p1|person']`;
+  // whose it is and the job it came with are one choice, from the jobs the ledger knows: a person's newest
+  // first, one entry a job however its employer is spelled
+  const whose = `${untraded} [data-record='grant_about|p1|job']`;
   await page.click(`${whose} button:has-text('Change')`);
-  await page.selectOption(`${whose} select`, "sam"); // one of the household's adults, picked
+  const offered = await page.$$eval(`${whose} select option`, (os) => os.map((o) => o.textContent));
+  assert.deepEqual(
+    offered.filter((o) => !o.startsWith("Alex")),
+    ["not set", "Sam at Blue Pump Fuel", "Sam at Quill & Ink"],
+  );
+  await page.selectOption(`${whose} select`, { label: "Sam at Blue Pump Fuel" });
   await page.click(`${whose} button:text-is('Keep')`);
-  assert.deepEqual(await staged(page), ["grant g1: grant price 30", "grant p1: whose it is sam"]);
-  assert.match(await page.textContent(`${untraded} tr[data-grant='p1'] .grant-owner`), /^Sam's/);
+  assert.deepEqual(await staged(page), ["grant g1: grant price 30", "grant p1: Sam at Blue Pump Fuel"]);
+  assert.match(await page.textContent(`${untraded} tr[data-grant='p1'] .grant-owner`), /^Sam's, at Blue Pump Fuel/);
+  // the choice is undone where it was made
+  await page.click(`${untraded} tr[data-grant='p1'] .grant-owner summary`);
+  await page.click(`${whose} button:has-text('Change')`);
+  // the job it is set to is the one chosen
+  assert.equal(await page.$eval(`${whose} select`, (x) => x.selectedOptions[0].textContent), "Sam at Blue Pump Fuel");
+  await page.click(`${whose} button:text-is('Undo')`);
+  assert.deepEqual(await staged(page), ["grant g1: grant price 30"]);
+  await page.click(`${untraded} tr[data-grant='p1'] .grant-owner summary`);
+  await page.click(`${whose} button:has-text('Change')`);
+  await page.selectOption(`${whose} select`, { label: "Sam at Blue Pump Fuel" });
+  await page.click(`${whose} button:text-is('Keep')`);
   const named = `${untraded} [data-record='grant_about|p1|name']`;
   await page.click(`${untraded} tr[data-grant='p1'] .grant-owner summary`);
   await page.click(`${named} button:has-text('Change')`);
@@ -3515,7 +3542,7 @@ test("equity: shares held and to vest, at the price and steps either side, each 
     kind: "grant_about",
     grant_id: "p1",
     person: "sam",
-    employer: "",
+    employer: "Blue Pump Fuel",
     name: "Blue Pump",
     grant_price: "",
     note: "",
@@ -3542,6 +3569,9 @@ test("equity: no grants yet says how to add them", async () => {
   await page.click("#group-tabs button[data-tab='equity']");
   await page.waitForSelector("#equity-body p.support");
   assert.match(await page.textContent("#equity-body"), /No grants yet\. Copy the award page/);
+  assert.equal(await page.locator("#grant-forms").count(), 0);
+  await page.click("#equity-body button.grant-forms-open");
+  assert.equal(await page.textContent("#grant-forms h3"), "Add a grant");
   assert.deepEqual(page.errors, []);
   await page.close();
 });
@@ -6484,10 +6514,15 @@ test("home: a bill corrected and the day it was paid, a value added, and the loa
       "window.__location = { parameter: { view: 'home', tab: 'taxes' } };",
     { now: "2001-03-02T12:00:00Z" },
   );
-  // the day the bill was paid, kept with the bill: a record for this home and year
-  await page.waitForSelector("#home-body form.inline-form");
-  await page.fill("#home-body form.inline-form input[type=date]", "2001-01-20");
-  await page.click("#home-body form.inline-form button:text-is('Keep')");
+  // the day the bill was paid, kept with the bill: a record for this home and year, changed where it shows
+  const paid = "#home-body [data-record='tax_paid|willow|2000|paid']";
+  await page.waitForSelector(paid);
+  assert.equal(await page.locator("#home-body form").count(), 0); // no form is on the page until one is asked for
+  assert.match(await page.textContent(paid), /not set.*the day the 2000 bill was paid/);
+  await page.click(`${paid} button:has-text('Change')`);
+  await page.fill(`${paid} input[type=date]`, "2001-01-20");
+  await page.click(`${paid} button:text-is('Keep')`);
+  assert.match(await page.textContent(paid), /2001-01-20.*waiting to be saved/);
   assert.deepEqual((await edits(page))[0], {
     kind: "tax_paid",
     property_id: "willow",
@@ -6496,7 +6531,9 @@ test("home: a bill corrected and the day it was paid, a value added, and the loa
     was: null,
   });
   // the bill corrected: choosing its year fills the form with what the page has
-  const bills = "#home-body section.panel:has(> h3:text-is('Change a bill')) form.edit:not(.inline-form)";
+  const bills = "#home-body section.panel:has(> h3:text-is('Change a bill')) form.edit";
+  await page.click("#home-body button:has-text('Add or correct a bill')");
+  assert.equal(await page.locator("#home-bill-form button:text-is('Close')").count(), 1);
   await page.fill(`${bills} label:has-text('Tax year') input`, "2000");
   await page.dispatchEvent(`${bills} label:has-text('Tax year') input`, "change");
   assert.equal(await page.inputValue(`${bills} label:has-text('Mill rate') input`), "20.000");
@@ -6514,9 +6551,15 @@ test("home: a bill corrected and the day it was paid, a value added, and the loa
     mill_rate: "0.02",
   });
   assert.match(await page.textContent("#home-body ul.in-hand"), /the 2000 property tax bill.*waiting to be saved/);
+  assert.equal(await page.locator("#home-bill-form button:text-is('Close')").count(), 0); // it stays while its bill waits
   // a value by hand, on the overview
   await page.click("#home-body .subtabs button:has-text('Overview')");
-  const value = "#home-body section.panel:has(> h3:text-is('Add a reading')) form.edit";
+  const value = "#home-value-form form.edit";
+  assert.equal(await page.locator("#home-value-form").count(), 0);
+  await page.click("#home-body button[data-asks='home-value-form']");
+  await page.click("#home-value-form button:text-is('Close')");
+  assert.equal(await page.locator("#home-value-form").count(), 0);
+  await page.click("#home-body button[data-asks='home-value-form']");
   await page.fill(`${value} label:has-text('Value') input`, "9,000");
   await page.click(`${value} button:text-is('Keep')`);
   assert.deepEqual((await edits(page))[2], {
@@ -6528,8 +6571,10 @@ test("home: a bill corrected and the day it was paid, a value added, and the loa
   });
   // the loan: its terms, with the row they replace
   await page.click("#home-body .subtabs button:has-text('Loan terms')");
-  const terms = "#home-body .loan-forms form.edit >> nth=0";
-  await page.waitForSelector(terms);
+  const terms = "#loan-terms-form";
+  await page.waitForSelector("#home-body .loan-forms button:has-text('Change the terms')");
+  assert.equal(await page.locator("#home-body .loan-forms form").count(), 0);
+  await page.click("#home-body .loan-forms button:has-text('Change the terms')");
   assert.equal(await page.inputValue(`${terms} >> label:has-text('Interest rate') input`), "6");
   await page.fill(`${terms} >> label:has-text('Interest rate') input`, "5.5");
   await page.click(`${terms} >> button:text-is('Keep')`);
@@ -6546,7 +6591,8 @@ test("home: a bill corrected and the day it was paid, a value added, and the loa
     amount: "",
   });
   assert.equal(await page.locator("#home-body .loan-forms li:has-text('Jun 10, 2000')").count(), 0);
-  const events = "#home-body .loan-forms form.edit >> nth=1";
+  const events = "#loan-event-form";
+  await page.click("#home-body .loan-forms button:has-text('Add what happened')");
   await page.selectOption(`${events} >> label:has-text('What') select`, "recast");
   await page.fill(`${events} >> label:has-text('Amount') input`, "500");
   await page.click(`${events} >> button:text-is('Keep')`);
@@ -6557,9 +6603,13 @@ test("home: a bill corrected and the day it was paid, a value added, and the loa
     event: "recast",
     amount: "500",
   });
+  assert.equal(await page.locator(events).count(), 0); // kept: it is in the list, and the form is put away
+  assert.match(await page.textContent("#home-body .loan-forms"), /Mar 2, 2001: .*waiting to be saved/);
   // the escrow from a month: a step of its own, earlier months keeping what they had
-  const split = "#home-body .loan-forms form.edit >> nth=2";
+  const split = "#loan-split-form";
   assert.match(await page.textContent("#home-body .loan-forms"), /At first: Food \$30\.00/); // leak-guard: allow (made up)
+  assert.match(await page.textContent("#home-body .loan-forms .split-says"), /Interest is Misc, principal is Household\./);
+  await page.click("#home-body .loan-forms button:has-text('Change the split')");
   await page.fill(`${split} >> input[type=month]`, "2001-04");
   await page.fill(`${split} >> input[aria-label='Its monthly amount'] >> nth=0`, "45");
   await page.click(`${split} >> button:text-is('Keep')`);
@@ -6616,7 +6666,13 @@ test("wealth: the allocation targets are changed as shares that add to 100; pay:
   // a grant, under Pay's Equity
   await page.click("#view-pay");
   await page.click("#group-tabs button[data-tab='equity']");
-  const grant = "#equity-body section.panel:has(> h3:text-is('Add a grant')) form.edit";
+  // the card for adding or removing a grant is not on the page until it is asked for
+  assert.equal(await page.locator("#grant-forms").count(), 0);
+  await page.click("#equity-body button.grant-forms-open");
+  const grant = "#grant-forms form.edit";
+  await page.click("#grant-forms button:text-is('Close')");
+  assert.equal(await page.locator("#grant-forms").count(), 0);
+  await page.click("#equity-body button.grant-forms-open");
   await page.fill(`${grant} label:has-text('Grant id') input`, "G1");
   await page.fill(`${grant} label:has-text('Awarded on') input`, "2001-01-01");
   await page.fill(`${grant} label:has-text('Symbol') input`, "acme");
@@ -6638,6 +6694,8 @@ test("wealth: the allocation targets are changed as shares that add to 100; pay:
     every_months: "1",
   });
   assert.match(await page.textContent("#equity-body ul.in-hand"), /grant G1: 48 ACME in 48 vests, every month from 2001-02-25/);
+  // with a grant waiting the card stays, so the grant can be undone: there is nothing to close
+  assert.equal(await page.locator("#grant-forms button:text-is('Close')").count(), 0);
   assert.deepEqual(page.errors, []);
   await page.close();
 });

@@ -62,30 +62,27 @@ function homeTaxForms(body: HTMLElement, d: HomePage, h: Home) {
           "support",
         ),
       );
+      var days = el("div", null, "job-fields");
       billed.forEach(function (t) {
-        // the day a bill was paid is the bill's own fact: kept with it, for this home and year
+        // the day a bill was paid is the bill's own fact: kept with it, for this home and year, and changed
+        // like any other field of a record
         var paid: Row = { property_id: h.id, tax_year: String(t.year) };
-        var row = el("form", null, "edit inline-form");
-        var day = field(row, "The " + t.year + " bill was paid on", dateInput(fieldNow("tax_paid", paid, "paid")));
-        var keep = el("button", "Keep", "text");
-        keep.type = "submit";
-        row.appendChild(keep);
-        var note = changeNote("tax_paid|" + recordId("tax_paid", paid));
-        if (note) row.appendChild(el("span", note, "tag warn"));
-        row.onsubmit = function (ev) {
-          ev.preventDefault();
-          stageRecord(
-            "tax_paid",
-            paid,
-            { paid: day.value },
-            "the " + t.year + " property tax bill: " + (day.value ? "paid " + day.value : "no day paid"),
-          );
-          drawHome();
-        };
-        box.appendChild(row);
+        days.appendChild(fieldControl("tax_paid", paid, "paid", "the day the " + t.year + " bill was paid", null, drawHome));
       });
+      box.appendChild(days);
     }
-    box.appendChild(el("h4", "Add a bill, or correct one"));
+    var billWaits = editsInHand().some(function (x) {
+      return x.edit.kind === "tax_bill" && x.edit.property_id === h.id;
+    });
+    if (!askedFor["home-bill-form"] && !billWaits) {
+      box.appendChild(askButton("home-bill-form", "Add or correct a bill", drawHome));
+      return;
+    }
+    var billHead = el("div", null, "item-panel-head");
+    billHead.id = "home-bill-form";
+    billHead.appendChild(el("h4", "Add a bill, or correct one"));
+    if (!billWaits) billHead.appendChild(askClose("home-bill-form", drawHome));
+    box.appendChild(billHead);
     box.appendChild(
       el(
         "p",
@@ -152,8 +149,16 @@ function homeTaxForms(body: HTMLElement, d: HomePage, h: Home) {
 
 // What the home was worth on a day, added by hand: an appraisal, or a figure of your own.
 function homeValueForm(body: HTMLElement, h: Home) {
+  var waiting = editsInHand().some(function (x) {
+    return x.edit.kind === "home_value" && x.edit.property_id === h.id;
+  });
+  if (!askedFor["home-value-form"] && !waiting) return; // asked for from the estimates (askButton)
   var box = el("section", null, "panel");
-  box.appendChild(el("h3", "Add a reading"));
+  box.id = "home-value-form";
+  var head = el("div", null, "item-panel-head");
+  head.appendChild(el("h3", "Add a reading"));
+  if (!waiting) head.appendChild(askClose("home-value-form", drawHome));
+  box.appendChild(head);
   box.appendChild(
     el(
       "p",
@@ -245,7 +250,15 @@ function loanTermsForm(box: HTMLElement, id: string) {
   box.appendChild(
     el("p", "The schedule, the interest that counts on the return and the payoff date are all worked out from these.", "support"),
   );
+  var termsWait = editsInHand().some(function (x) {
+    return x.edit.kind === "loan" && x.edit.loan_id === id;
+  });
+  if (!askedFor["loan-terms-form"] && !termsWait) {
+    box.appendChild(askButton("loan-terms-form", "Change the terms", drawHome));
+    return;
+  }
   var form = el("form", null, "edit");
+  form.id = "loan-terms-form";
   var lender = field(form, "Lender", textInput(now.lender, "wide"));
   var closed = field(form, "Closed on", dateInput(now.originated));
   var amount = field(form, "Loan amount", amountInput(now.principal));
@@ -257,6 +270,7 @@ function loanTermsForm(box: HTMLElement, id: string) {
   var keep = el("button", "Keep", "filled");
   keep.type = "submit";
   actions.appendChild(keep);
+  if (!termsWait) actions.appendChild(askClose("loan-terms-form", drawHome, "Cancel"));
   var target = editTarget({ kind: "loan", loan_id: id });
   if (staged[target])
     actions.appendChild(
@@ -370,7 +384,12 @@ function loanEventsForm(box: HTMLElement, id: string) {
     });
     box.appendChild(list);
   }
+  if (!askedFor["loan-event-form"]) {
+    box.appendChild(askButton("loan-event-form", "Add what happened", drawHome));
+    return;
+  }
   var form = el("form", null, "edit");
+  form.id = "loan-event-form";
   var day = field(form, "On", dateInput(today()));
   var what = field(form, "What", choice(LOAN_EVENTS, "prepayment", LOAN_EVENT_WORDS));
   var amount = field(form, "Amount, or the new rate in percent", amountInput(""));
@@ -379,6 +398,7 @@ function loanEventsForm(box: HTMLElement, id: string) {
   var keep = el("button", "Keep", "filled");
   keep.type = "submit";
   actions.appendChild(keep);
+  actions.appendChild(askClose("loan-event-form", drawHome, "Cancel"));
   form.onsubmit = function (ev) {
     ev.preventDefault();
     var edit: Edit = { kind: "loan_event", loan_id: id, date: day.value, event: what.value, amount: typedAmount(amount) };
@@ -388,6 +408,7 @@ function loanEventsForm(box: HTMLElement, id: string) {
       return;
     }
     stage(edit, "loan " + id + ": " + loanEventWords(what.value, String(edit.amount)).toLowerCase() + " on " + day.value);
+    askedFor["loan-event-form"] = false; // it is in the list above now, with its Undo
     drawHome();
   };
   form.appendChild(actions);
@@ -506,8 +527,24 @@ function loanSplitForm(box: HTMLElement, id: string) {
       list.appendChild(li);
     });
     box.appendChild(list);
+    box.appendChild(
+      el(
+        "p",
+        "Interest is " +
+          (pretty(first.interest) || "not said") +
+          ", principal is " +
+          (pretty(first.principal) || "not said") +
+          ".",
+        "support split-says",
+      ),
+    );
+  }
+  if (!askedFor["loan-split-form"]) {
+    box.appendChild(askButton("loan-split-form", steps.length ? "Change the split" : "Say what a payment splits into", drawHome));
+    return;
   }
   var form = el("form", null, "edit");
+  form.id = "loan-split-form";
   var interest = field(form, "Interest is", categoryChoice(first.interest, "Choose a category…"));
   var principal = field(form, "Principal is", categoryChoice(first.principal, "Choose a category…"));
   var from = steps.length ? field(form, "Escrow from the month", monthInput(today().slice(0, 7))) : null;
@@ -544,6 +581,7 @@ function loanSplitForm(box: HTMLElement, id: string) {
   var keep = el("button", "Keep", "filled");
   keep.type = "submit";
   actions.appendChild(keep);
+  actions.appendChild(askClose("loan-split-form", drawHome, "Cancel"));
   form.onsubmit = function (ev) {
     ev.preventDefault();
     var given: SplitPart[] = [];
@@ -577,6 +615,7 @@ function loanSplitForm(box: HTMLElement, id: string) {
         next.push({ from: from!.value, interest: interest.value, principal: principal.value, parts: given });
     }
     stageSplit(id, next, "loan " + id + ": what a payment splits into");
+    askedFor["loan-split-form"] = false; // the steps above say it now
     drawHome();
   };
   form.appendChild(actions);

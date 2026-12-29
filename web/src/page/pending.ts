@@ -156,6 +156,43 @@ function stageRecord(kind: string, key: Row, changes: Row, text: string, remove?
   stage(Object.assign(head, next, { was: was }), text);
 }
 
+// A form that is rarely needed is not on the page until it is asked for, from a button where the thing it
+// changes is shown (askButton). It stays while it is in use, and its caller keeps it while something it made
+// is waiting, so that can be undone. What was asked for is kept for the visit, like everything else on the page.
+var askedFor: Record<string, boolean> = {};
+
+/** The button that brings a form up: it redraws, then takes the reader to the form (the element of this id). */
+function askButton(id: string, label: string, redraw: () => void, look?: string): HTMLButtonElement {
+  var ask = button(
+    label,
+    function () {
+      askedFor[id] = true;
+      redraw();
+      var form = document.getElementById(id);
+      if (form) {
+        form.scrollIntoView({ block: "nearest" });
+        var first = form.querySelector("input, select") as HTMLElement | null;
+        if (first) first.focus();
+      }
+    },
+    look || "text",
+  );
+  ask.dataset.asks = id;
+  return ask;
+}
+
+/** The button that puts a form away again. */
+function askClose(id: string, redraw: () => void, label?: string): HTMLButtonElement {
+  return button(
+    label || "Close",
+    function () {
+      askedFor[id] = false;
+      redraw();
+    },
+    "text",
+  );
+}
+
 // A record's field's history where it is changed, as a setting's is (settingHistory): every value it has had,
 // newest first, each with the day it was recorded. Null when it has only ever had one.
 function fieldHistory(kind: string, id: string, field: string): HTMLElement | null {
@@ -224,7 +261,9 @@ function fieldControl(
           box.textContent = "";
           var value: HTMLInputElement | HTMLSelectElement = choices
             ? choice([""].concat(choices()), fieldNow(kind, key, field), { "": "not set" })
-            : textInput(fieldNow(kind, key, field), "");
+            : RECORD_KINDS[kind].fields[field] === "day"
+              ? dateInput(fieldNow(kind, key, field)) // a day is picked, as everywhere else
+              : textInput(fieldNow(kind, key, field), "");
           value.setAttribute("aria-label", label);
           box.appendChild(value);
           var problem = el("span", "", "error");

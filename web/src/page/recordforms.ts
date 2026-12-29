@@ -136,11 +136,28 @@ var VEST_EVERY_WORDS: Record<string, string> = {
   "12": "Every year",
 };
 
+// Adding a grant or taking one out is rare, so its card is not on the page until it is asked for from the Grants
+// section; it stays while it is in use, or while a grant added or taken out is waiting, so that can be undone.
+/** The button, in a Grants section, that brings the card up and takes the reader to it. */
+function grantFormsButton(redraw: () => void): HTMLElement {
+  var open = askButton("grant-forms", "Add or remove a grant", redraw);
+  open.classList.add("grant-forms-open");
+  return open;
+}
+
 // A grant added by hand, for the months before the plan's own awards page reaches the inbox (which then stands
 // over it), and a grant taken out.
 function grantForms(parent: HTMLElement, grants: { id: string }[], redraw: () => void) {
+  var waiting = editsInHand().some(function (h) {
+    return h.edit.kind === "grant";
+  });
+  if (!askedFor["grant-forms"] && !waiting) return;
   var box = el("section", null, "panel w-wide");
-  box.appendChild(el("h3", "Add a grant"));
+  box.id = "grant-forms";
+  var head = el("div", null, "item-panel-head");
+  head.appendChild(el("h3", "Add a grant"));
+  if (!waiting) head.appendChild(askClose("grant-forms", redraw));
+  box.appendChild(head);
   box.appendChild(
     el(
       "p",

@@ -1051,19 +1051,27 @@ function vestElectionBox(ranRate: number | null, redraw: () => void, id?: string
   });
   if (mine.length) box.appendChild(list);
   // an election is made at a job: the one the stubs show supplemental pay at
+  // recording one is rare (the stubs show the rate): the form comes when it is asked for
+  var asks = box.id + "-form";
+  if (!askedFor[asks]) {
+    box.appendChild(askButton(asks, "Record an election", redraw));
+    return box;
+  }
   var job = vestingJob();
   if (!job) {
-    box.appendChild(
-      el(
-        "p",
-        "An election is recorded with the job it was made at. No pay stub shows a vest or a bonus yet, so there is no job to record one with.",
-        "support",
-      ),
+    var none = el(
+      "p",
+      "An election is recorded with the job it was made at. No pay stub shows a vest or a bonus yet, so there is no job to record one with. ",
+      "support",
     );
+    none.id = asks;
+    none.appendChild(askClose(asks, redraw));
+    box.appendChild(none);
     return box;
   }
   box.appendChild(el("p", "Recorded with " + pretty(job.person) + "'s job at " + job.employer + ".", "support"));
   var form = el("form", null, "edit inline");
+  form.id = asks;
   var day = dateInput(today());
   day.setAttribute("aria-label", "The day the election starts");
   var rate = document.createElement("input");
@@ -1079,6 +1087,7 @@ function vestElectionBox(ranRate: number | null, redraw: () => void, id?: string
   form.appendChild(day);
   form.appendChild(rate);
   form.appendChild(add);
+  form.appendChild(askClose(asks, redraw, "Cancel"));
   form.onsubmit = function (ev) {
     ev.preventDefault();
     var pct = Number(rate.value);
@@ -1093,6 +1102,7 @@ function vestElectionBox(ranRate: number | null, redraw: () => void, id?: string
       { rate: value },
       "supplemental pay withheld at " + ratePercent(Number(value)) + "% from " + day.value,
     );
+    askedFor[asks] = false; // the election shows in the list above, with its Undo
     redraw();
   };
   box.appendChild(form);
@@ -1984,7 +1994,15 @@ function addEstimate(year: string) {
     return waiting.indexOf(x) < 0;
   });
   if (!choices.length) return box;
+  var again = function () {
+    box.replaceWith(addEstimate(year));
+  };
+  if (!askedFor["add-estimate-form"]) {
+    box.appendChild(askButton("add-estimate-form", "Add your estimate", again));
+    return box;
+  }
   var form = el("form", null, "edit inline");
+  form.id = "add-estimate-form";
   var pick = document.createElement("select");
   pick.setAttribute("aria-label", "Which figure");
   choices.forEach(function (x) {
@@ -2018,11 +2036,13 @@ function addEstimate(year: string) {
           { kind: "estimate", year: year, key: pick.value, value: v, was: null },
           "your estimate for " + name + ", " + year + ": " + v,
         );
-        box.replaceWith(addEstimate(year));
+        askedFor["add-estimate-form"] = false; // it shows above now, with its Undo
+        again();
       },
       "text",
     ),
   );
+  form.appendChild(askClose("add-estimate-form", again, "Cancel"));
   form.onsubmit = function (e) {
     e.preventDefault();
   };

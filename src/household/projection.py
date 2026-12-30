@@ -310,13 +310,20 @@ def _parts(out, part, detail, before):
 def working(year, pos, sales, facts, booked=None):
     """Each projected line's parts (WORKING_COLUMNS): every person's and employer's wages and withholding so far
     and still to come (employer_position), the year's capital gains by term, each figure the books or a home's
-    records gave (booked: taxbook.booked, its "sources"), and the estimates the return uses from return_facts,
-    each with where it comes from. An estimate a booked figure stands in for is not a part: it is not used."""
+    records gave (booked: taxbook.booked, its "sources"), what is taken from last year's return (carried), and
+    the estimates the return uses from return_facts, each with where it comes from. An estimate a booked figure
+    stands in for is not a part: it is not used."""
     out = []
     used = {k: v for k, v in ((booked or {}).get("sources") or {}).items() if k in BOOKED and k in booked}
     for key, (part, detail) in used.items():
-        row = {"key": key, "person": "", "employer": "", "part": part, "amount": round(float(booked[key]), 2)}
+        amount = float(booked[key])
+        if key == "wi_exemptions" and int(year) in taxdata.PARAMS:  # a count: its line is that many exemptions
+            amount *= taxdata.params(int(year))["wi_exemption"]
+        row = {"key": key, "person": "", "employer": "", "part": part, "amount": round(amount, 2)}
         out.append({**row, "detail": detail})
+    for key, amount in carried(year, facts, booked).items():
+        row = {"key": key, "person": "", "employer": "", "part": LAST_YEAR, "amount": round(amount, 2)}
+        out.append({**row, "detail": f"the same as {int(year) - 1}'s return, until you change it"})
     for (person, employer), p in pos.items():
         for part in p.get("parts", []):
             out.append({"person": person, "employer": employer, **part})
@@ -491,6 +498,9 @@ ESTIMABLE = (
     "nonrefundable_credits",
     "estimated_payments",
     "additional_tax_5329",
+    # Wisconsin's own additions and subtractions, apart from those worked out from the books (Schedule CS and PS)
+    "wi_additions",
+    "wi_subtractions",
 )
 
 
@@ -505,7 +515,42 @@ BOOKED = (
     # wi_subtractions that already holds college savings counts them twice, and inputs_for's notes say so
     "wi_college_savings",
     "wi_college_addback",
+    "wi_private_tuition",  # Schedule PS, from the tuition Line Items that are a child's own (education.py)
+    "wi_exemptions",  # one for each of the household's people
 )
+
+# What a year takes from last year's return when neither the books nor an estimate gives it: the figures that
+# tend to stand from one year to the next. Each is shown as such on its line and changed there, which makes
+# it an estimate. Left out on purpose: what the stubs, vests and sales give; credits, which the care credit is
+# worked into; payments; one year's penalty; and Wisconsin's exemptions, which the household's people give.
+CARRIED = (
+    "taxable_interest",
+    "ordinary_dividends",
+    "qualified_dividends",
+    "ira_taxable",
+    "pension_taxable",
+    "other_income",
+    "adjustments",
+    "mortgage_interest",
+    "real_estate_tax",
+    "charity",
+    "wi_additions",
+    "wi_subtractions",
+)
+LAST_YEAR = "last year"  # the part of a line that is last year's figure
+OTHER = ("wi_additions", "wi_subtractions")  # Wisconsin's, typed or carried: shown even when nothing
+
+
+def carried(year, facts, booked=None):
+    """{key: amount}: last year's return figure for each of CARRIED that this year has neither a booked figure
+    nor an estimate for. Nothing until last year's return is in return_facts."""
+    if facts is None or facts.empty or not has_return(facts, int(year) - 1):
+        return {}
+    settled = tax.estimates_in_force(facts)
+    mine = settled[(settled["year"].astype(str) == str(year)) & (settled["kind"] == "estimate")]
+    have = set(mine["key"].astype(str)) | {k for k in BOOKED if k in (booked or {})}
+    last = tax.inputs_from_facts(facts, int(year) - 1)
+    return {k: float(last[k]) for k in CARRIED if k not in have and float(last.get(k, 0) or 0)}
 
 
 def inputs_for(year, paystubs, sales, facts, overrides=None, comp_events=None, vests=None, booked=None, job_rows=None):
@@ -539,6 +584,7 @@ def inputs_for(year, paystubs, sales, facts, overrides=None, comp_events=None, v
     i["state_income_tax"] = i.get("state_income_tax", 0) or sum(p["state_withheld"] for p in pos.values())
     booked = booked or {}
     i.update({k: float(booked[k]) for k in BOOKED if k in booked})
+    i.update(carried(year, facts, booked))
     if booked.get("care_persons"):
         agi = tax.federal_return(i, year)["11a"]  # the credit's rate turns on income, which no credit changes
         benefits = sum(p.get("dependent_care", 0.0) for p in pos.values())
@@ -753,10 +799,14 @@ def wisconsin_lines(w, year):
     out = []
     add = _adder(out)
     for key, label in (
+        ("wi_additions", "Other additions"),
         ("wi_college_addback", "College savings added back (Schedule CS)"),
+        ("wi_subtractions", "Other subtractions"),
         ("wi_college_savings", "College savings subtracted (Schedule CS)"),
+        ("wi_private_tuition", "Private school tuition subtracted (Schedule PS)"),
     ):
-        add(WISCONSIN, "", key, label, w.get(key, 0), always=False)
+        # one typed as nothing still shows, so there is a line to change it on
+        add(WISCONSIN, "", key, label, w.get(key, 0), always=key in OTHER and key in w)
     for key, label in (
         ("wi_income", "Wisconsin income"),
         ("wi_standard_deduction", "Standard deduction"),

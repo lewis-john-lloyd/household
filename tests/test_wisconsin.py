@@ -95,6 +95,23 @@ def test_college_savings_come_off_wisconsin_income_and_what_is_added_back_goes_o
     assert part["wi_income"] == wisconsin.wisconsin_return(PART_YEAR, 2026)["wi_income"]
 
 
+def test_private_school_tuition_and_other_subtractions_each_come_off_and_show_on_their_own_line():
+    i = {k: v for k, v in PART_YEAR.items() if k not in ("wi_income", "wi_itemized_interest", "wi_property_tax")}
+    plain = wisconsin.wisconsin_return(i, 2026)
+    r = wisconsin.wisconsin_return({**i, "wi_private_tuition": 4_000, "wi_subtractions": 500, "wi_additions": 50}, 2026)
+    assert r["wi_income"] == plain["wi_income"] - 4_000 - 500 + 50
+    assert (r["wi_private_tuition"], r["wi_subtractions"], r["wi_additions"]) == (4_000, 500, 50)
+    assert not {"wi_private_tuition", "wi_subtractions", "wi_additions"} & set(plain)
+    lines = {line["key"]: line["label"] for line in projection.wisconsin_lines(r, 2026)}
+    assert lines["wi_private_tuition"] == "Private school tuition subtracted (Schedule PS)"
+    assert (lines["wi_subtractions"], lines["wi_additions"]) == ("Other subtractions", "Other additions")
+    assert "wi_private_tuition" not in {line["key"] for line in projection.wisconsin_lines(plain, 2026)}
+    # other subtractions typed as nothing still have their line, which is where the figure is changed
+    none = wisconsin.wisconsin_return({**i, "wi_subtractions": 0}, 2026)
+    shown = {line["key"]: line["value"] for line in projection.wisconsin_lines(none, 2026)}
+    assert shown["wi_subtractions"] == 0 and "wi_additions" not in shown
+
+
 def test_return_check_includes_wisconsin_lines():
     rows = [
         ("input", "wages", "a", 120_000),

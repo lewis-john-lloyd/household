@@ -14,7 +14,7 @@ tax bill. Neither waits on a Line Item setting or a typed estimate, and neither 
 
 import pandas as pd
 
-from . import care, categorize, education, giving, house, medical, mortgage, settings, tax, taxuse
+from . import care, categorize, education, giving, house, medical, mortgage, people, settings, tax, taxuse
 
 TAXABLE = "taxable"
 
@@ -46,7 +46,7 @@ def _investment_income(activity, accounts, year):
     )
 
 
-BOOKS, LOAN, BILL = "books", "loan schedule", "tax bill"  # where a figure comes from (projection.working)
+BOOKS, LOAN, BILL, HOUSEHOLD = "books", "loan schedule", "tax bill", "household"  # where a figure comes from
 
 
 def home(year, loans, events, properties, values, bills, params, today):
@@ -86,14 +86,23 @@ def home(year, loans, events, properties, values, bills, params, today):
     return out
 
 
+def _count(n, word):
+    """ "2 adults", "1 child"."""
+    many = {"child": "children"}.get(word, word + "s")
+    return f"{n} {word if n == 1 else many}"
+
+
 def booked(year, categorized, params, decided, line_items, activity, accounts, folks, homes=None, facts=None):
     """{key: amount} for the year, only the keys the books have something for: charity, mortgage_interest,
     real_estate_tax, taxable_interest, ordinary_dividends, Wisconsin's college savings subtraction and what it
-    adds back (wi_college_savings, wi_college_addback: education.for_return) and medical, and for dependent
-    care care_paid, care_expenses (what counts), care_unmarked and care_persons. Also "care_lines", the lines
-    behind them, and "sources": {key: (part, detail)}, where each of the first seven came from. homes: home(),
-    whose figures stand ahead of the books' lines. facts: return_facts, for the college savings figures typed
-    there."""
+    adds back (wi_college_savings, wi_college_addback: education.for_return), its private school tuition
+    subtraction (wi_private_tuition: education.private_school, every child together), its
+    exemptions (wi_exemptions, one for each of the household's people) and medical, and for dependent care
+    care_paid, care_expenses (what counts), care_unmarked and care_persons. Also "care_lines", the lines behind
+    them, and "sources": {key: (part, detail)}, where each of the figures a return reads came from. homes:
+    home(), whose figures stand ahead of the books' lines. facts: return_facts, for the figures typed there.
+    folks: the people who stand (people.in_force)."""
+    folks = folks if folks is not None else people.in_force(None)
     household = settings.household(params)
     uses = taxuse.uses(household)
     rows = categorize.actual_rows(categorized) if categorized is not None and len(categorized) else None
@@ -119,23 +128,40 @@ def booked(year, categorized, params, decided, line_items, activity, accounts, f
         out["ordinary_dividends"] = dividends
         sources["ordinary_dividends"] = (BOOKS, "dividends in taxable investment accounts")
     college = education.for_return(year, activity, accounts, facts)
+    school = education.private_school(
+        education.tuition_paid(rows, uses[taxuse.TUITION]),
+        people.whose(folks),
+        people.birth_dates_of(folks),
+        activity,
+        accounts,
+        facts,
+    )
+    tuition = education.tuition_for_return(year, school)
+    # an estimate of other Wisconsin subtractions typed before the books gave these may already hold them
+    typed = tax.estimate_total(facts, year, "wi_subtractions") or 0.0
+    beside = (
+        f". It is counted beside your estimate of other subtractions, {typed:,.0f}: if that estimate holds "
+        "college savings or tuition, take them out of it (Taxes, Return, Other subtractions)"
+        if typed
+        else ""
+    )
     if college:
         out["wi_college_room"] = college["room"]
     if college and college["subtraction"]:
         out["wi_college_savings"] = college["subtraction"]
-        typed = tax.estimate_total(facts, year, "wi_subtractions") or 0.0
-        beside = (
-            f". It is counted beside your estimate of other subtractions, {typed:,.0f}: if that estimate holds "
-            "college savings, take them out of it"
-            if typed
-            else ""
-        )
         sources["wi_college_savings"] = (BOOKS, college["said"] + beside)
-        if typed:
-            out["wi_subtractions_typed"] = float(typed)
     if college and college["added_back"]:
         out["wi_college_addback"] = college["added_back"]
         sources["wi_college_addback"] = (BOOKS, college["back"])
+    if tuition:
+        out["wi_private_tuition"] = tuition["subtraction"]
+        sources["wi_private_tuition"] = (BOOKS, tuition["said"] + beside)
+    if typed and ("wi_college_savings" in out or tuition):
+        out["wi_subtractions_typed"] = float(typed)
+    if folks is not None and len(folks):  # Wisconsin's exemptions: one for each of the household's people
+        grown = int((folks["role"] == people.ADULT).sum())
+        out["wi_exemptions"] = float(len(folks))
+        sources["wi_exemptions"] = (HOUSEHOLD, _count(grown, "adult") + " and " + _count(len(folks) - grown, "child"))
     out["sources"] = sources
     paid = _spent(rows, medical.line_items(params), year)
     if paid:

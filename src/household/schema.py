@@ -795,6 +795,11 @@ REPORTS = (
     # each investment account's money in and out each year, by kind (investments.flows)
     Table("investment_flows", ("year", "account_id", "kind", "amount", "rows", "run_id")),
     Table("sinking_funds", ("month", "line", "line_item", "set_aside", "spent", "balance", "run_id")),
+    # private school tuition for the return (education.private_school): each child's year, with what was paid
+    # for them, what came out of a Wisconsin college savings plan of theirs, the limit and what is subtracted
+    Table(
+        "school_tuition", ("year", "person", "paid", "from_plan", "limit", "subtraction", "typed_subtraction", "run_id")
+    ),
     # education savings for the return (education.by_year): each education account's year with its beneficiary's
     # Schedule CS figures, and each year's whole (account_id "") with the tuition paid
     Table(

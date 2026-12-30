@@ -727,10 +727,12 @@ def _budget(c: Compute, books, categorized, actuals):
 NEEDS_NAME = "needs_name"  # how a Line Item made without a name starts, until the household names it
 
 
-def _line_item_notices(c: Compute, books, rules):
+def _line_item_notices(c: Compute, books, rules, folks=None):
     """What a Line Item still needs from the household: a name (one made without, as a split may), a Group (the
-    whole tree is Groups of Line Items, so one outside every Group is counted nowhere a Group is), and one budget
-    where the ledger holds several from before a Line Item had one."""
+    whole tree is Groups of Line Items, so one outside every Group is counted nowhere a Group is), one budget
+    where the ledger holds several from before a Line Item had one, and its child where it is the children's
+    (people.needs_child: what is spent on a child is kept by child, and the rules about care and tuition turn
+    on whose it was). folks: the ledger's people."""
     items = books["line_items"]
     ended = owners.ended(settings.household(books["parameters"]))
     rows = [] if items is None or items.empty else items.drop_duplicates("line_item", keep="last").to_dict("records")
@@ -741,11 +743,21 @@ def _line_item_notices(c: Compute, books, rules):
     for line, item in budget.in_force(rules).items():
         held.setdefault(item, []).append(line)
     several = {item: sorted(lines) for item, lines in held.items() if len(lines) > 1}
+    uses = taxuse.uses(settings.household(books["parameters"]))
+    childless = people.needs_child(
+        [(r["line_item"], r.get("group", "")) for r in rows],
+        people.in_force(folks),
+        uses[taxuse.CARE] | uses[taxuse.TUITION],
+    )
     result = {
         "line_items_unnamed": len(unnamed),
         "line_items_ungrouped": len(ungrouped),
         "line_items_many_budgets": len(several),
+        "line_items_no_child": len(childless),
     }
+    c.things["line_items_no_child"] = [
+        {"title": n, "detail": "Needs a child", "link": f"line_item:{n}"} for n in childless
+    ]
     c.things["line_items_unnamed"] = [{"title": n, "detail": "Needs a name", "link": f"line_item:{n}"} for n in unnamed]
     c.things["line_items_ungrouped"] = [
         {"title": n, "detail": "Needs a Group", "link": f"line_item:{n}"} for n in ungrouped
@@ -763,6 +775,15 @@ def _line_item_notices(c: Compute, books, rules):
         say(
             c.log,
             logs.warn(f"line items: {logs.counted(len(ungrouped), 'Line Item')} in no Group: " + ", ".join(ungrouped)),
+        )
+    if childless:
+        say(
+            c.log,
+            logs.warn(
+                f"line items: {logs.counted(len(childless), 'Line Item')} of the children's with no child named: "
+                + ", ".join(childless)
+                + ". Say whose each is (Setup, Household), or split it into one for each child"
+            ),
         )
     if several:
         say(
@@ -1151,15 +1172,21 @@ def _booked(c: Compute, year, books, categorized):
             + (f", {back:,.2f} added back" if back else "")
             + " (Schedule CS, from the education accounts)",
         )
-        if had.get("wi_subtractions_typed"):
-            say(
-                c.log,
-                logs.warn(
-                    f"taxes {year}: the college savings subtraction is counted beside your estimate of "
-                    f"wi_subtractions ({had['wi_subtractions_typed']:,.2f}): if that estimate holds college "
-                    "savings, take them out of it, or they count twice"
-                ),
-            )
+    if had.get("wi_private_tuition"):
+        say(
+            c.log,
+            f"taxes {year}: Wisconsin private school tuition {had['wi_private_tuition']:,.2f} subtracted "
+            "(Schedule PS, from the tuition Line Items that are a child's own)",
+        )
+    if had.get("wi_subtractions_typed"):
+        say(
+            c.log,
+            logs.warn(
+                f"taxes {year}: college savings and tuition are counted beside your estimate of other Wisconsin "
+                f"subtractions ({had['wi_subtractions_typed']:,.2f}): if that estimate holds them, take them out "
+                "of it (Taxes, Return, Other subtractions), or they count twice"
+            ),
+        )
     return had
 
 
@@ -1592,19 +1619,33 @@ def _home_tests(c: Compute, params):
 
 @timed
 def _education(c: Compute, books, categorized):
-    """Education savings for the return (education.py): what went into and came out of each education account
-    each year, beside the tuition paid."""
+    """Education for the return (education.py): what went into and came out of each education account each
+    year, beside the tuition paid, and each child's year of private school tuition."""
     names = taxuse.uses(settings.household(books["parameters"]))[taxuse.TUITION]
     rows = categorize.actual_rows(categorized) if categorized is not None and len(categorized) else None
+    paid = education.tuition_paid(rows, names)  # one reading of what tuition is, for the year and for each child
     tuition: dict = {}
-    if rows is not None and len(rows) and names:
-        what = rows["type"] if "type" in rows else rows["line_item"]
-        hit = rows[(what.isin(names) | rows["line_item"].isin(names)) & (rows["era"] != "legacy")]
-        paid = -pd.to_numeric(hit["amount"], errors="coerce").fillna(0.0)
-        tuition = paid.groupby(hit["date"].astype(str).str[:4]).sum().round(2).to_dict()
+    for day, _, amount in paid:
+        tuition[day[:4]] = round(tuition.get(day[:4], 0.0) - float(amount), 2)
     activity, facts = read_ledger(c.ledger, "investment_activity"), read_ledger(c.ledger, "return_facts")
     years = education.by_year(activity, books["accounts"], tuition, facts)
     sheets.replace_table(c.reports, schema.table(schema.REPORTS, "education"), years.assign(run_id=c.run_id))
+    folks = people.in_force(read_ledger(c.ledger, "people"))
+    school = education.school_years(
+        education.private_school(
+            paid, people.whose(folks), people.birth_dates_of(folks), activity, books["accounts"], facts
+        )
+    )
+    sheets.replace_table(c.reports, schema.table(schema.REPORTS, "school_tuition"), school.assign(run_id=c.run_id))
+    unowned = school[(school["person"] == education.NO_ONE) & (school["year"] == c.today[:4])]
+    if len(unowned) and float(unowned.iloc[0]["paid"]):
+        say(
+            c.log,
+            logs.warn(
+                f"education: {float(unowned.iloc[0]['paid']):,.0f} of tuition this year is in a Line Item that is "
+                "no child's own, so none of it is subtracted: say whose the Line Item is (Setup, Household)"
+            ),
+        )
     whole = years[years["account_id"] == education.ALL]
     now = whole[whole["year"] == c.today[:4]]
     if len(now):
@@ -1873,7 +1914,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
     counts, actuals = cat["counts"], cat["actuals"]
     _investment_flows(c)
     plan = _budget(c, books, categorized, actuals)
-    notices = _line_item_notices(c, books, plan["rules"])
+    notices = _line_item_notices(c, books, plan["rules"], read_ledger(c.ledger, "people"))
     published = _editor(c, books, plan["rules"], plan["planned"], actuals)
     checked = _checks(c, books, effective, categorized)
     sched = _mortgage(c, categorized)

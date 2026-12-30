@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from household import projection, tax
+from household import projection, tax, wisconsin
 from test_projection import stubs_through
 
 TAXES_TS = Path(__file__).resolve().parents[1] / "web" / "src" / "page" / "taxes.ts"
@@ -22,6 +22,7 @@ def test_the_views_offer_exactly_the_figures_the_projection_takes_from_estimates
 
 def test_each_estimable_figure_is_read_by_the_return_and_not_set_by_the_projection_itself():
     reads = set(re.findall(r'g\("([a-z0-9_]+)"\)', inspect.getsource(tax.federal_return)))
+    reads |= set(re.findall(r'g\("(wi_[a-z0-9_]+)"\)', inspect.getsource(wisconsin.wisconsin_return)))
     for key in projection.ESTIMABLE:
         assert key in reads, key
     # an estimate for a figure the projection sets from stubs or sales would be thrown away

@@ -3299,7 +3299,13 @@ test("a tax line's estimate is changed where it shows, as the whole figure in pl
           {
             year: "2001",
             filed: false,
-            forms: { "Form 1040": [line("charity", "Gifts to charity", 50), line("mortgage_interest", "mortgage interest", 70)] },
+            forms: {
+              "Form 1040": [
+                line("charity", "Gifts to charity", 50),
+                line("mortgage_interest", "mortgage interest", 70),
+                line("other_income", "Other income", 30),
+              ],
+            },
           },
         ],
         plan: [],
@@ -3317,6 +3323,7 @@ test("a tax line's estimate is changed where it shows, as the whole figure in pl
           "2001|mortgage_interest": [
             part("", "loan schedule", 70, "the loan's schedule: the interest in the year's 12 payments"),
           ],
+          "2001|other_income": [part("", "last year", 30, "the same as 2000's return, until you change it")],
         },
       }) +
       ";",
@@ -3354,6 +3361,26 @@ test("a tax line's estimate is changed where it shows, as the whole figure in pl
   assert.match(loanRow, /The loan's schedule\$70\.00the loan's schedule: the interest/); // leak-guard: allow (made up)
   assert.equal(await page.locator(fromLoan + " .estimate-control").count(), 0);
   await page.click("#taxes-body button.line-why:has-text('mortgage interest')");
+  // a figure taken from last year's return says so, and is changed on its line: what is kept is the year's
+  // first estimate, so it replaces nothing
+  assert.ok(!offered.includes("other_income"));
+  await page.click("#taxes-body button.line-why:has-text('Other income')");
+  const carried = "#taxes-body tr.line-parts:has-text('Last year')";
+  assert.match(await page.textContent(carried), /Last year's return\$30\.00the same as 2000's return, until you change it/); // leak-guard: allow (made up)
+  await page.click(carried + " .estimate-control button:has-text('Change')");
+  await page.fill(carried + " .estimate-control input", "40");
+  await page.click(carried + " .estimate-control button:has-text('Keep')");
+  assert.deepEqual(await page.evaluate(() => Object.values(staged)[0].edit), {
+    kind: "estimate",
+    year: "2001",
+    key: "other_income",
+    value: "40",
+    was: null,
+  });
+  await page.click(carried + " .estimate-control button:has-text('Change')");
+  await page.click(carried + " .estimate-control button:has-text('Undo')");
+  assert.deepEqual(await staged(page), []);
+  await page.click("#taxes-body button.line-why:has-text('Other income')");
   await page.selectOption("#taxes-body .add-estimate select", "taxable_interest");
   await page.fill("#taxes-body .add-estimate input", "25");
   await page.click("#taxes-body .add-estimate button:has-text('Add it')");
@@ -7395,7 +7422,7 @@ test("a Line Item is split into several from a day: each takes a budget, and the
   await page.close();
 });
 
-test("taxes, Education: each account's year beside the tuition paid, and Wisconsin's Schedule CS for each beneficiary", async () => {
+test("taxes, Education: each account's year beside the tuition paid, Wisconsin's Schedule CS for each beneficiary, and each child's tuition", async () => {
   const year = {
     year: "2001",
     contributed: 7060,
@@ -7424,11 +7451,16 @@ test("taxes, Education: each account's year beside the tuition paid, and Wiscons
       },
       { account: "plan_sam", owner: "sam", contributed: 60, rolledIn: 0, withdrawn: 0, limit: null, cs: null },
     ],
+    school: [
+      { person: "", paid: 70, fromPlan: 0, limit: 0, subtraction: 0, typedSubtraction: null },
+      { person: "alex", paid: 9000, fromPlan: 6000, limit: 4000, subtraction: 3000, typedSubtraction: null },
+    ],
   };
   const earlier = {
     ...year,
     year: "2000",
     accounts: [],
+    school: [],
     contributed: 0,
     withdrawn: 0,
     rolledIn: 0,
@@ -7481,6 +7513,21 @@ test("taxes, Education: each account's year beside the tuition paid, and Wiscons
     await page.textContent("#taxes-body"),
     /What this supposes: money rolled in from another plan is money already saved/,
   );
+  // private school tuition: a row for each child, and tuition that names no child says so and subtracts nothing
+  const school = await page.$$eval("#taxes-body table.school-tuition tbody tr", (rs) =>
+    rs.map((r) => Array.from(r.querySelectorAll("td")).map((td) => td.textContent)),
+  );
+  assert.deepEqual(school, [
+    ["No child named", "$70", "", "", "$0Needs a child"], // leak-guard: allow (made up)
+    ["Alex", "$9,000", "$6,000", "$4,000", "$3,000Change"], // leak-guard: allow (made up)
+  ]);
+  assert.match(await page.textContent("#taxes-body"), /Tuition in a Line Item that names no child is not subtracted/);
+  await page.click('#taxes-body table.school-tuition button[aria-label="Change the tuition 2001\'s return subtracts, Alex"]');
+  await page.fill("#taxes-body table.school-tuition input", "2500");
+  await page.click("#taxes-body table.school-tuition button:text-is('Keep')");
+  assert.deepEqual(await staged(page), ["your figure for the tuition 2001's return subtracts (alex): 2500"]);
+  await page.click("#taxes-body table.school-tuition button:text-is('Undo')");
+  assert.deepEqual(await staged(page), []);
   // a figure from a return is typed here, and stands ahead of what was worked out from the next run
   await page.click(cs + ' button[aria-label="Change what 2001\'s return subtracts, Alex"]');
   await page.fill(cs + " input", "4200");
@@ -7503,6 +7550,7 @@ test("taxes, Education: each account's year beside the tuition paid, and Wiscons
   const before = await page.textContent("#taxes-body");
   assert.match(before, /Education in 2000.*Tuition paid\$80.*No education account moved this year\./s); // leak-guard: allow (made up)
   assert.equal(await page.locator("#taxes-body table.schedule-cs").count(), 0);
+  assert.equal(await page.locator("#taxes-body table.school-tuition").count(), 0);
   assert.deepEqual(page.errors, []);
   await page.close();
 });

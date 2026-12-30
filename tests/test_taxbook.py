@@ -60,12 +60,14 @@ def test_booked_is_what_the_books_can_say_and_leaves_out_what_they_cannot():
         "real_estate_tax": ("books", "the year's Transactions so far in misc"),
         "taxable_interest": ("books", "bank interest in the books and interest in taxable investment accounts"),
         "ordinary_dividends": ("books", "dividends in taxable investment accounts"),
+        "wi_exemptions": ("household", "1 adult and 1 child"),
     }
     assert had == {
         "mortgage_interest": 900.0,
         "real_estate_tax": 300.0,
         "taxable_interest": 15.0,
         "ordinary_dividends": 70.0,
+        "wi_exemptions": 2.0,
         "medical": 80.0,
         "care_paid": 800.0,
         "care_expenses": 600.0,
@@ -75,6 +77,7 @@ def test_booked_is_what_the_books_can_say_and_leaves_out_what_they_cannot():
     assert lines["txn_id"].tolist() == ["t5", "t6"]
     assert set(taxbook.booked(2011, LINES, PARAMS, NONE, LINE_ITEMS, ACTIVITY, ACCOUNTS, HOUSE)) == {
         "sources",
+        "wi_exemptions",
         "care_lines",
         "care_paid",
         "care_expenses",
@@ -240,3 +243,57 @@ def test_interest_counts_up_to_the_debt_limit_by_the_average_balance():
     assert mortgage.interest_paid(sched, newer, ["home"], 2017) is None  # no payment that year
     detail = taxbook.home(2019, newer, None, HOMES, VALUES, BILLS.iloc[:0], PARAMS, "2019-03-01")["mortgage_interest"]
     assert f"{counts:,.0f} of {paid:,.0f} counts" in detail[2] and "counts on the first 750,000" in detail[2]
+
+
+def test_a_figure_neither_booked_nor_estimated_is_last_years_until_it_is_changed():
+    stubs = stubs_through(24)
+    sales = pd.DataFrame(columns=["sale_date", "gain", "term"])
+    rows = [
+        ("2025", "input", "wages", "alex", "1000"),  # the return is in: its other figures can be carried
+        ("2025", "input", "other_income", "", "300"),
+        ("2025", "input", "charity", "", "50"),
+        ("2025", "input", "mortgage_interest", "", "70"),
+        ("2025", "input", "wi_exemptions", "", "3"),  # the household's people say this, not last year
+        ("2025", "input", "wi_subtractions", "", "40"),
+        ("2025", "input", "nonrefundable_credits", "", "20"),  # credits and payments are not carried
+        ("2025", "input", "estimated_payments", "", "90"),
+        ("2026", "estimate", "charity", "", "60"),  # an estimate stands ahead of last year's
+    ]
+    facts = pd.DataFrame(rows, columns=["year", "kind", "key", "person", "value"]).assign(source_doc="")
+    had = {
+        "mortgage_interest": 80.0,
+        "sources": {"mortgage_interest": ("books", "the books")},
+    }  # so does the books' figure
+    assert projection.carried(2026, facts, had) == {"other_income": 300.0, "wi_subtractions": 40.0}
+    i, pos = projection.inputs_for(2026, stubs, sales, facts, booked=had)
+    assert (i["other_income"], i["charity"], i["mortgage_interest"], i["wi_subtractions"]) == (300.0, 60.0, 80.0, 40.0)
+    assert "estimated_payments" not in i and "wi_exemptions" not in i and not i.get("nonrefundable_credits")
+    parts = projection.working(2026, pos, sales, facts, had)
+    last = parts[parts["part"] == projection.LAST_YEAR].set_index("key")
+    assert sorted(last.index) == ["other_income", "wi_subtractions"]
+    assert last.loc["other_income", "detail"] == "the same as 2025's return, until you change it"
+    # changing it on its line makes it an estimate, which then stands
+    mine = pd.concat([facts, facts.iloc[[0]].assign(year="2026", kind="estimate", key="other_income", value="10")])
+    assert projection.carried(2026, mine, had) == {"wi_subtractions": 40.0}
+    # with no return for last year, nothing is carried
+    assert projection.carried(2027, facts) == {}
+
+
+def test_tuition_and_exemptions_are_booked_from_the_books_and_the_households_people():
+    lines = pd.concat([LINES, pd.DataFrame([typed(8, "2026-07-01", "QUILL & INK", -9000.0, "hobby")])])
+    params = pd.concat(
+        [PARAMS, pd.DataFrame([{"jurisdiction": "household", "key": "tax_tuition_line_items", "value": "hobby"}])]
+    ).fillna("")
+    folks = HOUSE.assign(birth_date=["", "2015-02-03"])  # the child's own Line Item is hobby
+    had = taxbook.booked(2026, lines, params, NONE, LINE_ITEMS, ACTIVITY, ACCOUNTS, folks)
+    low = taxdata.WI_PRIVATE_TUITION[0]
+    assert had["wi_private_tuition"] == low and had["wi_exemptions"] == 2.0  # 9,000 paid for one child
+    assert had["sources"]["wi_private_tuition"][0] == "books"
+    assert had["sources"]["wi_exemptions"] == ("household", "1 adult and 1 child")
+    stubs, sales = stubs_through(24), pd.DataFrame(columns=["sale_date", "gain", "term"])
+    none = pd.DataFrame(columns=["year", "kind", "key", "person", "value", "source_doc"])
+    i, pos = projection.inputs_for(2026, stubs, sales, none, booked=had)
+    assert (i["wi_private_tuition"], i["wi_exemptions"]) == (low, 2.0)
+    parts = projection.working(2026, pos, sales, none, had).set_index("key")
+    each = taxdata.params(2026)["wi_exemption"]
+    assert parts.loc["wi_exemptions", "amount"] == 2 * each  # the line's own figure, not the count

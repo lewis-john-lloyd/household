@@ -91,8 +91,21 @@ interface EducationAccount {
   cs: ScheduleCs | null;
 }
 
+/** A child's year of private school tuition (education.private_school): what was paid for them, what came out of
+ * a Wisconsin college savings plan of theirs that year (tuition paid with it does not count), the limit for
+ * their grades and what Wisconsin subtracts. person is "" for tuition in a Line Item that is no child's own,
+ * which subtracts nothing. typedSubtraction is the household's own figure where it typed one, else null. */
+interface SchoolTuition {
+  person: string;
+  paid: number;
+  fromPlan: number;
+  limit: number;
+  subtraction: number;
+  typedSubtraction: number | null;
+}
+
 /** A year of education savings: every account together, what Wisconsin subtracts and adds back that year (null
- * with no Schedule CS year), the tuition paid, and each account. */
+ * with no Schedule CS year), the tuition paid, each account, and each child's private school tuition. */
 interface EducationYear {
   year: string;
   contributed: number;
@@ -102,15 +115,28 @@ interface EducationYear {
   addedBack: number | null;
   tuitionPaid: number;
   accounts: EducationAccount[];
+  school: SchoolTuition[];
 }
 
-/** The years of education savings from the Reports tab education, newest first. A year's row with no account is
- * its whole; a tab from before the engine wrote one gives no years. */
-function educationYears(rows: Record<string, string>[]): EducationYear[] {
+/** The years of education savings from the Reports tab education, newest first, each with its children's
+ * private school tuition from the tab school_tuition (a year only that tab has is a year too). A year's row
+ * with no account is its whole; a tab from before the engine wrote one gives no years. */
+function educationYears(rows: Record<string, string>[], school: Record<string, string>[] = []): EducationYear[] {
   const years: Record<string, EducationYear> = {};
   const none = { contributed: 0, rolledIn: 0, withdrawn: 0, subtraction: null, addedBack: null, tuitionPaid: 0 };
-  const of = (year: string): EducationYear => years[year] || (years[year] = { year, ...none, accounts: [] });
+  const of = (year: string): EducationYear => years[year] || (years[year] = { year, ...none, accounts: [], school: [] });
   const amount = (text: string | undefined) => numberOr(text || "", null);
+  for (const r of school) {
+    if (!r.year || !(Number(r.paid) || Number(r.subtraction))) continue;
+    of(r.year).school.push({
+      person: r.person || "",
+      paid: Number(r.paid) || 0,
+      fromPlan: Number(r.from_plan) || 0,
+      limit: Number(r.limit) || 0,
+      subtraction: Number(r.subtraction) || 0,
+      typedSubtraction: amount(r.typed_subtraction),
+    });
+  }
   for (const r of rows) {
     if (!r.year) continue;
     const y = of(r.year);
@@ -264,7 +290,7 @@ function taxPage(tabs: Record<string, unknown[][]>): TaxPage {
         note: r.note,
       })),
     parts: taxParts(rowsOf(tabs.tax_inputs || [])),
-    education: educationYears(rowsOf(tabs.education || [])),
+    education: educationYears(rowsOf(tabs.education || []), rowsOf(tabs.school_tuition || [])),
   };
 }
 

@@ -889,6 +889,7 @@ function getTaxes(): Timed<TaxPage> {
     "tax_inputs",
     "tax_overview",
     "education",
+    "school_tuition",
   ]);
   return timed_(taxPage(tabs));
 }

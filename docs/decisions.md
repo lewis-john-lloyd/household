@@ -416,3 +416,17 @@ A Line Item has at most one budget, and the budget is the Line Item's own: how i
 **What moved.** Who was given what, and whether it is deductible, is on Taxes, Giving, beside Medical: it is a question of the tax year. The Budget page keeps the giving Line Items as rows like any other. A loan's parts are Line Items of their Group; the row that rolled them up is gone, since the Group is that sum.
 
 **What stayed.** Type is still independent of the Line Item (decision 20's substance), and who a Transaction was for and what it was part of are still their own facts (decision 17). The verb is still categorize.
+
+## 32. A tax figure comes from the books, then from you, then from last year; and a child's spending names the child
+
+**Decision.** A figure the projected return needs is taken, in order, from the books or a record that can say it, from an estimate the household typed, and from last year's return. Wisconsin's college savings subtraction and what it adds back come from the education accounts (Schedule CS), its private school tuition subtraction from the tuition Line Items (Schedule PS), and its exemptions from the household's people. A figure that tends to stand from one year to the next (`projection.CARRIED`) is last year's until it is changed on its line, which makes it the year's estimate.
+
+What is spent on a child is filed to a Line Item that is that child's own. A Line Item that counts as care or tuition, or that sits in a Group kept for the children, and names no child is counted as needing one.
+
+**Why.** An estimate typed once goes stale and can hold what the books later give: an estimate of Wisconsin's subtractions made before the engine read the education accounts counted college savings a second time when it did. The books are the record, so they are asked first, and a typed figure is for what they cannot say. Last year is the best first guess at what neither says, and saying so on the line is what lets it be corrected.
+
+The rules that turn on a child need to know which child: the limit on tuition is for one pupil, the care credit turns on a child's age, and a refund for one child must not take away from what was paid for another. A Line Item shared between children cannot answer that, so none is.
+
+**How it is held.** `taxbook.booked` says where each booked figure came from, and `projection.working` gives every line its parts, each named for its source, so the page shows it. A booked figure stands in for the typed one (`projection.BOOKED`). Other Wisconsin additions and subtractions keep their own lines on the return, where they are changed, and an estimate of other subtractions standing beside the booked ones is named in their working and in the run log. `people.needs_child` finds the Line Items, the run counts them, and the Status page lists them.
+
+**Not done.** A part-year return's proration of either Wisconsin subtraction: a part-year year takes the figures typed for it. A year whose last return is not in yet carries nothing.

@@ -1797,6 +1797,8 @@ var TAX_PART_NAMES: Record<string, string> = {
   "long-term": "Long-term",
   estimate: "Your estimate",
   books: "From the books",
+  household: "The household's people",
+  "last year": "Last year's return",
   "loan schedule": "The loan's schedule",
   "tax bill": "The tax bill",
 };
@@ -1839,6 +1841,8 @@ function partsRow(l: TaxLine, parts: TaxPart[], span: number, year: string) {
         ),
       );
     }
+    // last year's figure is changed the same way: what is kept is the year's first estimate, replacing nothing
+    if (p.part === "last year") from.appendChild(estimateControl(year, l.key, l.label, "", p.amount, 1, true));
     if (p.part === "paychecks" || p.part === "vests")
       from.appendChild(
         button(
@@ -1877,7 +1881,15 @@ function partsRow(l: TaxLine, parts: TaxPart[], span: number, year: string) {
 // A tax estimate changed where the line it feeds shows it: the whole figure for its year, key and person (an
 // `estimate` edit; ingest keeps it as the figure in place of the parts before it). Staged like any change, and
 // said on the line until the run applies it.
-function estimateControl(year: string, key: string, label: string, person: string, total: number, parts: number) {
+function estimateControl(
+  year: string,
+  key: string,
+  label: string,
+  person: string,
+  total: number,
+  parts: number,
+  first?: boolean,
+) {
   var box = el("span", null, "setting-control estimate-control");
   box.dataset.estimate = key + (person ? "|" + person : "");
   var target = editTarget({ kind: "estimate", year: year, key: key, person: person });
@@ -1907,7 +1919,7 @@ function estimateControl(year: string, key: string, label: string, person: strin
                 value.reportValidity();
                 return;
               }
-              var edit: Edit = { kind: "estimate", year: year, key: key, value: v, was: { value: String(total) } };
+              var edit: Edit = { kind: "estimate", year: year, key: key, value: v, was: first ? null : { value: String(total) } };
               if (person) edit.person = person;
               stage(edit, "your estimate for " + label + (person ? " (" + person + ")" : "") + ", " + year + ": " + v);
               draw();
@@ -1939,8 +1951,8 @@ function estimateControl(year: string, key: string, label: string, person: strin
   return box;
 }
 
-// The figures a household estimate feeds on Form 1040, each by what it is called there: the inputs the
-// projection reads that no stub, vest or sale gives it (projection.ESTIMABLE; tests/test_tax_estimates.py
+// The figures a household estimate feeds on Form 1040 and Wisconsin's return, each by what it is called there:
+// the inputs the projection reads that no stub, vest or sale gives it (projection.ESTIMABLE; tests/test_tax_estimates.py
 // holds this list to it).
 var TAX_ESTIMATES: [string, string][] = [
   ["taxable_interest", "Taxable interest"],
@@ -1957,6 +1969,8 @@ var TAX_ESTIMATES: [string, string][] = [
   ["nonrefundable_credits", "Credits"],
   ["estimated_payments", "Estimated payments"],
   ["additional_tax_5329", "Additional tax on early distributions (Form 5329)"],
+  ["wi_additions", "Wisconsin: other additions to income"],
+  ["wi_subtractions", "Wisconsin: other subtractions from income"],
 ];
 
 // Add a household estimate for a figure the year has none of: a new `estimate` edit (nothing it replaces), the

@@ -26,8 +26,10 @@ the other state's tax withheld, never below zero.
 
 The additional child and dependent care credit is the wi_care_credit input, worked out in
 care.py. The subtraction for college savings and what it adds back (Schedule CS) are the
-wi_college_savings and wi_college_addback inputs, worked out in education.py; a part-year
-return prorates the subtraction, which is not worked out. Not covered: the earned income and
+wi_college_savings and wi_college_addback inputs, and the subtraction for private school
+tuition (Schedule PS) is the wi_private_tuition input, all worked out in education.py; a
+part-year return takes its income as given, so none of them is applied to it. Other additions
+and subtractions are the wi_additions and wi_subtractions inputs. Not covered: the earned income and
 homestead credits (not available at these incomes), and renter's credits.
 """
 
@@ -129,8 +131,9 @@ def wisconsin_return(i, year):
         base = max(income, federal)
         ratio = round(min(max(income / federal, 0), 1), 4) if income and federal else 1.0
     else:
-        # the college savings subtraction and what it adds back (Schedule CS) are their own inputs, beside the rest
-        before = federal + g("wi_additions") + g("wi_college_addback") - g("wi_subtractions")
+        # the college savings subtraction and what it adds back (Schedule CS) and the private school tuition
+        # subtraction (Schedule PS) are their own inputs, beside the other additions and subtractions
+        before = federal + g("wi_additions") + g("wi_college_addback") - g("wi_subtractions") - g("wi_private_tuition")
         income = base = before - min(g("wi_college_savings"), max(before, 0))  # it cannot take income below zero
         ratio = 1.0
     std = standard_deduction(federal if part_year else income, year)
@@ -167,11 +170,9 @@ def wisconsin_return(i, year):
         "wi_withheld": whole(withheld),
         "wi_owe_or_refund": whole(net - withheld),
     }
-    if not part_year and (g("wi_college_savings") or g("wi_college_addback")):
-        lines |= {
-            "wi_college_savings": whole(g("wi_college_savings")),
-            "wi_college_addback": whole(g("wi_college_addback")),
-        }
+    if not part_year:  # what went on and came off on the way to Wisconsin income, each where there is any
+        apart = ("wi_additions", "wi_college_addback", "wi_subtractions", "wi_college_savings", "wi_private_tuition")
+        lines |= {k: whole(g(k)) for k in apart if g(k) or (k in i and k in ("wi_additions", "wi_subtractions"))}
     if part_year:
         lines.update(
             {

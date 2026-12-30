@@ -449,6 +449,12 @@ WI_COLLEGE_SAVINGS_SOURCE = {
     "link": "https://dfi.wi.gov/Pages/EducationalServices/CollegeSavingsCareerPlanning/CollegeSavingsProgram.aspx",
     "read": "2026-12-30",
 }
+# Wisconsin's subtraction for private school tuition (Schedule PS): the most a year subtracts for one pupil, in
+# kindergarten to grade 8 and in grades 9 to 12. The amounts are set in the statute and have not changed since
+# the subtraction began. Tuition paid with money withdrawn from one of the state's own college savings plans
+# does not count. From the Department of Revenue's page on the subtraction, read 2026-12-30.
+WI_PRIVATE_TUITION = (4_000, 10_000)
+WI_PRIVATE_TUITION_FROM = 2014
 
 
 def plan_limits(year):

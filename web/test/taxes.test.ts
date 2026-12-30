@@ -185,11 +185,33 @@ test("education savings come a year at a time, newest first: each account, its S
     [2001, "plan_sam", "sam", 60, 0, 0, "", "", "", "", "", "", "", "", "", "r2"],
     [2001, "", "", 7060, 400, 900, "", 2000, 900, 300, 5000, 3800, "", "", 950, "r2"],
   ];
-  const page = taxes.taxPage({ education });
+  const school_tuition: unknown[][] = [
+    ["year", "person", "paid", "from_plan", "limit", "subtraction", "typed_subtraction", "run_id"],
+    [2001, "", 70, 0, 0, 0, "", "r2"], // tuition in a Line Item that names no child
+    [2001, "alex", 9000, 6000, 4000, 3000, "", "r2"],
+    [2001, "sam", 8000, 0, 10000, 1234, 1234, "r2"], // the household's own figure
+    [2002, "sam", 500, 0, 10000, 500, "", "r2"], // a year with no education account
+    [2000, "alex", 0, 0, 4000, 0, "", "r2"], // nothing paid and nothing subtracted: no row
+  ];
+  const page = taxes.taxPage({ education, school_tuition });
   assert.deepEqual(
     page.education.map((y) => y.year),
-    ["2001", "2000"],
+    ["2002", "2001", "2000"],
   );
+  assert.deepEqual(page.education[0].school, [
+    { person: "sam", paid: 500, fromPlan: 0, limit: 10000, subtraction: 500, typedSubtraction: null },
+  ]);
+  assert.deepEqual(page.education[0].accounts, []);
+  page.education.shift();
+  assert.deepEqual(
+    page.education[0].school.map((s) => [s.person, s.paid, s.fromPlan, s.limit, s.subtraction, s.typedSubtraction]),
+    [
+      ["", 70, 0, 0, 0, null],
+      ["alex", 9000, 6000, 4000, 3000, null],
+      ["sam", 8000, 0, 10000, 1234, 1234],
+    ],
+  );
+  assert.deepEqual(page.education[1].school, []);
   const y = page.education[0];
   assert.deepEqual(
     [y.contributed, y.rolledIn, y.withdrawn, y.subtraction, y.addedBack, y.tuitionPaid],

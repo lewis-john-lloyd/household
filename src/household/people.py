@@ -86,6 +86,27 @@ def whose(folks):
     return out
 
 
+def needs_child(items, folks, marked=()):
+    """The Line Items that should be one child's own and are no one's, in name order. items: [(Line Item,
+    Group)], those in use. One is asked to name its child when a rule about it turns on the child (marked: the
+    Line Items that count as care or tuition), or when it sits in a Group kept for the children: a Group where
+    a Line Item is a child's own and none is an adult's."""
+    owner = {item: str(who).strip().lower() for item, who in whose(folks).items()}
+    young = {str(p).strip().lower() for p, role in zip(folks["person_id"], folks["role"]) if role == CHILD}
+    groups: dict = {}
+    for item, group in items:
+        groups.setdefault(str(group).strip(), []).append(str(item).strip().lower())
+    theirs = {
+        group
+        for group, names in groups.items()
+        if group
+        and any(owner.get(n) in young for n in names)
+        and not any(n in owner and owner[n] not in young for n in names)
+    }
+    wanted = {str(m).strip().lower() for m in marked}
+    return sorted(n for g, names in groups.items() for n in names if n not in owner and (n in wanted or g in theirs))
+
+
 def problems(folks, known_items, today):
     """What among the people who stand (in_force) can't be used, as sentences for the log: a role that is
     neither, a child with no birth date, a birth date that is not a date or is still to come (today is a date),

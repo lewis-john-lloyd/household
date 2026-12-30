@@ -1,5 +1,6 @@
-"""Education savings for the tax return: what went into each education account in a year, what came out, the
-tuition the household paid that year, and what Wisconsin's Schedule CS makes of it.
+"""Education for the tax return: what went into each education account in a year, what came out, the tuition
+the household paid that year, what Wisconsin's Schedule CS makes of the savings, and what its Schedule PS
+subtracts for each child's private school tuition (private_school, at the end).
 
 An education account is an account of type "education" (a 529 plan). Its activity is in investment_activity:
 a "contribution" is new money in, a "transfer_in" is a rollover from another plan (new to this account, but
@@ -33,9 +34,11 @@ The projection subtracts the year's subtraction and adds back its added-back amo
 projection.BOOKED).
 """
 
+from datetime import date
+
 import pandas as pd
 
-from . import tax, taxdata
+from . import people, tax, taxdata
 
 CS = ["carryover_in", "within_365", "added_back", "subtraction", "carryover_out"]  # Schedule CS, a beneficiary's year
 TYPED = ["typed_carryover", "typed_subtraction"]  # the figures typed for the beneficiary's year, blank when none
@@ -45,6 +48,11 @@ CARRYOVER, CLAIMED = "wi_college_carryover", "wi_college_savings"  # the two typ
 KINDS = {"contribution": "contributed", "transfer_in": "rolled_in", "withdrawal": "withdrawn"}
 ALL = ""  # the account_id of a year's row for every account together, which carries the tuition paid
 WISCONSIN_PLANS = ("edvest", "tomorrow")  # the state's two plans, as an institution's name holds them
+# private school tuition (Wisconsin's Schedule PS): a child's year, and the key its typed subtraction is kept under
+SCHOOL = ["year", "person", "paid", "from_plan", "limit", "subtraction", "typed_subtraction"]
+TUITION = "wi_private_tuition"
+SECONDARY_AGE = 14  # a pupil is in grade 9 the school year that starts when they are 14 on September 1
+NO_ONE = ""  # the person of tuition filed to a Line Item that is no child's own
 
 
 def accounts_of(accounts):
@@ -237,3 +245,101 @@ def by_year(activity, accounts, tuition, facts=None):
             }
         )
     return pd.DataFrame(out, columns=COLUMNS)
+
+
+def _secondary(birth, day):
+    """Whether a day falls in a school year (July to June) of the child's grades 9 to 12, going by their age on
+    the September 1 it starts. No birth date: no, which is the lower limit."""
+    age = people.age(birth, date(day.year if day.month >= 7 else day.year - 1, 9, 1))
+    return age is not None and age >= SECONDARY_AGE
+
+
+def private_school(paid, whose, births, activity, accounts, facts=None):
+    """{(year, person): {paid, from_plan, limit, subtraction, typed_subtraction}}: Wisconsin's subtraction for
+    private school tuition (Schedule PS), each child's year.
+
+    paid: [(day, Line Item, amount)], the Transactions filed to the Line Items that count as tuition, money out
+    negative, so a refund takes away from what was paid. whose: {Line Item: person} (people.whose), which says
+    whose tuition a Transaction is; tuition in a Line Item that is no one's own is kept under NO_ONE and
+    subtracts nothing. births: {person: birth date}.
+
+    A child's year subtracts the tuition paid for them, less what was withdrawn that year from one of
+    Wisconsin's own college savings plans they are the beneficiary of (tuition paid with it does not count),
+    up to the limit: the elementary limit through grade 8 and the secondary one from grade 9. The year a pupil
+    moves up, what was paid for the elementary part counts up to its limit and the whole up to the secondary
+    one; the withdrawals are taken from the secondary part first. A subtraction typed for the child's year
+    (the TUITION key in return_facts) stands ahead of what is worked out."""
+    held = accounts_of(accounts)
+    typed = _typed(facts, TUITION)
+    parts: dict = {}  # (year, person) -> [elementary, secondary]
+    for day, item, amount in paid:
+        who = str(whose.get(str(item).strip().lower(), NO_ONE)).strip().lower()
+        at = date.fromisoformat(str(day)[:10])
+        part = parts.setdefault((str(at.year), who), [0.0, 0.0])
+        part[1 if _secondary(births.get(who, ""), at) else 0] -= float(amount)
+    drawn: dict = {}
+    if activity is not None and len(activity):
+        a = activity[activity["kind"].astype(str) == "withdrawal"]
+        amounts = pd.to_numeric(a["amount"], errors="coerce").fillna(0.0).abs()
+        for account, day, amount in zip(a["account_id"].astype(str), a["date"].astype(str), amounts):
+            owner, wisconsin = held.get(account, ("", False))
+            if wisconsin:
+                at = (day[:4], owner.lower())
+                drawn[at] = round(drawn.get(at, 0.0) + float(amount), 2)
+    out = {}
+    for (year, who), (elementary, secondary) in sorted(parts.items()):
+        limits = taxdata.WI_PRIVATE_TUITION if int(year) >= taxdata.WI_PRIVATE_TUITION_FROM else None
+        from_plan = drawn.get((year, who), 0.0) if who else 0.0
+        left, older = from_plan, secondary > 0.005
+        took = min(max(secondary, 0.0), left)
+        secondary, left = secondary - took, left - took
+        elementary = elementary - left
+        mine = typed.get((year, who))
+        if not who or limits is None:
+            limit, worked = 0.0, 0.0
+        else:
+            limit = float(limits[1] if older else limits[0])
+            worked = min(max(min(max(elementary, 0.0), limits[0]) + max(secondary, 0.0), 0.0), limit)
+        out[(year, who)] = {
+            "paid": round(sum(parts[(year, who)]), 2),
+            "from_plan": round(from_plan, 2),
+            "limit": limit,
+            "subtraction": round(worked if mine is None else mine, 2),
+            "typed_subtraction": "" if mine is None else mine,
+        }
+    return out
+
+
+def tuition_paid(rows, names):
+    """[(day, Line Item, amount)] for the Transactions (categorize.actual_rows) that count as tuition: those
+    whose Line Item or type is one of names, as every tax use is matched (taxbook). For private_school, and for
+    the year's tuition paid."""
+    if rows is None or not len(rows) or not names:
+        return []
+    what = rows["type"] if "type" in rows else rows["line_item"]
+    hit = rows[(what.isin(set(names)) | rows["line_item"].isin(set(names))) & (rows["era"] != "legacy")]
+    amounts = pd.to_numeric(hit["amount"], errors="coerce").fillna(0.0)
+    return list(zip(hit["date"].astype(str).str[:10], hit["line_item"].astype(str), amounts))
+
+
+def school_years(figures):
+    """private_school's figures as the Reports table's rows (SCHOOL)."""
+    return pd.DataFrame([{"year": y, "person": who, **r} for (y, who), r in sorted(figures.items())], columns=SCHOOL)
+
+
+def tuition_for_return(year, figures):
+    """{subtraction, said} for the year's Wisconsin return from private_school's figures, every child together;
+    None when no child's year subtracts anything."""
+    mine = {who: r for (y, who), r in figures.items() if y == str(year) and r["subtraction"]}
+    if not mine:
+        return None
+    said = "; ".join(
+        f"{who}: {r['subtraction']:,.0f} of {r['paid']:,.0f} paid"
+        + (f" less {r['from_plan']:,.0f} from a Wisconsin college savings plan" if r["from_plan"] else "")
+        + (", your figure" if r["typed_subtraction"] != "" else f", limit {r['limit']:,.0f}")
+        for who, r in sorted(mine.items())
+    )
+    return {
+        "subtraction": round(sum(r["subtraction"] for r in mine.values()), 2),
+        "said": "Schedule PS, from the tuition Line Items that are a child's own. " + said,
+    }

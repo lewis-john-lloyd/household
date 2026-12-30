@@ -2091,13 +2091,20 @@ test("what the budgets send to each account: the months' targets added up by the
   assert.deepEqual(shape.sendToAccounts([], accounts, "2001-01", "2001-03"), []);
 });
 
-test("status says what a Line Item still needs: a name, a Group, or one budget in place of several", () => {
+test("status says what a Line Item still needs: a name, a Group, one budget in place of several, or its child", () => {
   const things = {
     line_items_unnamed: [{ title: "needs_name_1", detail: "Needs a name", link: "line_item:needs_name_1" }],
     line_items_ungrouped: [{ title: "hobby", detail: "Needs a Group", link: "line_item:hobby" }],
     line_items_many_budgets: [{ title: "kids", detail: "2 budgets: camp alex, camp sam", link: "budget:kids" }],
+    line_items_no_child: [{ title: "kids", detail: "Needs a child", link: "line_item:kids" }],
   };
-  const counts = { line_items_unnamed: 1, line_items_ungrouped: 1, line_items_many_budgets: 1, things };
+  const counts = {
+    line_items_unnamed: 1,
+    line_items_ungrouped: 1,
+    line_items_many_budgets: 1,
+    line_items_no_child: 1,
+    things,
+  };
   const log: unknown[][] = [RUN_LOG[0], ["r2", "2001-03-02T07:00:00+00:00", "compute", JSON.stringify(counts)]];
   const notes: unknown[][] = [
     RUN_NOTES[0],
@@ -2110,6 +2117,7 @@ test("status says what a Line Item still needs: a name, a Group, or one budget i
       2,
       "line items: 1 Line Item with more than one budget (kids): a Line Item has one",
     ],
+    ["r2", "compute", "2001-03-02T07:00:00+00:00", 3, "line items: 1 Line Item of the children's with no child named: kids"],
   ];
   const status = shape.parseStatus(log, notes, [], []);
   assert.deepEqual(
@@ -2117,12 +2125,18 @@ test("status says what a Line Item still needs: a name, a Group, or one budget i
     [
       ["Line Item needs a name", 1, "line_items", ["line_item:needs_name_1"]],
       ["Line Item needs a Group", 1, "line_items", ["line_item:hobby"]],
+      ["Line Item needs a child", 1, "people", ["line_item:kids"]],
       ["Line Item has more than one budget", 1, "view:budget", ["budget:kids"]],
     ],
   );
   // each card lists the Line Items it counts, each with what it needs
   assert.deepEqual(
     status.attention.map((a) => a.items.map((i) => [i.title, i.detail])),
-    [[["needs_name_1", "Needs a name"]], [["hobby", "Needs a Group"]], [["kids", "2 budgets: camp alex, camp sam"]]],
+    [
+      [["needs_name_1", "Needs a name"]],
+      [["hobby", "Needs a Group"]],
+      [["kids", "Needs a child"]],
+      [["kids", "2 budgets: camp alex, camp sam"]],
+    ],
   );
 });

@@ -100,7 +100,10 @@ function drawEducation(body: HTMLElement, years: EducationYear[]) {
   var filed = y.accounts.filter(function (a) {
     return a.cs;
   });
-  if (!filed.length) return;
+  if (!filed.length) {
+    drawSchool(body, y);
+    return;
+  }
   // Schedule CS, a row for each beneficiary of one of Wisconsin's own plans
   body.appendChild(el("h3", "Wisconsin's Schedule CS"));
   var wrap2 = el("div", null, "scroll");
@@ -166,6 +169,66 @@ function drawEducation(body: HTMLElement, years: EducationYear[]) {
       "support",
     ),
   );
+  drawSchool(body, y);
+}
+
+// Private school tuition (Wisconsin's Schedule PS): a row for each child with tuition in the year, from the
+// tuition Line Items that are the child's own. What a return subtracted can be typed, as on Schedule CS.
+function drawSchool(body: HTMLElement, y: EducationYear) {
+  if (!y.school.length) return;
+  body.appendChild(el("h3", "Private school tuition"));
+  var wrap = el("div", null, "scroll");
+  var table = el("table", null, "bv school-tuition");
+  var top = el("tr");
+  ["Whose", "Paid", "From a Wisconsin plan", "Limit", "Subtracted"].forEach(function (h, i) {
+    top.appendChild(el("th", h, i ? "" : "text"));
+  });
+  var thead = el("thead");
+  thead.appendChild(top);
+  table.appendChild(thead);
+  var rows = el("tbody");
+  var unowned = false;
+  y.school.forEach(function (s) {
+    var row = el("tr");
+    row.dataset.person = s.person;
+    if (!s.person) unowned = true;
+    cell(row, s.person ? pretty(s.person) : "No child named", "text");
+    cell(row, money.format(s.paid));
+    cell(row, s.fromPlan ? money.format(s.fromPlan) : "");
+    cell(row, s.limit ? money.format(s.limit) : "");
+    if (s.person)
+      collegeFigure(
+        cell(row, ""),
+        y.year,
+        "wi_private_tuition",
+        "the tuition " + y.year + "'s return subtracts",
+        s.person,
+        s.subtraction,
+        s.typedSubtraction,
+      );
+    else cell(row, money.format(0)).appendChild(el("span", "Needs a child", "tag warn"));
+    rows.appendChild(row);
+  });
+  table.appendChild(rows);
+  wrap.appendChild(table);
+  body.appendChild(wrap);
+  body.appendChild(
+    el(
+      "p",
+      "Wisconsin subtracts the tuition paid for a child at a private school, up to a limit for each child: one through grade 8 and a higher one from grade 9, going by the child's birth date. " +
+        "Tuition paid with money taken out of one of Wisconsin's own college savings plans does not count, so what came out of the child's plan that year is taken off first. " +
+        "The figures are the Transactions in the Line Items marked Tuition that are the child's own (Books, Line Items, and Setup, Household). The tax projection subtracts the year's figure (Taxes, Return).",
+      "support",
+    ),
+  );
+  if (unowned)
+    body.appendChild(
+      el(
+        "p",
+        "Tuition in a Line Item that names no child is not subtracted. Say whose the Line Item is under Setup, Household.",
+        "support",
+      ),
+    );
 }
 
 // One Schedule CS figure the household can type from a return: the carryover into a year, or what the year's

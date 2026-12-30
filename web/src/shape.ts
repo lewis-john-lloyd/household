@@ -513,10 +513,11 @@ const CHECKS: [string, string, string, string | RegExp, string][] = [
   ["legacy_uncategorized", "legacy Transaction has no Line Item", "legacy Transactions have no Line Item", "legacy check", ""],
   ["transfers_unmatched", "transfer has no partner", "transfers have no partner", "transfers:", "review"],
   ["alerts_unassigned", "alert has no one to email", "alerts have no one to email", "alerts:", "alerts?unchosen=yes"],
-  // what a Line Item still needs (stage_compute._line_item_notices): a name, a Group, and one budget where the
-  // ledger holds several from before a Line Item had one
+  // what a Line Item still needs (stage_compute._line_item_notices): a name, a Group, one budget where the
+  // ledger holds several from before a Line Item had one, and its child where it is the children's
   ["line_items_unnamed", "Line Item needs a name", "Line Items need a name", /^line items: .* without a name/, "line_items"],
   ["line_items_ungrouped", "Line Item needs a Group", "Line Items need a Group", /^line items: .* in no Group/, "line_items"],
+  ["line_items_no_child", "Line Item needs a child", "Line Items need a child", /^line items: .* with no child named/, "people"],
   [
     "line_items_many_budgets",
     "Line Item has more than one budget",

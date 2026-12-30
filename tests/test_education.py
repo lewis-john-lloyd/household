@@ -164,3 +164,62 @@ def test_a_typed_carryover_or_subtraction_stands_ahead_of_what_is_worked_out():
     out = education.by_year(both, two, {}).set_index("account_id")
     assert [out.loc["edvest_a", "subtraction"], out.loc["edvest_b", "subtraction"]] == [limit, ""]
     assert out.loc[education.ALL, "subtraction"] == limit
+
+
+WHOSE = {"kids": "alex", "hobby": "sam"}  # each child's own tuition Line Item
+BIRTHS = {"alex": "2015-03-01", "sam": "2011-03-01"}  # sam is 14 on 2025-09-01: grade 9 from that school year
+LOW, HIGH = taxdata.WI_PRIVATE_TUITION
+
+
+def test_private_school_tuition_is_each_childs_own_less_what_a_wisconsin_plan_paid_up_to_the_limit():
+    paid = [
+        ("2024-07-01", "kids", -9000.0),  # alex
+        ("2024-02-01", "kids", 500.0),  # a refund takes away from what was paid for alex
+        ("2024-07-01", "hobby", -3000.0),  # sam, under the limit
+        ("2024-08-01", "gifts", -700.0),  # a tuition Line Item that is no child's own
+    ]
+    moved = _activity(
+        ("edvest_alex", "2024-06-20", "withdrawal", "-6000"),  # what alex's Wisconsin plan paid does not count
+        ("other_sam", "2024-06-20", "withdrawal", "-2000"),  # another state's plan takes nothing away
+    )
+    school = education.private_school(paid, WHOSE, BIRTHS, moved, ACCOUNTS)
+    alex, sam = school[("2024", "alex")], school[("2024", "sam")]
+    assert alex == {"paid": 8500.0, "from_plan": 6000.0, "limit": LOW, "subtraction": 2500.0, "typed_subtraction": ""}
+    assert (sam["paid"], sam["from_plan"], sam["subtraction"]) == (3000.0, 0.0, 3000.0)
+    assert school[("2024", education.NO_ONE)]["subtraction"] == 0.0  # whose it is has to be said first
+    # with nothing from the plan the limit binds
+    assert education.private_school(paid, WHOSE, BIRTHS, None, ACCOUNTS)[("2024", "alex")]["subtraction"] == LOW
+    # a refund in a year with nothing paid subtracts nothing
+    back = education.private_school([("2026-02-01", "kids", 900.0)], WHOSE, BIRTHS, None, ACCOUNTS)
+    assert back[("2026", "alex")]["subtraction"] == 0.0
+    whole = education.tuition_for_return(2024, school)
+    assert whole["subtraction"] == 5500.0
+    assert "alex: 2,500 of 8,500 paid less 6,000 from a Wisconsin college savings plan" in whole["said"]
+    assert education.tuition_for_return(2023, school) is None
+    rows = education.school_years(school)
+    assert list(rows.columns) == education.SCHOOL and rows["person"].tolist() == ["", "alex", "sam"]
+
+
+def test_the_year_a_pupil_moves_up_counts_each_part_under_its_limit_and_a_typed_figure_stands_ahead():
+    # sam: the first half of 2025 is grade 8, and what is paid from July is grade 9
+    paid = [("2025-01-10", "hobby", -6000.0), ("2025-08-01", "hobby", -2000.0)]
+    sam = education.private_school(paid, WHOSE, BIRTHS, None, ACCOUNTS)[("2025", "sam")]
+    assert (sam["limit"], sam["subtraction"]) == (HIGH, LOW + 2000.0)  # the first part up to its limit, all the second
+    more = education.private_school([*paid, ("2025-09-01", "hobby", -5000.0)], WHOSE, BIRTHS, None, ACCOUNTS)
+    assert more[("2025", "sam")]["subtraction"] == HIGH  # the whole year stops at the higher limit
+    after = education.private_school([("2026-01-10", "hobby", -12000.0)], WHOSE, BIRTHS, None, ACCOUNTS)
+    assert after[("2026", "sam")] | {"paid": 0} == {
+        "paid": 0,
+        "from_plan": 0.0,
+        "limit": HIGH,
+        "subtraction": HIGH,
+        "typed_subtraction": "",
+    }
+    # a child with no birth date is held to the lower limit
+    assert education.private_school(paid, WHOSE, {}, None, ACCOUNTS)[("2025", "sam")]["subtraction"] == LOW
+    typed = _facts(("2025", "estimate", education.TUITION, "sam", "1234"))
+    mine = education.private_school(paid, WHOSE, BIRTHS, None, ACCOUNTS, typed)[("2025", "sam")]
+    assert (mine["subtraction"], mine["typed_subtraction"]) == (1234.0, 1234.0)
+    assert (
+        "sam: 1,234 of 8,000 paid, your figure" in education.tuition_for_return(2025, {("2025", "sam"): mine})["said"]
+    )

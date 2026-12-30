@@ -18,7 +18,7 @@ def line(i, date, payee, amount):
         "account_id": "checking",
         "amount": amount,
         "payee_raw": payee,
-        "category": "",
+        "line_item": "",
         "note": "",
         "era": "ledger",
         "source": "ofx",
@@ -62,7 +62,7 @@ def test_a_payment_line_takes_who_and_why_and_a_cash_out_takes_what_it_carried()
         [
             {
                 "proposal_key": "payee:VENMO TRANSFER",
-                "kind": "category",
+                "kind": "line_item",
                 "decided_at": "2026-09-01",
                 "decision": "approve",
                 "note": "gifts",
@@ -129,7 +129,7 @@ def test_a_card_line_that_names_who_paypal_paid_is_one_merchant_question_and_a_b
         [
             {
                 "proposal_key": "payee:QUILL INK",
-                "kind": "category",
+                "kind": "line_item",
                 "decided_at": "2026-09-01",
                 "decision": "approve",
                 "note": "hobby",
@@ -138,5 +138,5 @@ def test_a_card_line_that_names_who_paypal_paid_is_one_merchant_question_and_a_b
     )
     again = categorize.categorize(lines, pd.DataFrame(), answered, explanations=found).set_index("txn_id")
     assert (
-        list(again.loc[["t1", "t2"], "category"]) == ["hobby"] * 2 and again.at["t1", "decided_by"] == "your decision"
+        list(again.loc[["t1", "t2"], "line_item"]) == ["hobby"] * 2 and again.at["t1", "decided_by"] == "your decision"
     )

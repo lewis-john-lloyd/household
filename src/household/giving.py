@@ -1,6 +1,6 @@
 """Giving by recipient: what each one was given each month, and whether gifts to it are deductible.
 
-A gift is spending in a category of the giving group (GROUP). Its recipient is the line's merchant key, the
+A gift is spending in a Line Item of the giving Group (GROUP). Its recipient is the line's merchant key, the
 key review asks under, shown by the name given it in the Recurring editor (recurring.names) or else by the
 payee text seen most. Two keys that are one recipient (a store's round-up under two spellings) count as one
 by a "recipient_merge" edit (kept in proposal_decisions, kind recipient_merge, the key it joins in its note),
@@ -22,9 +22,9 @@ GROUP = "giving"
 KIND = "deductible"
 PREFIX = KIND + ":"  # proposal_decisions keys: deductible:<merchant key>
 MERGE = "recipient_merge"  # proposal_decisions kind: a key whose gifts count as another's
-COLUMNS = ["month", "key", "name", "category", "given", "gifts", "deductible"]
+COLUMNS = ["month", "key", "name", "line_item", "given", "gifts", "deductible"]
 # each gift's recipient, and the key it came under when that was merged into another, for the views to list
-LINE_COLUMNS = ["txn_id", "month", "key", "category", "from_key"]
+LINE_COLUMNS = ["txn_id", "month", "key", "line_item", "from_key"]
 
 
 def deductible(decisions):
@@ -55,17 +55,17 @@ def _key(row):
     return categorize.payee_key(text) or str(text).strip().upper()
 
 
-def _gifts(categorized, categories, decisions=None):
-    """Every gift line (spending in a giving category, a split's part as its own line), with its month and
+def _gifts(categorized, line_items, decisions=None):
+    """Every gift line (spending in a giving Line Item, a split's part as its own line), with its month and
     recipient key (a merged key's gifts under the recipient it joined, from_key keeping its own); None when
     there are none."""
-    if categorized is None or categorized.empty or categories is None or categories.empty:
+    if categorized is None or categorized.empty or line_items is None or line_items.empty:
         return None
     giving = set(
-        categories.loc[categories["group"].astype(str).str.strip() == GROUP, "category"].astype(str).str.strip()
+        line_items.loc[line_items["group"].astype(str).str.strip() == GROUP, "line_item"].astype(str).str.strip()
     )
     rows = categorize.actual_rows(categorized)
-    rows = rows[rows["category"].astype(str).str.strip().isin(giving)].copy()
+    rows = rows[rows["line_item"].astype(str).str.strip().isin(giving)].copy()
     if rows.empty:
         return None
     rows["amount"] = pd.to_numeric(rows["amount"], errors="coerce").fillna(0.0)
@@ -77,20 +77,20 @@ def _gifts(categorized, categories, decisions=None):
     return rows
 
 
-def gift_lines(categorized, categories, decisions=None):
+def gift_lines(categorized, line_items, decisions=None):
     """Each gift line's recipient (LINE_COLUMNS), so the views can list a recipient's gifts: the page cannot
     work a recipient's key out of a line itself (payee_key)."""
-    rows = _gifts(categorized, categories, decisions)
+    rows = _gifts(categorized, line_items, decisions)
     if rows is None:
         return pd.DataFrame(columns=LINE_COLUMNS)
-    rows["category"] = rows["category"].astype(str).str.strip()
+    rows["line_item"] = rows["line_item"].astype(str).str.strip()
     return rows[LINE_COLUMNS].drop_duplicates().sort_values(["month", "key", "txn_id"]).reset_index(drop=True)
 
 
-def by_recipient(categorized, categories, decisions):
-    """Each month's gifts per recipient and category: what was given (positive), how many gifts, and
+def by_recipient(categorized, line_items, decisions):
+    """Each month's gifts per recipient and Line Item: what was given (positive), how many gifts, and
     whether the recipient is deductible ("yes", "no" or "" for not said)."""
-    rows = _gifts(categorized, categories, decisions)
+    rows = _gifts(categorized, line_items, decisions)
     if rows is None:
         return pd.DataFrame(columns=COLUMNS)
     text = rows["payee_text"] if "payee_text" in rows else rows["payee_raw"]
@@ -98,7 +98,7 @@ def by_recipient(categorized, categories, decisions):
     seen = rows[rows["text"] != ""].groupby("key")["text"].agg(lambda s: s.value_counts().index[0]).to_dict()
     given = recurring.names(decisions)
     said = deductible(decisions)
-    out = rows.groupby(["month", "key", "category"], as_index=False).agg(
+    out = rows.groupby(["month", "key", "line_item"], as_index=False).agg(
         given=("amount", lambda s: round(-s.sum(), 2)), gifts=("amount", lambda s: int((s < 0).sum()))
     )
     out = out[out["given"] != 0]

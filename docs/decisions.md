@@ -133,23 +133,23 @@ like a household value to the push guard.
 **Cost.** A change meant to change an output re-pins the digests (`HOUSEHOLD_GOLDEN=update`) and says in its
 commit what changed; a failure names the table, not the row.
 
-## 11. A budget is groups of line items, and a line item is a category
+## 11. A budget is Groups of line items, and a line item is a Line Item
 
-**Decided.** The Budget page has three levels. A group (`categories.group`) is a high-level description:
-home, media, giving. A line item is one category, the level spending is categorized at. A budget line
+**Decided.** The Budget page has three levels. A Group (`line_items.group`) is a high-level description:
+home, media, giving. A line item is one Line Item, the level spending is categorized at. A budget line
 (`budget_rules`) says how a line item's budget is set; most line items have one, and one with several (a
 camp per child) shows each as its own row. A line item's kind comes from its budget lines' rules: Recurring
 (`recurring`, `billed`, `loan`), Annual (`sinking_fund`, judged on the year so far), Floating (`trailing`,
 `lookback`, `seasonal`) or Fixed; a line item with no budget line in force is Unplanned and folds into one
-row at its group's foot. Recurring charges, a giving line's recipients and a category's budget lines are a
+row at its Group's foot. Recurring charges, a giving line's recipients and a Line Item's budget lines are a
 line item's breakdown, never line items of their own.
 
-**Why.** A subscription is a line item of the media group, not the other way round, and spending is only
-ever categorized one level deep, so the budget can't be finer than a category without guessing. Keeping the
+**Why.** A subscription is a line item of the media Group, not the other way round, and spending is only
+ever categorized one level deep, so the budget can't be finer than a Line Item without guessing. Keeping the
 kind derived from the rule means there is nothing new to keep in step.
 
-**Cost.** Anything that wants its own line item needs its own category (each streaming service, each part
-of the mortgage), so categories multiply; a group is a label, with no budget of its own beyond the sum.
+**Cost.** Anything that wants its own line item needs its own Line Item (each streaming service, each part
+of the mortgage), so Line Items multiply; a Group is a label, with no budget of its own beyond the sum.
 
 ## 12. A loan payment is split as it is categorized, by the schedule
 
@@ -169,7 +169,7 @@ are only as good as the setting.
 
 ## 13. Answers about merchants are proposal_decisions, read one way
 
-**Decided.** An answer a person gives about a merchant key or a stub (its category, whether its charges
+**Decided.** An answer a person gives about a merchant key or a stub (its Line Item, whether its charges
 recur, its name, the budget line it pays, whether gifts to it are deductible, why a stub's withholding is
 off) is a `proposal_decisions` row of its own kind, keyed `<kind>:<key>`. The latest row per key is in force.
 Every reader goes through `decisions.latest`; the module that uses a kind says what it means.
@@ -237,14 +237,14 @@ subtraction and covered only the figures someone had thought to preview.
 **Cost.** Each rule has a second home in the views, kept honest only by its fixture: a rule changed in the
 engine without its fixture written again fails both sides' tests, which is the point, but a rule with no
 fixture would drift unseen, so none is added without one. The page can only carry a change through what it
-holds: a setting that changes which lines exist at all (the medical categories) is still changed under
+holds: a setting that changes which lines exist at all (the medical Line Items) is still changed under
 Setup's Settings, and shows at the next run. A second edit of a saved setting says it replaces the saved
 value, not the ledger's, since ingest applies change sets in order (`parameterWas`); a saved change set
 discarded after that makes the second one stale, and ingest refuses it with the reason.
 
 ## 17. What a line is, who it was for and what it was part of are three facts
 
-**Decided.** A line's category was being asked three things: what was bought, which budget line pays, and
+**Decided.** A line's Line Item was being asked three things: what was bought, which budget line pays, and
 what happening it belonged to. They are kept apart (`owners.py`). Categorization still says what a line is,
 and that is its **type**. For most lines the type is also the line item that pays. For the types the
 household's types that ask name (the `types` records marked asking), from the day in `owned_from`, it is not: such a line is filed under
@@ -254,13 +254,13 @@ answer for the line (a `txn_corrections` row, field `owner`), a standing answer 
 under its type's name and Review asks who it was for. An **event** is a named happening with the days it spans, a first day and for
 a longer one a last (the `events` table), that a line is tagged with by hand (field `event`); the tag changes
 neither the line's line item nor the day it counts on, and the span claims no line: a line is the event's because
-it was tagged, whenever it was paid. A category whose record says it ended (`retired`) is asked about again from that day.
+it was tagged, whenever it was paid. A Line Item whose record says it ended (`retired`) is asked about again from that day.
 
 **Why.** With one label, a meal out on a child's tournament weekend was either a meal or the child's
 activity, chosen differently each time, so neither total could be trusted. A line item should say who or
 what context pays; what was bought is a property of the merchant or the receipt and can be inferred; an
-event cuts across both and across years. Keeping the owner as the category means budgets, flows and the
-spending chart need no second code path: they read `category` as before, and the type is one more column
+event cuts across both and across years. Keeping the owner as the Line Item means budgets, flows and the
+spending chart need no second code path: they read `line_item` as before, and the type is one more column
 for the views that want it (Cashflow and Over time by type, Search, an event's breakdown).
 
 **Cost.** Every line of an owned type needs an answer no merchant can give, so Review has a second kind of
@@ -271,9 +271,9 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 
 ## 18. A merchant is the unit a person corrects, and its history follows
 
-**Decision.** What a person says about a merchant is kept as answers about its key (`proposal_decisions`), and each changes every line the merchant has, past and to come, at the next run (`merchants.py`, `categorize.py`). A merchant's lines are one category (`category`), or each asked about (`merchant_ask`), or nothing standing (the answer rejected). Keys said to be one merchant (`merchant_merge`) count under one key from the first step of categorization, so review, answers, owners and recurring charges all see one merchant. An every-line answer can be given over the answers its lines already have (`merchant_sweep`, with its moment): a line's answer recorded before the moment gives way, one recorded after stands.
+**Decision.** What a person says about a merchant is kept as answers about its key (`proposal_decisions`), and each changes every line the merchant has, past and to come, at the next run (`merchants.py`, `categorize.py`). A merchant's lines are one Line Item (`line_item`), or each asked about (`merchant_ask`), or nothing standing (the answer rejected). Keys said to be one merchant (`merchant_merge`) count under one key from the first step of categorization, so review, answers, owners and recurring charges all see one merchant. An every-line answer can be given over the answers its lines already have (`merchant_sweep`, with its moment): a line's answer recorded before the moment gives way, one recorded after stands.
 
-**Why.** A store answered once as one category and later found to be mixed left its whole history filed wrong, with no way to reopen it short of finding each line; and the other way round, lines answered one by one stayed as they were when the store turned out to be one thing. Order of precedence alone could not say which was meant, since a line's own answer always won. Dating the merchant's answer against the line's makes the later word stand without deleting the earlier one, and taking the merchant's answer back restores every line's own.
+**Why.** A store answered once as one Line Item and later found to be mixed left its whole history filed wrong, with no way to reopen it short of finding each line; and the other way round, lines answered one by one stayed as they were when the store turned out to be one thing. Order of precedence alone could not say which was meant, since a line's own answer always won. Dating the merchant's answer against the line's makes the later word stand without deleting the earlier one, and taking the merchant's answer back restores every line's own.
 
 **Cost.** A sweep gives way to nothing but time, so a deliberate exception made before it is swept with the rest and has to be made again. A merge changes the key recurring charges and owner answers are looked up by: what was said of the merged key stops applying until it is said of the other.
 
@@ -285,17 +285,17 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 
 **Cost.** Early in a year the booked figures are small, so the projection understates the deductions and overstates the tax until the year fills in. The projection does not blend the two.
 
-**Care is asked, not inferred.** Whether care counts turns on why it was bought, which no category or payee says, so a care line counts only when a person marked it tax eligible (`taxuse.py`). An unmarked line is listed as waiting and is not counted either way.
+**Care is asked, not inferred.** Whether care counts turns on why it was bought, which no Line Item or payee says, so a care line counts only when a person marked it tax eligible (`taxuse.py`). An unmarked line is listed as waiting and is not counted either way.
 
-**A home's records come first.** Mortgage interest and property tax are not waited for in the books at all: the loan's schedule gives the whole year's interest in January, and the tax bill gives the tax (`taxbook.home`). They stand ahead of the books' lines and of a typed estimate, so neither a category setting nor an estimate is needed for a home whose loan and bill are in the ledger. A home loan with no row in `loans` adds nothing: the way to count it is to give it one.
+**A home's records come first.** Mortgage interest and property tax are not waited for in the books at all: the loan's schedule gives the whole year's interest in January, and the tax bill gives the tax (`taxbook.home`). They stand ahead of the books' lines and of a typed estimate, so neither a Line Item setting nor an estimate is needed for a home whose loan and bill are in the ledger. A home loan with no row in `loans` adds nothing: the way to count it is to give it one.
 
-## 20. Category, group and type are three things
+## 20. Line Item, Group and type are three things
 
-**Decision.** A category is the budget primitive: every line, or part of a split, sits in exactly one. A group is a set of categories. A type describes the thing bought and is independent of the category: a line has at most one, from itself, its merchant or its category (`linetypes.py`). The types are a short flat list the household keeps. A line nothing gives a type is untyped, and no one is asked.
+**Decision.** A Line Item is the budget primitive: every line, or part of a split, sits in exactly one. A Group is a set of Line Items. A type describes the thing bought and is independent of the Line Item: a line has at most one, from itself, its merchant or its Line Item (`linetypes.py`). The types are a short flat list the household keeps. A line nothing gives a type is untyped, and no one is asked.
 
-**Why.** Type was first drawn as a property of a category, which fails at once: a category like `kids` holds petrol, food and media. And a kind of thing like petrol is spread over categories in different groups, where no group can gather it without pulling it out of its budget. Asking for a type on every line would have made Review far longer for a view that is looked at now and then.
+**Why.** Type was first drawn as a property of a Line Item, which fails at once: a Line Item like `kids` holds petrol, food and media. And a kind of thing like petrol is spread over Line Items in different Groups, where no Group can gather it without pulling it out of its budget. Asking for a type on every line would have made Review far longer for a view that is looked at now and then.
 
-**What stayed.** A type that asks which budget line each line belongs to is still a category as well (decision 17), since that is how a merchant comes to be of that type. Types are flat: nothing rolls up into a larger type, and what used to be a category for trips is an event (`owners.py`).
+**What stayed.** A type that asks which budget line each line belongs to is still a Line Item as well (decision 17), since that is how a merchant comes to be of that type. Types are flat: nothing rolls up into a larger type, and what used to be a Line Item for trips is an event (`owners.py`).
 
 ## 21. The tax overview holds only what can still move
 
@@ -337,9 +337,9 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 
 ## 25. The household's words are in its ledger
 
-**Decision.** What a bank's download calls a kind of spending, and a store's department for an item, are the household's own records (`category_words`: a source, a word, the category it means), shown and changed on the category they mean. The engine's source holds no such list.
+**Decision.** What a bank's download calls a kind of spending, and a store's department for an item, are the household's own records (`line_item_words`: a source, a word, the Line Item it means), shown and changed on the Line Item they mean. The engine's source holds no such list.
 
-**Why.** The lists named one household's categories in a public repo, against the repo's own rule, and they went stale whenever a category was renamed or ended. As settings they follow a rename, show where they are used, and are nobody else's business.
+**Why.** The lists named one household's Line Items in a public repo, against the repo's own rule, and they went stale whenever a Line Item was renamed or ended. As settings they follow a rename, show where they are used, and are nobody else's business.
 
 **Cost.** A new ledger starts with no words. Review's guesses then rest on the model alone until the household adds some.
 
@@ -377,21 +377,21 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 
 ## 30. A fact about a thing is kept on that thing's record
 
-**Decision.** A setting is something the household chose, or what a plan supposes: a target refund, the order of the pages, the age the retirement plan runs to. A fact about a thing the ledger has a record of is kept on that thing's record. So a job has a record (`jobs`: the day it ended, its plan's match, the most it lets be deferred, whether it converts after-tax money to Roth, its bonus) and its own elections of the supplemental rate (`supplemental_elections`); a grant has one (`grants`: whose it is and at which job, the company when it has no ticker, a price); an account's record holds the name it is shown as, the payee a transfer to it is named by and the ids the old workbook read it under; a category's holds what it counts as, whether it is offered first and the day it ended; a person's holds their address; a fund's holds the public fund it moves with. The types, a bank's or a store's words for a category, the kinds of home test, a loan's parts and the day a tax bill was paid are tables of their own (`types`, `category_words`, `home_test_kinds`, `loan_parts`, `property_tax_payments`). `records.py` lists the records and what kind of value each field holds; a setting may be keyed only by something that has no record (a page, an alert, a store, a plan year, a deduction's name).
+**Decision.** A setting is something the household chose, or what a plan supposes: a target refund, the order of the pages, the age the retirement plan runs to. A fact about a thing the ledger has a record of is kept on that thing's record. So a job has a record (`jobs`: the day it ended, its plan's match, the most it lets be deferred, whether it converts after-tax money to Roth, its bonus) and its own elections of the supplemental rate (`supplemental_elections`); a grant has one (`grants`: whose it is and at which job, the company when it has no ticker, a price); an account's record holds the name it is shown as, the payee a transfer to it is named by and the ids the old workbook read it under; a Line Item's holds what it counts as, whether it is offered first and the day it ended; a person's holds their address; a fund's holds the public fund it moves with. The types, a bank's or a store's words for a Line Item, the kinds of home test, a loan's parts and the day a tax bill was paid are tables of their own (`types`, `line_item_words`, `home_test_kinds`, `loan_parts`, `property_tax_payments`). `records.py` lists the records and what kind of value each field holds; a setting may be keyed only by something that has no record (a page, an alert, a store, a plan year, a deduction's name).
 
-**Why.** Thirty-four kinds of setting were facts about an account, a loan, a grant, a category, a person or a job, kept in the settings beside the thing's own table. Each was untyped, so a day typed as a date cell switched a feature off for two days; each was keyed by a name and not the thing, so a match "for a person" would have been read for both of that person's jobs in a year they changed; and a grant, having nowhere to say whose it was, belonged to no one. Next year's plan left a job out because nothing but the age of its stubs said whether it went on.
+**Why.** Thirty-four kinds of setting were facts about an account, a loan, a grant, a Line Item, a person or a job, kept in the settings beside the thing's own table. Each was untyped, so a day typed as a date cell switched a feature off for two days; each was keyed by a name and not the thing, so a match "for a person" would have been read for both of that person's jobs in a year they changed; and a grant, having nowhere to say whose it was, belonged to no one. Next year's plan left a job out because nothing but the age of its stubs said whether it went on.
 
 **How a value is held.** `valuekinds.py` is the one list of what a value may be (a day, a share, an amount, a name). Every setting has a kind (`settings.KIND`) and every field of a record has one, checked where the value is typed in the views and again when ingest reads the change. The views' copy is in `web/src/edits.ts`; `tests/test_edit_contract.py` holds the two together, record by record and value by value.
 
-**How the views edit one.** A record is edited whole: an edit gives its key, every field as it should stand and, in `was`, every field as the page read it, so a change made against a record that has since changed is refused. Compute publishes every record that stands a row a field (`editor_records`), and the page reads any of them the same way (`recordNow`, `stageRecord`, `fieldControl`). A category, a person, a fund and an account were already edited whole; their edits now carry the new columns.
+**How the views edit one.** A record is edited whole: an edit gives its key, every field as it should stand and, in `was`, every field as the page read it, so a change made against a record that has since changed is refused. Compute publishes every record that stands a row a field (`editor_records`), and the page reads any of them the same way (`recordNow`, `stageRecord`, `fieldControl`). A Line Item, a person, a fund and an account were already edited whole; their edits now carry the new columns.
 
 **How the engine reads them.** A job's terms, its elections and a grant's owner are read where they are used (`jobs.py`, `equity.grants`). The rest were read all over the engine by a setting's name, and still are: `facts.as_settings` gives each under the name it has always had, from the records, and `ledgerio.read_ledger` adds those rows to the parameters as they are read (source `record`), so no reader changed and nothing writes them down. The settings list and the settings check pass them over.
 
 **How a ledger gets there.** A ledger table that gained columns at its end takes them in its header with its rows left alone (`sheets.ensure_tables`); a writer that does not know the new columns leaves what the row it replaces says there (`schema.CARRIED`). Every run of ingest, a fact still found as a setting is written to its record and the setting cleared, in one write (`facts.move`); one that names nothing the ledger knows stays where it is and is said, so nothing is dropped unseen. A second run finds nothing to do.
 
-**A change set from a page of before.** A page that was open before a release knows nothing of the fields the release added to a category, a person, a fund or an account, so the record it says it replaces leaves them out. That says nothing of them: they are not held against the ledger, and the row written keeps what the ledger says there (`rowkinds.later`, `schema.CARRY`, `inbox._Tables.carried`). And since an edit is recorded at the time it was saved, one applied late can be older than a row the engine wrote meanwhile (the move's): having passed the check that nothing it read has changed, it takes that row's time and stands (`inbox._Tables._in_time`). Without the two, the first run of 0.80.0 refused a change set saved an hour before it, and would then have written an edit that never stood.
+**A change set from a page of before.** A page that was open before a release knows nothing of the fields the release added to a Line Item, a person, a fund or an account, so the record it says it replaces leaves them out. That says nothing of them: they are not held against the ledger, and the row written keeps what the ledger says there (`rowkinds.later`, `schema.CARRY`, `inbox._Tables.carried`). And since an edit is recorded at the time it was saved, one applied late can be older than a row the engine wrote meanwhile (the move's): having passed the check that nothing it read has changed, it takes that row's time and stands (`inbox._Tables._in_time`). Without the two, the first run of 0.80.0 refused a change set saved an hour before it, and would then have written an edit that never stood.
 
-**What stayed a setting.** What a plan supposes of a person or a category (`retirement_spending:<category>`, `social_security_claim_age:<person>`), a store's receipt senders, a deduction's kind (`pay_line`), who gets an alert (`alert_to`), and the household's cutover day (`owned_from`).
+**What stayed a setting.** What a plan supposes of a person or a Line Item (`retirement_spending:<line_item>`, `social_security_claim_age:<person>`), a store's receipt senders, a deduction's kind (`pay_line`), who gets an alert (`alert_to`), and the household's cutover day (`owned_from`).
 
-**Also from the same audit.** The retirement plan's spending starts from the budget's targets where the budget has one for a category, as next year's pay plan does, and from what was spent where it has none (`retirement.ledger.budget_year`). A name the ledger uses (an account's owner, a pay stub's person) is held against the household's people and said when it is not one of them, as is a birth date on a Social Security statement that is not the person's (`people.unknown`). What on a stub is big enough to be a vest or a bonus is said in one place (`jobs.VEST_SIZED`). And each list the page works out again from changes in hand is held to the engine's working of the same changes by a fixture both check (`tests/test_after_edits.py`): medical, home tests, people, events, merchants and home projects.
+**Also from the same audit.** The retirement plan's spending starts from the budget's targets where the budget has one for a Line Item, as next year's pay plan does, and from what was spent where it has none (`retirement.ledger.budget_year`). A name the ledger uses (an account's owner, a pay stub's person) is held against the household's people and said when it is not one of them, as is a birth date on a Social Security statement that is not the person's (`people.unknown`). What on a stub is big enough to be a vest or a bonus is said in one place (`jobs.VEST_SIZED`). And each list the page works out again from changes in hand is held to the engine's working of the same changes by a fixture both check (`tests/test_after_edits.py`): medical, home tests, people, events, merchants and home projects.
 

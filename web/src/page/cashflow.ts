@@ -277,7 +277,7 @@ function itemList(items: Item[]) {
   return list;
 }
 
-// The lines behind where money went in the chosen period: a category's (or, by group, its categories'), the most
+// The lines behind where money went in the chosen period: a Line Item's (or, by Group, its Line Items'), the most
 // spent first, each with its fixes. A year's monthly average is a twelfth of the year's lines, so it lists those.
 function openFlowLines(name: string, amount: number) {
   var period = chosen.flows || "";
@@ -290,27 +290,27 @@ function openFlowLines(name: string, amount: number) {
     pretty(name),
     (average ? "Each month of " + whole + " on average: " : periodName(whole) + ": ") +
       money.format(amount) +
-      (byGroup ? ", every category in the group." : byType ? ", whatever line item paid." : ".") +
-      (average ? " These are the year's lines; the average is a twelfth of them." : ""),
+      (byGroup ? ", every Line Item in the Group." : byType ? ", whatever Line Item paid." : ".") +
+      (average ? " These are the year's Transactions; the average is a twelfth of them." : ""),
   );
   var box = el("div", "Loading…", "drawer-section support");
   box.id = "flow-lines";
   d.appendChild(box);
   if (!byGroup && !byType) {
-    // a category's budget is one click on: its drawer on the Budget page
+    // a Line Item's budget is one click on: its drawer on the Budget page
     var link = button(
       "Open its budget",
       function () {
         closeDrawer();
         budget.tab = "lines";
-        budget.open = { category: name };
+        budget.open = { line_item: name };
         setView("budget");
       },
       "text",
     );
     d.insertBefore(link, box);
   }
-  d.insertBefore(searchLink(byGroup ? "group" : byType ? "type" : "category", name, days[0], days[1]), box);
+  d.insertBefore(searchLink(byGroup ? "group" : byType ? "type" : "line_item", name, days[0], days[1]), box);
   call(
     "getLines",
     [days[0], days[1], byGroup || byType ? [] : [name], byGroup ? [name] : [], byType ? [name] : []],

@@ -217,7 +217,7 @@ def test_spending_settings_read_as_steps():
     assert R.spending_steps("soon") is None
 
 
-def test_the_spending_path_replaces_categories_and_groups_and_drops_a_paid_off_loan():
+def test_the_spending_path_replaces_line_items_and_groups_and_drops_a_paid_off_loan():
     base = {"food": 10_000.0, "misc": 2_000.0, "media": 8_000.0, "household": 5_000.0}
     groups = {"food": "food", "misc": "kids", "media": "kids", "household": "household"}
     path, rows = R.spending_path(
@@ -254,12 +254,12 @@ def test_the_budget_lists_each_line_and_adds_up_to_the_spending_path():
     assert list(t["kind"]) == [
         "group",
         "group",
-        "category",
+        "line_item",
         "group",
-        "category",
+        "line_item",
         "group",
-        "category",
-        "category",
+        "line_item",
+        "line_item",
         "added",
         "loan",
     ]
@@ -267,7 +267,7 @@ def test_the_budget_lists_each_line_and_adds_up_to_the_spending_path():
     assert lines.loc["kids", "is_set"] == "yes" and lines.loc["food", "is_set"] == ""
     assert lines.loc["media", "at_retirement"] == "" and lines.loc["media", "lumpy"] == 0.9
     assert lines.loc["hobby", "now"] == 3_000 and lines.loc["hobby", "at_retirement"] == 1_000
-    counted = lambda col: sum(v for k, v in zip(t["kind"], t[col]) if k != "category" and v != "")  # noqa: E731
+    counted = lambda col: sum(v for k, v in zip(t["kind"], t[col]) if k != "line_item" and v != "")  # noqa: E731
     assert counted("first_year") == path[2030] and counted("at_retirement") == path[2038]
 
 
@@ -299,17 +299,17 @@ def ledger_frames():
     lots = pd.DataFrame([{"account_id": "brok", "value": 60, "basis": 20}])
     actuals = pd.DataFrame(
         [
-            {"month": f"2026-{m:02d}", "category": c, "spend": s}
+            {"month": f"2026-{m:02d}", "line_item": c, "spend": s}
             for m in range(1, 12)
             for c, s in (("food", 10), ("brokerage", 20), ("pay", -90), ("kids", 1))
         ]
     )
-    categories = pd.DataFrame(
+    line_items = pd.DataFrame(
         [
-            {"category": "food", "group": "food"},
-            {"category": "brokerage", "group": "savings"},
-            {"category": "pay", "group": "income"},
-            {"category": "kids", "group": "savings"},
+            {"line_item": "food", "group": "food"},
+            {"line_item": "brokerage", "group": "savings"},
+            {"line_item": "pay", "group": "income"},
+            {"line_item": "kids", "group": "savings"},
         ]
     )
     statements = pd.DataFrame([{"person": "alex", "birth_date": "1980-06-01", "as_of": "2026-01-01"}])
@@ -319,7 +319,7 @@ def ledger_frames():
     earnings = pd.DataFrame(
         [{"person": "alex", "as_of": "2026-01-01", "year": "2025", "fica_earnings": 50, "medicare_earnings": 60}]
     )
-    return accounts, values, activity, lots, actuals, categories, statements, estimates, earnings
+    return accounts, values, activity, lots, actuals, line_items, statements, estimates, earnings
 
 
 def params(**rows):
@@ -329,7 +329,7 @@ def params(**rows):
 
 
 def test_the_household_is_read_from_the_ledger():
-    accounts, values, activity, lots, actuals, categories, statements, estimates, earnings = ledger_frames()
+    accounts, values, activity, lots, actuals, line_items, statements, estimates, earnings = ledger_frames()
     p = params(**{"retirement_spending:food": "5 from 2040"})
     h, notes, assume = R.build(
         p,
@@ -342,7 +342,7 @@ def test_the_household_is_read_from_the_ledger():
         activity,
         lots,
         actuals,
-        categories,
+        line_items,
         None,
         None,
         0.6,
@@ -361,26 +361,29 @@ def test_the_household_is_read_from_the_ledger():
 
 
 def test_spending_starts_from_the_budget_where_there_is_one_and_from_what_was_spent_where_there_is_not():
-    accounts, values, activity, lots, actuals, categories, statements, estimates, earnings = ledger_frames()
-    categories = pd.concat(
-        [categories, pd.DataFrame([{"category": "hobby", "group": "family"}, {"category": "taxes", "group": "taxes"}])]
+    accounts, values, activity, lots, actuals, line_items, statements, estimates, earnings = ledger_frames()
+    line_items = pd.concat(
+        [
+            line_items,
+            pd.DataFrame([{"line_item": "hobby", "group": "family"}, {"line_item": "taxes", "group": "taxes"}]),
+        ]
     )
     actuals = pd.concat(
-        [actuals, pd.DataFrame([{"month": "2026-06", "category": "hobby", "spend": 90}])], ignore_index=True
+        [actuals, pd.DataFrame([{"month": "2026-06", "line_item": "hobby", "spend": 90}])], ignore_index=True
     )
     # the budget covers two months of the year so far: food at 8 a month, pay and taxes that are not spending
     targets = pd.DataFrame(
         [
-            {"month": m, "category": c, "target": t}
+            {"month": m, "line_item": c, "target": t}
             for m in ("2026-01", "2026-02")
             for c, t in (("food", 8), ("pay", -90), ("taxes", 30), ("brokerage", 20))
         ]
-        + [{"month": "2025-12", "category": "food", "target": 50}]  # another year's budget is not this one's
+        + [{"month": "2025-12", "line_item": "food", "target": 50}]  # another year's budget is not this one's
     )
-    groups = dict(zip(categories["category"], categories["group"]))
+    groups = dict(zip(line_items["line_item"], line_items["group"]))
     assert R.ledger.budget_year(targets, groups, "2026") == {"food": 96}
     assert R.ledger.budget_year(None, groups, "2026") == R.ledger.budget_year(targets, groups, "2024") == {}
-    args = (("alex", "sam"), statements, estimates, earnings, accounts, values, activity, lots, actuals, categories)
+    args = (("alex", "sam"), statements, estimates, earnings, accounts, values, activity, lots, actuals, line_items)
     h, _, assume = R.build(
         params(), *args, None, None, 0.6, "2026-11-01", births={"sam": "1982-02-01"}, targets=targets
     )
@@ -398,7 +401,7 @@ def test_spending_starts_from_the_budget_where_there_is_one_and_from_what_was_sp
 
 
 def test_without_a_birth_date_there_is_no_plan():
-    accounts, values, activity, lots, actuals, categories, statements, estimates, earnings = ledger_frames()
+    accounts, values, activity, lots, actuals, line_items, statements, estimates, earnings = ledger_frames()
     h, notes, _ = R.build(
         params(),
         ("alex", "sam"),
@@ -410,7 +413,7 @@ def test_without_a_birth_date_there_is_no_plan():
         activity,
         lots,
         actuals,
-        categories,
+        line_items,
         None,
         None,
         None,

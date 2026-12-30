@@ -186,7 +186,7 @@ def interest_paid(sched, loans, loan_ids, year):
     return round(paid * share, 2), round(paid, 2), len(mine), round(balance, 2), limit
 
 
-SPLIT_PREFIX = "loan_split:"  # loan_split:<loan_id> = the categories its payment splits into (split_payments)
+SPLIT_PREFIX = "loan_split:"  # loan_split:<loan_id> = the Line Items its payment splits into (split_payments)
 SPLIT_BY = "split by the loan schedule"  # what decided_by gains on a payment split_payments split
 
 
@@ -202,7 +202,7 @@ def _split_rows(parameters):
 
 
 def split_settings(parameters, month=None):
-    """{loan_id: [(category, part)]} from the household's loan_split:<loan_id> settings as they stand in a
+    """{loan_id: [(line_item, part)]} from the household's loan_split:<loan_id> settings as they stand in a
     month (this month by default), where part is "interest", "principal", or an escrow amount:
     "misc=interest, household=principal, gifts=50, kids=200". A setting that
     doesn't read that way is left out (settings.check says why)."""
@@ -226,15 +226,15 @@ STEP = re.compile(r"^from\s+(\d{4}-\d{2})(?:-\d{2})?\s*:\s*(.*)$", re.I)
 
 
 def pieces(text):
-    """[(category, part)] from "a=interest, b=50", or None when a piece doesn't read."""
+    """[(line_item, part)] from "a=interest, b=50", or None when a piece doesn't read."""
     parts = []
     for piece in str(text).split(","):
         if not piece.strip():
             continue
         if "=" not in piece:
             return None
-        category, part = (x.strip() for x in piece.split("=", 1))
-        if not re.fullmatch(r"[a-z][a-z0-9_]*", category):
+        line_item, part = (x.strip() for x in piece.split("=", 1))
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", line_item):
             return None
         if part not in ("interest", "principal"):
             try:
@@ -243,15 +243,15 @@ def pieces(text):
                 return None
             if part < 0:
                 return None
-        parts.append((category, part))
+        parts.append((line_item, part))
     return parts
 
 
 def steps_of(value):
-    """[(the month it starts, [(category, part)])] from a loan_split value, or [] when it doesn't read. The
-    value opens with the split as it first was: category=interest and category=principal, once each, and each
-    escrow part as category=its monthly amount. Escrow changes with the years, so more steps may follow, each
-    after a ";" as "from YYYY-MM: category=amount, ...": the escrow parts from that month on, in date order
+    """[(the month it starts, [(line_item, part)])] from a loan_split value, or [] when it doesn't read. The
+    value opens with the split as it first was: line_item=interest and line_item=principal, once each, and each
+    escrow part as line_item=its monthly amount. Escrow changes with the years, so more steps may follow, each
+    after a ";" as "from YYYY-MM: line_item=amount, ...": the escrow parts from that month on, in date order
     (interest and principal stay where the opening put them). The opening's month is ""."""
     segments = [s.strip() for s in str(value).split(";") if s.strip()]
     first = pieces(segments[0]) if segments else None
@@ -271,7 +271,7 @@ def steps_of(value):
 
 
 def split_parts(value):
-    """[(category, part)] a loan_split value's latest step gives, or [] when the value doesn't read."""
+    """[(line_item, part)] a loan_split value's latest step gives, or [] when the value doesn't read."""
     steps = steps_of(value)
     return steps[-1][1] if steps else []
 
@@ -288,7 +288,7 @@ def split_payments(categorized, sched, splits, steps=None):
     running = sched.groupby("month")["loan_id"].nunique()
     one = sched[sched["month"].map(running) == 1].set_index("month")
     out = categorized.copy()
-    pay = out[(out["category"] == "mortgage") & (out["era"] != "legacy") & (out["splits"].astype(str) == "")]
+    pay = out[(out["line_item"] == "mortgage") & (out["era"] != "legacy") & (out["splits"].astype(str) == "")]
     amounts = pd.to_numeric(pay["amount"], errors="coerce").fillna(0.0)
     months = pay["date"].astype(str).str[:7]
     for month, idx in amounts[amounts < 0].groupby(months).groups.items():
@@ -317,7 +317,7 @@ def split_payments(categorized, sched, splits, steps=None):
         pieces = [(c, interest if p == "interest" else principal if p == "principal" else shares[c]) for c, p in parts]
         pieces = [(c, a) for c, a in pieces if abs(a) >= 0.005]
         out.loc[i, "splits"] = "; ".join(f"{c} {-a:.2f}" for c, a in pieces)
-        out.loc[i, "category"] = max(pieces, key=lambda ca: ca[1])[0]
+        out.loc[i, "line_item"] = max(pieces, key=lambda ca: ca[1])[0]
         out.loc[i, "decided_by"] = f"{out.loc[i, 'decided_by']}, {SPLIT_BY}".lstrip(", ")
     return out
 
@@ -328,7 +328,7 @@ def ledger_payments(categorized):
     if categorized is None or categorized.empty:
         return {}
     split = categorized.get("decided_by", pd.Series("", index=categorized.index)).astype(str).str.endswith(SPLIT_BY)
-    paid = (categorized["category"] == "mortgage") | split
+    paid = (categorized["line_item"] == "mortgage") | split
     df = categorized[paid & (categorized["era"] != "legacy")]
     amounts = -pd.to_numeric(df["amount"], errors="coerce").fillna(0.0)
     return amounts.groupby(df["date"].astype(str).str[:7]).sum().round(2).to_dict()

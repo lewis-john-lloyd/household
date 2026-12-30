@@ -12,15 +12,15 @@ var budget: {
   compare: string;
   sameWeeks: boolean;
   data: Answer<"getBudgetBook"> | null;
-  open: { category?: string; line?: string; charge?: string } | null; // the drawer open: a line's category, a new line, or a charge
+  open: { line_item?: string; line?: string; charge?: string } | null; // the drawer open: a line's Line Item, a new line, or a charge
   sort?: { col: number; dir: number }; // the lines' sort: a column, and 1 or -1
   recSort?: { col: number; dir: number }; // the Recurring table's sort, the same way
-  unplanned?: Record<string, boolean>; // the groups whose unplanned line items are shown
-  shut?: Record<string, boolean>; // the groups shut ("group:<name>"); every group is open at first
+  unplanned?: Record<string, boolean>; // the Groups whose unplanned line items are shown
+  shut?: Record<string, boolean>; // the Groups shut ("Group:<name>"); every Group is open at first
   layout?: string; // the Lines tab's view: "group" (A, the default), "kind" (B) or "cards" (C)
   compareOpen?: boolean; // the comparison menu is open (kept across a redraw)
   formOpen?: Record<string, boolean>; // the budget lines whose form is open in the drawer
-  opened?: Record<string, boolean>; // the breakdowns open ("line:<category>", "loan:<loan id>"); shut at first
+  opened?: Record<string, boolean>; // the breakdowns open ("line:<line_item>", "loan:<loan id>"); shut at first
 } = { tab: "lines", lens: "month", period: "", compare: "", sameWeeks: true, data: null, open: null };
 
 var LENS_NAMES: Record<string, string> = { month: "Month", quarter: "Quarter", year: "Year" };
@@ -139,7 +139,7 @@ function setLens(lens: string) {
   budget.compare = defaultCompare(budget.period);
 }
 
-// The budget lines in force (or ended) that pay for a category, from the editor's budget lines.
+// The budget lines in force (or ended) that pay for a Line Item, from the editor's budget lines.
 // A key handler that runs act on Enter or Space, as a click would.
 function onEnter(act: () => void) {
   return function (e: KeyboardEvent) {
@@ -150,9 +150,9 @@ function onEnter(act: () => void) {
   };
 }
 
-function linesFor(category: string) {
+function linesFor(line_item: string) {
   return editor!.budgetLines.filter(function (l) {
-    return (l.category || l.spends_from) === category;
+    return (l.line_item || l.spends_from) === line_item;
   });
 }
 
@@ -163,7 +163,7 @@ function drawLinesTab(body: HTMLElement) {
   var v = budgetView(book, budget.period, budget.compare, budget.sameWeeks, today());
   body.appendChild(budgetControls(v));
   if (!book.targets.length && !book.days.length) {
-    empty(body, "No budget yet: add a budget line, then run ingest and compute.");
+    empty(body, "No budget yet: add a budget, then run ingest and compute.");
   } else {
     body.appendChild(layoutSwitch());
     body.appendChild(budgetSummary(v));
@@ -173,7 +173,7 @@ function drawLinesTab(body: HTMLElement) {
   var add = el("div", null, "actions");
   add.appendChild(
     button(
-      "New budget line",
+      "New budget",
       function () {
         budget.open = { line: "" };
         openNewLine();
@@ -183,9 +183,9 @@ function drawLinesTab(body: HTMLElement) {
   );
   body.appendChild(add);
   body.appendChild(
-    el("div", "Choose a line for its months, its transactions and its budget line. Transfers and income are left out.", "note"),
+    el("div", "Choose a Line Item for its months, its Transactions and its budget. Transfers and income are left out.", "note"),
   );
-  if (budget.open && budget.open.category) openLine(budget.open.category, v, budget.open.line);
+  if (budget.open && budget.open.line_item) openLine(budget.open.line_item, v, budget.open.line);
   else if (budget.open && budget.open.line === "") openNewLine();
 }
 

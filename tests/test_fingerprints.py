@@ -44,8 +44,8 @@ def test_a_sum_added_in_another_order_is_the_same_sum_and_a_cent_is_not():
 
 
 def test_a_table_is_fingerprinted_by_what_it_holds():
-    df = pd.DataFrame({"category": ["food", "kids"], "amount": [10.0, None]})
-    same = pd.DataFrame({"category": ["food", "kids"], "amount": [10.0, np.nan]})
+    df = pd.DataFrame({"line_item": ["food", "kids"], "amount": [10.0, None]})
+    same = pd.DataFrame({"line_item": ["food", "kids"], "amount": [10.0, np.nan]})
     assert fingerprints.of(df) == fingerprints.of(same)
     assert fingerprints.of(df) != fingerprints.of(df.iloc[::-1])  # its rows in another order are another table
     assert fingerprints.of(df) != fingerprints.of(df.rename(columns={"amount": "spend"}))

@@ -19,7 +19,7 @@ PARAMS = pd.DataFrame(
     ],
     columns=list(schema.table(schema.LEDGER, "parameters").columns),
 ).fillna("")
-CATEGORIES = pd.DataFrame({"category": ["gifts", "kids"], "group": ["giving", "family"], "priority": ["", ""]})
+LINE_ITEMS = pd.DataFrame({"line_item": ["gifts", "kids"], "group": ["giving", "family"], "priority": ["", ""]})
 ACCOUNTS = pd.DataFrame({"account_id": ["broker", "ira"], "tax_treatment": ["taxable", "roth"]})
 ACTIVITY = pd.DataFrame(
     [
@@ -33,7 +33,9 @@ ACTIVITY = pd.DataFrame(
 
 
 def typed(i, date, payee, amount, what, **more):
-    return line(i, date, payee, amount, category=what) | {"type": what, "status": "decided", "decided_by": "you"} | more
+    return (
+        line(i, date, payee, amount, line_item=what) | {"type": what, "status": "decided", "decided_by": "you"} | more
+    )
 
 
 LINES = pd.DataFrame(
@@ -51,11 +53,11 @@ NONE = pd.DataFrame(columns=["proposal_key", "kind", "decided_at", "decision", "
 
 
 def test_booked_is_what_the_books_can_say_and_leaves_out_what_they_cannot():
-    had = taxbook.booked(2013, LINES, PARAMS, NONE, CATEGORIES, ACTIVITY, ACCOUNTS, HOUSE)
+    had = taxbook.booked(2013, LINES, PARAMS, NONE, LINE_ITEMS, ACTIVITY, ACCOUNTS, HOUSE)
     lines = had.pop("care_lines")
     assert had.pop("sources") == {
-        "mortgage_interest": ("books", "the year's lines so far in household"),
-        "real_estate_tax": ("books", "the year's lines so far in misc"),
+        "mortgage_interest": ("books", "the year's Transactions so far in household"),
+        "real_estate_tax": ("books", "the year's Transactions so far in misc"),
         "taxable_interest": ("books", "bank interest in the books and interest in taxable investment accounts"),
         "ordinary_dividends": ("books", "dividends in taxable investment accounts"),
     }
@@ -71,7 +73,7 @@ def test_booked_is_what_the_books_can_say_and_leaves_out_what_they_cannot():
         "care_persons": 1,
     }  # no charity: no recipient is marked deductible
     assert lines["txn_id"].tolist() == ["t5", "t6"]
-    assert set(taxbook.booked(2011, LINES, PARAMS, NONE, CATEGORIES, ACTIVITY, ACCOUNTS, HOUSE)) == {
+    assert set(taxbook.booked(2011, LINES, PARAMS, NONE, LINE_ITEMS, ACTIVITY, ACCOUNTS, HOUSE)) == {
         "sources",
         "care_lines",
         "care_paid",
@@ -150,7 +152,7 @@ def test_a_homes_own_records_say_the_years_interest_and_tax_ahead_of_the_books_a
     assert taxbook.home(2013, LOANS, None, HOMES.iloc[:0], VALUES, BILLS, PARAMS, "2013-03-01") == {}
 
     # they stand ahead of the books' lines, and the return's working names them and drops the estimate
-    had = taxbook.booked(2013, LINES, PARAMS, NONE, CATEGORIES, ACTIVITY, ACCOUNTS, HOUSE, homes)
+    had = taxbook.booked(2013, LINES, PARAMS, NONE, LINE_ITEMS, ACTIVITY, ACCOUNTS, HOUSE, homes)
     assert (had["mortgage_interest"], had["real_estate_tax"]) == (interest, 4_000.0)
     assert (
         had["sources"]["mortgage_interest"][0] == "loan schedule" and had["sources"]["ordinary_dividends"][0] == "books"

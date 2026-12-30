@@ -96,7 +96,7 @@ def test_adp_lines_kinds_and_year_to_date():
     t = text()
     assert identify(t) is adp_statement
     rows = adp_statement.parse(t).tables["paystubs"]
-    got = {(r["line_item"], r["kind"]): (r["amount"], r["ytd_amount"]) for r in rows.to_dict("records")}
+    got = {(r["stub_line"], r["kind"]): (r["amount"], r["ytd_amount"]) for r in rows.to_dict("records")}
     assert got[("Regular", "income")] == (2000.0, 2000.0)  # rate and hours are not amounts
     assert got[("Holiday", "income")] == (400.0, 400.0)
     assert got[("Federal Income Tax", "tax")] == (150.0, 150.0)

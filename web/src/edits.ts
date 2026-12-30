@@ -23,7 +23,7 @@ interface EditorData {
   budgetLines: Row[];
   scheduled: Row[]; // each scheduled amount in force, one per line and date
   payeeRules: Row[];
-  categories: Row[];
+  line_items: Row[];
   aliases: Row[];
   parameters: Row[];
   parameterHistory: Row[]; // every value each household setting has had, in the ledger's order (n from 1)
@@ -35,7 +35,7 @@ interface EditorData {
   subscriptions: Row[]; // yours, then recurring charges not marked, then the ones you said are not
   alerts: Row[]; // every alert the weekly emails can send (nudges.py): key, section, name, dates, who gets it
   events: Row[]; // each event with what it cost (owners.py): event_id, name, date, ends, lines, total, by_type, by_line_item
-  types: Row[]; // the types the household keeps (linetypes.py): type, asks, lines, total, categories, merchants
+  types: Row[]; // the types the household keeps (linetypes.py): type, asks, lines, total, Line Items, merchants
   people: Row[]; // the household's people (people.py): person_id, name, role, birth_date, line_items
   accounts: Row[]; // each account as the ledger has it (editor_accounts)
   loans: Row[]; // each loan's terms (editor_loans)
@@ -55,25 +55,25 @@ const MAX_CHANGE_BYTES = 1024 * 1024;
 
 // kind -> [required fields, optional fields], as in parsers/changes.py
 const EDIT_KINDS: Record<string, [string[], string[]]> = {
-  payee: [["key", "category"], []],
+  payee: [["key", "line_item"], []],
   line: [["txn_id", "field", "value"], []],
   budget_line: [
     ["line", "effective", "rule"],
-    ["category", "account", "priority", "amount", "per", "note", "was"],
+    ["line_item", "account", "priority", "amount", "per", "note", "was"],
   ],
   payee_rule: [
-    ["pattern", "category", "effective"],
+    ["pattern", "line_item", "effective"],
     ["precedence", "ask", "was"],
   ],
-  category: [["category"], ["group", "priority", "counts_as", "offered", "retired", "was"]],
+  line_item: [["line_item"], ["group", "priority", "counts_as", "offered", "retired", "was"]],
   alias: [
-    ["alias", "category"],
+    ["alias", "line_item"],
     ["note", "was"],
   ],
   parameter: [["key", "value"], ["was"]],
   explanation: [["jurisdiction", "stub_id", "note"], []],
   not_duplicate: [["txn_a", "txn_b"], []],
-  item: [["item_id", "category"], []],
+  item: [["item_id", "line_item"], []],
   job: [
     ["effective", "person", "employer"],
     ["salary", "band", "rating", "fte", "note"],
@@ -87,11 +87,11 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
   owner: [["key", "owner"], []],
   merchant: [
     ["key", "answer"],
-    ["category", "sweep"],
+    ["line_item", "sweep"],
   ],
   merchant_merge: [["key", "same_as"], []],
   tax_eligible: [["key", "eligible"], []],
-  category_type: [["category", "type"], []],
+  line_item_type: [["line_item", "type"], []],
   merchant_type: [["key", "type"], []],
   type_merge: [["type", "same_as"], []],
   event: [
@@ -161,10 +161,10 @@ const EDIT_KINDS: Record<string, [string[], string[]]> = {
 
 // every field an edit that replaces a setting can change: its `was` gives them all (WAS_FIELDS in changes.py)
 const WAS_FIELDS: Record<string, string[]> = {
-  budget_line: ["effective", "category", "account", "priority", "rule", "amount", "per", "note"],
-  payee_rule: ["category", "precedence", "effective", "ask"],
-  category: ["group", "priority", "counts_as", "offered", "retired"],
-  alias: ["category", "note"],
+  budget_line: ["effective", "line_item", "account", "priority", "rule", "amount", "per", "note"],
+  payee_rule: ["line_item", "precedence", "effective", "ask"],
+  line_item: ["group", "priority", "counts_as", "offered", "retired"],
+  alias: ["line_item", "note"],
   parameter: ["value"],
   security: ["name", "asset_class", "expense_ratio", "quote", "wash_group", "proxy"],
   estimate: ["value"],
@@ -331,11 +331,11 @@ const RECORD_KINDS: Record<string, RecordKind> = {
     words: "grant",
   },
   type: { table: "types", key: { type: "name" }, fields: { asks: "yes_no" }, words: "type" },
-  category_word: {
-    table: "category_words",
+  line_item_word: {
+    table: "line_item_words",
     key: { source: "name", word: "name" },
-    fields: { category: "name" },
-    words: "word for a category",
+    fields: { line_item: "name" },
+    words: "word for a Line Item",
   },
   home_test_kind: {
     table: "home_test_kinds",
@@ -351,8 +351,8 @@ const RECORD_KINDS: Record<string, RecordKind> = {
   },
 };
 const WORD_SOURCES = ["bank", "store"];
-// what a category can count as (facts.COUNTS)
-const CATEGORY_COUNTS = ["dcfsa", "lpfsa", "medical", "out_of_pocket", "care", "mortgage_interest", "property_tax", "interest"];
+// what a Line Item can count as (facts.COUNTS)
+const LINE_ITEM_COUNTS = ["dcfsa", "lpfsa", "medical", "out_of_pocket", "care", "mortgage_interest", "property_tax", "interest"];
 Object.keys(RECORD_KINDS).forEach((kind) => {
   const r = RECORD_KINDS[kind];
   EDIT_KINDS[kind] = [Object.keys(r.key), Object.keys(r.fields).concat(["remove", "was"])];
@@ -366,21 +366,21 @@ function recordId(kind: string, edit: Edit | Row): string {
     .join("|");
 }
 
-/** [(category, part)] from "a=interest, b=50" (mortgage.pieces), or null when a piece doesn't read. */
+/** [(line_item, part)] from "a=interest, b=50" (mortgage.pieces), or null when a piece doesn't read. */
 function splitPieces(text: string): [string, string | number][] | null {
   const out: [string, string | number][] = [];
   for (const piece of text.split(",")) {
     if (!piece.trim()) continue;
     const at = piece.indexOf("=");
     if (at < 0) return null;
-    const category = piece.slice(0, at).trim();
+    const line_item = piece.slice(0, at).trim();
     const part = piece.slice(at + 1).trim();
-    if (!/^[a-z][a-z0-9_]*$/.test(category)) return null;
-    if (part === "interest" || part === "principal") out.push([category, part]);
+    if (!/^[a-z][a-z0-9_]*$/.test(line_item)) return null;
+    if (part === "interest" || part === "principal") out.push([line_item, part]);
     else {
       const amount = Number(part.replace(/,/g, ""));
       if (part === "" || isNaN(amount) || amount < 0) return null;
-      out.push([category, Math.round(amount * 100) / 100]);
+      out.push([line_item, Math.round(amount * 100) / 100]);
     }
   }
   return out;
@@ -423,7 +423,7 @@ function recordProblems(edit: Edit): string[] {
       if (valueProblem(record.fields[k], f(k))) out.push(`${k} ${valueProblem(record.fields[k], f(k))}`);
     });
     if (f("remove") && f("remove") !== "yes") out.push("remove must be yes");
-    if (edit.kind === "category_word" && WORD_SOURCES.indexOf(f("source")) < 0)
+    if (edit.kind === "line_item_word" && WORD_SOURCES.indexOf(f("source")) < 0)
       out.push(`source must be one of ${WORD_SOURCES.join(", ")}`);
   }
   if (edit.kind === "loan_split") {
@@ -433,7 +433,8 @@ function recordProblems(edit: Edit): string[] {
       if (!f("from_month")) out.push("the opening split can be changed, not taken back");
     } else {
       const parts = splitPieces(f("parts"));
-      if (parts == null) out.push("parts must be category=interest, category=principal or category=amount, separated by commas");
+      if (parts == null)
+        out.push("parts must be line_item=interest, line_item=principal or line_item=amount, separated by commas");
       else {
         const roles = parts
           .filter((p) => typeof p[1] === "string")
@@ -446,12 +447,12 @@ function recordProblems(edit: Edit): string[] {
       }
     }
   }
-  if (edit.kind === "category") {
+  if (edit.kind === "line_item") {
     const unknown = f("counts_as")
       .split(",")
       .map((t) => t.trim().toLowerCase())
-      .filter((t) => t && CATEGORY_COUNTS.indexOf(t) < 0);
-    if (unknown.length) out.push(`counts_as ${JSON.stringify(unknown[0])} is not one of ${CATEGORY_COUNTS.join(", ")}`);
+      .filter((t) => t && LINE_ITEM_COUNTS.indexOf(t) < 0);
+    if (unknown.length) out.push(`counts_as ${JSON.stringify(unknown[0])} is not one of ${LINE_ITEM_COUNTS.join(", ")}`);
     if (["", "yes", "no"].indexOf(f("offered")) < 0) out.push("offered must be yes, no or empty");
     if (valueProblem("day", f("retired"))) out.push("retired " + valueProblem("day", f("retired")));
   }
@@ -565,7 +566,7 @@ function editorData(tabs: Record<string, unknown[][]>): EditorData {
     budgetLines: drop(tab("editor_budget_lines")),
     scheduled: drop(tab("editor_scheduled")),
     payeeRules: drop(tab("editor_payee_rules")),
-    categories: drop(tab("editor_categories")).sort((a, b) => a.category.localeCompare(b.category)),
+    line_items: drop(tab("editor_line_items")).sort((a, b) => a.line_item.localeCompare(b.line_item)),
     aliases: drop(tab("editor_aliases")),
     parameters: drop(tab("editor_parameters")),
     parameterHistory: drop(tab("editor_parameter_history")),
@@ -623,7 +624,7 @@ function editProblems(edit: Edit): string[] {
     if (ends && !/^\d{4}-\d{2}-\d{2}$/.test(ends)) out.push("ends is not a date (YYYY-MM-DD)");
     else if (ends && ends < String(edit.date ?? "")) out.push("its last day is before its first");
   }
-  if (edit.kind === "category_type" || edit.kind === "merchant_type" || edit.kind === "type_merge") {
+  if (edit.kind === "line_item_type" || edit.kind === "merchant_type" || edit.kind === "type_merge") {
     const named = [edit.type].concat(edit.kind === "type_merge" ? [edit.same_as] : []);
     named.forEach((n) => {
       if (n && !/^[a-z][a-z0-9_]*$/.test(String(n))) out.push(`type ${JSON.stringify(n)}: use lower case letters, digits and _`);
@@ -639,10 +640,10 @@ function editProblems(edit: Edit): string[] {
     const every = edit.answer === "every";
     if (!every && edit.answer !== "ask" && edit.answer !== "none")
       out.push(`answer ${JSON.stringify(edit.answer)} is not every, ask or none`);
-    else if (every && !edit.category) out.push("an answer for every line needs a category");
-    else if (edit.answer === "none" && edit.category) out.push("no standing answer has no category");
+    else if (every && !edit.line_item) out.push("an answer for every Transaction needs a Line Item");
+    else if (edit.answer === "none" && edit.line_item) out.push("no standing answer has no Line Item");
     if (edit.sweep !== undefined && (edit.sweep !== "TRUE" || !every))
-      out.push("sweep is TRUE with an answer for every line, or left out");
+      out.push("sweep is TRUE with an answer for every Transaction, or left out");
   }
   if (edit.kind === "merchant_merge" && String(edit.same_as ?? "").toUpperCase() === String(edit.key ?? "").toUpperCase())
     out.push("same_as must be another key");
@@ -725,13 +726,13 @@ function editTarget(edit: Edit): string {
     case "budget_line":
       return f("rule") === "scheduled" ? `budget_line|${f("line")}|scheduled|${f("effective")}` : `budget_line|${f("line")}`;
     case "line":
-      return `line|${f("txn_id")}|${f("field") === "split" ? "category" : f("field")}`;
+      return `line|${f("txn_id")}|${f("field") === "split" ? "line_item" : f("field")}`;
     case "payee":
       return `payee|${f("key").toUpperCase()}`;
     case "payee_rule":
       return `payee_rule|${f("pattern")}`;
-    case "category":
-      return `category|${f("category")}`;
+    case "line_item":
+      return `line_item|${f("line_item")}`;
     case "alias":
       return `alias|${f("alias")}`;
     case "parameter":
@@ -768,8 +769,8 @@ function editTarget(edit: Edit): string {
       return `tax_eligible|${f("key").toUpperCase()}`;
     case "merchant_type":
       return `merchant_type|${f("key").toUpperCase()}`;
-    case "category_type":
-      return `category_type|${f("category")}`;
+    case "line_item_type":
+      return `line_item_type|${f("line_item")}`;
     case "type_merge":
       return `type_merge|${f("type")}`;
     case "event":

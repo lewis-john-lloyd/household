@@ -235,7 +235,7 @@ function getPeriods(): Timed<string[]> {
   return timed_(periods(readFlows_()));
 }
 
-/** Sankey rows for one period ("2026" or "2026-10") at one level ("category" or "group"), with each node's total. */
+/** Sankey rows for one period ("2026" or "2026-10") at one level ("line_item" or "group"), with each node's total. */
 function getFlows(
   period: string,
   level: string,
@@ -248,21 +248,21 @@ function getFlows(
   return timed_({ rows, dropped, totals, summary: flowSummary(totals, toSankeyRows(flows, period, "detail").rows, level) });
 }
 
-/** The transactions behind one budget line: that period's (through a day, when given), in those categories. */
-function getTransactions(period: string, categories: string[], through?: string): Timed<Txn[]> {
+/** The transactions behind one budget line: that period's (through a day, when given), in those Line Items. */
+function getTransactions(period: string, line_items: string[], through?: string): Timed<Txn[]> {
   allow_();
-  return timed_(LINE_ANSWERS.getTransactions(lineTables_(["categorized"]), period, categories, through));
+  return timed_(LINE_ANSWERS.getTransactions(lineTables_(["categorized"]), period, line_items, through));
 }
 
 /**
- * The lines behind a number on any page, from one day to another: these categories', and every category's in
- * these groups, and with types the lines of those types whatever they are filed under. One read for a whole
+ * The lines behind a number on any page, from one day to another: these Line Items', and every Line Item's in
+ * these Groups, and with types the lines of those types whatever they are filed under. One read for a whole
  * window (a floating budget's months, a flow's period), not one per month.
  */
-function getLines(from: string, to: string, categories: string[], groups: string[], types?: string[]): Timed<Txn[]> {
+function getLines(from: string, to: string, line_items: string[], groups: string[], types?: string[]): Timed<Txn[]> {
   allow_();
-  const tabs = lineTables_(groups.length ? ["categorized", "events", "editor_categories"] : ["categorized", "events"]);
-  return timed_(LINE_ANSWERS.getLines(tabs, from, to, categories, groups, types));
+  const tabs = lineTables_(groups.length ? ["categorized", "events", "editor_line_items"] : ["categorized", "events"]);
+  return timed_(LINE_ANSWERS.getLines(tabs, from, to, line_items, groups, types));
 }
 
 /**
@@ -282,7 +282,7 @@ function getBudgetBook(): Timed<{
     "budget_vs_actual",
     "daily_actuals",
     "subscription_months",
-    "editor_categories",
+    "editor_line_items",
     "subscriptions",
     "budget_targets",
     "flows",
@@ -300,7 +300,7 @@ function getBudgetBook(): Timed<{
     tabs.budget_vs_actual,
     tabs.daily_actuals,
     tabs.subscription_months,
-    tabs.editor_categories,
+    tabs.editor_line_items,
     tabs.budget_targets,
     tabs.flows,
     tabs.giving,
@@ -510,7 +510,7 @@ function getEditor(): Timed<EditorData> {
     "editor_budget_lines",
     "editor_scheduled",
     "editor_payee_rules",
-    "editor_categories",
+    "editor_line_items",
     "editor_aliases",
     "editor_parameters",
     "editor_parameter_history",
@@ -533,7 +533,7 @@ function getEditor(): Timed<EditorData> {
     "editor_record_history",
   ];
   const data = editorData(readTabsIfAny_(names));
-  console.log(`editor: run ${data.baseRun}, ${data.budgetLines.length} budget lines, ${data.review.length} review questions`);
+  console.log(`editor: run ${data.baseRun}, ${data.budgetLines.length} budgets, ${data.review.length} review questions`);
   return timed_(data);
 }
 
@@ -825,7 +825,7 @@ function lineTables_(names: string[]): LineTables {
   return {
     categorized: tabs.categorized || [],
     events: tabs.events || [],
-    editor_categories: tabs.editor_categories || [],
+    editor_line_items: tabs.editor_line_items || [],
     subscriptions: tabs.subscriptions || [],
   };
 }

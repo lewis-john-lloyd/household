@@ -2,7 +2,7 @@
 
 // --- Recurring: the charges you track, by line ------------------------------------------------------------
 // A table like Lines: the charges grouped by the budget line each pays (its own link, else the one line in force
-// for its category, else its category), with what needs an answer first (charges not tracked yet) and what is
+// for its Line Item, else its Line Item), with what needs an answer first (charges not tracked yet) and what is
 // done with folded at the foot (stopped, not recurring). A price change is a status mark, as on Lines; a row
 // opens the charge's drawer, where its price change, its lines, its budget line and its merges are.
 type RecGroup = { id: string; name: string; how: string; rows: Row[]; byDefault: boolean; line: string; foot: boolean };
@@ -35,7 +35,7 @@ function drawRecurring(body: HTMLElement) {
   body.appendChild(
     el(
       "p",
-      "Tracked charges are the fixed part of the budget: a line can take its target from its charges, " +
+      "Tracked charges are the fixed part of the budget: a budget can take its target from its charges, " +
         "plus an allowance for the rest of its spending.",
       "support",
     ),
@@ -59,11 +59,11 @@ function recurringGroups(tracked: Row[], rows: Row[]): RecGroup[] {
     })
     .forEach(function (t) {
       var pays = chargeLine(t.key);
-      var inForce = linesFor(t.category).filter(function (l) {
+      var inForce = linesFor(t.line_item).filter(function (l) {
         return l.in_force === "yes";
       });
       var line = pays || (inForce.length === 1 ? inForce[0].line : "");
-      var id = line ? "line:" + line : "category:" + (t.category || "");
+      var id = line ? "line:" + line : "line_item:" + (t.line_item || "");
       if (!lines[id]) {
         var bl = line
           ? editor!.budgetLines.filter(function (l) {
@@ -72,8 +72,8 @@ function recurringGroups(tracked: Row[], rows: Row[]): RecGroup[] {
           : null;
         lines[id] = {
           id: id,
-          name: line || t.category || "(no charges yet)",
-          how: bl ? shortHow(bl) : inForce.length > 1 ? countOf(inForce.length, "budget line", "budget lines") : "No budget line",
+          name: line || t.line_item || "(no charges yet)",
+          how: bl ? shortHow(bl) : inForce.length > 1 ? countOf(inForce.length, "budget", "budgets") : "No budget",
           rows: [],
           byDefault: true,
           line: line,
@@ -204,7 +204,7 @@ function recurringTable(groups: RecGroup[]) {
     var open = g.byDefault ? !(budget.shut && budget.shut[key]) : !!(budget.opened && budget.opened[key]);
     var gr = el("tr", null, "group fold" + (g.foot ? " foot" : ""));
     var name = cell(gr, "");
-    foldName(name, g.id.indexOf("line:") === 0 || g.id.indexOf("category:") === 0 ? pretty(g.name) : g.name, open);
+    foldName(name, g.id.indexOf("line:") === 0 || g.id.indexOf("line_item:") === 0 ? pretty(g.name) : g.name, open);
     if (g.line && changedText("budget_line|" + g.line)) name.appendChild(el("span", "changed", "tag warn"));
     var how = cell(gr, countOf(g.rows.length, "charge", "charges") + ". " + g.how, "text rule");
     how.colSpan = 3; // Every, Last charged and Next
@@ -245,7 +245,7 @@ function editorCharge(key: string): Row {
       last: "",
       latest: "",
       yearly: "",
-      category: "",
+      line_item: "",
       example: "",
       note: "",
       includes: "",
@@ -362,10 +362,10 @@ function openCharge(key: string) {
     ["Latest", t && t.latest ? cents.format(Number(t.latest)) : r.latest ? cents.format(Number(r.latest)) : ""],
     ["Last charged", longDay((t && t.last) || r.last)],
     ["A year", (t && t.yearly) || r.yearly ? cents.format(Number((t && t.yearly) || r.yearly)) : ""],
-    ["Category", pretty((t && t.category) || r.category)],
+    ["Line Item", pretty((t && t.line_item) || r.line_item)],
     ["Spelled", r.example],
     ["Includes", (t && t.includes) || r.includes],
-    ["Pays budget line", chargeLine(key)],
+    ["Pays budget", chargeLine(key)],
     ["Note", r.note],
   ]);
   var done = function () {
@@ -392,9 +392,9 @@ function chargeHistory(d: HTMLElement, key: string, name: string, tracked: Row |
     d,
     "Its charges",
     all.length
-      ? "Every line matched with this charge, newest first. Mark one that isn't part of it, and the next run " +
+      ? "Every Transaction matched with this charge, newest first. Mark one that isn't part of it, and the next run " +
           "works out the price and how often without it."
-      : "No lines yet: the next run lists them here.",
+      : "No Transactions yet: the next run lists them here.",
   );
   if (!all.length) return;
   var shown = chargeLinesAll[key] ? all : all.slice(0, CHARGE_LINES_SHOWN);
@@ -435,7 +435,7 @@ function chargeHistory(d: HTMLElement, key: string, name: string, tracked: Row |
     if (said) about.appendChild(el("div", said, "support"));
     if (changedText(t)) about.appendChild(el("span", "changed", "tag warn"));
     var act = cell(row, "", "text");
-    var text = name + ": the " + cents.format(c.spend) + " line of " + c.date;
+    var text = name + ": the " + cents.format(c.spend) + " Transaction of " + c.date;
     if (oneOff)
       act.appendChild(
         button(
@@ -503,7 +503,7 @@ function chargeAfter(all: ChargeLine[], name: string, tracked: Row | null): HTML
   }); // newest first, as the lines are
   if (!pending) return null;
   var words: string;
-  if (!counted.length) words = "After the next run no line counts, so " + name + " has no price.";
+  if (!counted.length) words = "After the next run no Transaction counts, so " + name + " has no price.";
   else {
     var latest = counted[0].spend,
       previous = counted.length > 1 ? counted[1].spend : null;
@@ -532,7 +532,7 @@ function chargeAfter(all: ChargeLine[], name: string, tracked: Row | null): HTML
     words =
       "After the next run: " +
       cents.format(latest) +
-      " a charge, from the line of " +
+      " a charge, from the Transaction of " +
       longDay(counted[0].date) +
       (perYear ? ", about " + money.format(perYear) + " a year" : "") +
       ". " +
@@ -545,7 +545,7 @@ function chargeAfter(all: ChargeLine[], name: string, tracked: Row | null): HTML
   }
   return el(
     "p",
-    (words + " " + countOf(pending, "change", "changes") + " to its lines in hand.").replace("  ", " "),
+    (words + " " + countOf(pending, "change", "changes") + " to its Transactions in hand.").replace("  ", " "),
     "working-after charge-after",
   );
 }
@@ -563,8 +563,8 @@ function paysForm(r: Row, done: () => void) {
     })
     .sort();
   var now = chargeLine(r.key);
-  var labels: Record<string, string> = { "": "(no line)" };
-  var pick = field(form, "Pays budget line", choice([""].concat(lines), now, labels));
+  var labels: Record<string, string> = { "": "(no budget)" };
+  var pick = field(form, "Pays budget", choice([""].concat(lines), now, labels));
   var say = el("div", "", "support");
   var actions = el("div", null, "actions");
   var line = function (name: string) {
@@ -599,7 +599,7 @@ function paysForm(r: Row, done: () => void) {
               line: l.line,
               effective: firstOfMonth(),
               rule: "recurring",
-              category: l.category,
+              line_item: l.line_item,
               account: l.account,
               priority: l.priority,
               amount: "",
@@ -607,7 +607,7 @@ function paysForm(r: Row, done: () => void) {
               note: l.note,
               was: budgetWas(l),
             },
-            "budget line " + l.line + ": recurring for " + l.category + " from " + firstOfMonth(),
+            "budget " + l.line + ": recurring for " + l.line_item + " from " + firstOfMonth(),
           );
         done();
       },
@@ -628,7 +628,7 @@ function priceAlert(t: Row, inDrawer?: boolean) {
   var box = el("div", null, "alert changed");
   var text = el("span");
   text.appendChild(el("strong", chargeName(t)));
-  var lines = linesFor(t.category).filter(function (l) {
+  var lines = linesFor(t.line_item).filter(function (l) {
     return l.in_force === "yes";
   });
   var words =
@@ -645,7 +645,7 @@ function priceAlert(t: Row, inDrawer?: boolean) {
   var perYear = ({ weekly: 52, biweekly: 26, monthly: 12, quarterly: 4, yearly: 1 } as Record<string, number>)[t.cadence] || 0;
   var delta = ((Number(t.latest) - Number(t.previous)) * perYear) / 12;
   var line = lines[0];
-  if (!line) words += "No budget line pays for " + pretty(t.category) + ".";
+  if (!line) words += "No budget pays for " + pretty(t.line_item) + ".";
   else if (line.rule === "recurring")
     words += pretty(line.line) + " takes its target from its charges, so the target moves with it.";
   else if (line.rule === "fixed" && perYear) {
@@ -674,7 +674,7 @@ function priceAlert(t: Row, inDrawer?: boolean) {
                 line: line.line,
                 effective: today(),
                 rule: "fixed",
-                category: line.category,
+                line_item: line.line_item,
                 account: line.account,
                 priority: line.priority,
                 amount: next.toFixed(2),
@@ -682,7 +682,7 @@ function priceAlert(t: Row, inDrawer?: boolean) {
                 note: line.note,
                 was: budgetWas(line),
               },
-              "budget line " +
+              "budget " +
                 line.line +
                 ": fixed " +
                 next.toFixed(2) +

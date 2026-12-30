@@ -1,4 +1,4 @@
-// The Lines tab's table by group (the A2 design): groups that open and shut, line items with their budget lines,
+// The Lines tab's table by Group (the A2 design): Groups that open and shut, line items with their budget lines,
 // recurring charges and giving recipients as breakdowns, and a loan's parts rolled into one row. A redraw keeps
 // the page where it is and the focus on the row used.
 
@@ -32,15 +32,15 @@ function redrawKeeping(key: string) {
 
 // A recipient of gifts under its giving line item: what it was given in the year so far, and whether gifts
 // to it count toward the deduction, marked here (a recipient edit, saved like any other).
-var giftsOpen: Record<string, boolean> = {}; // "category|key": a recipient whose gifts are shown
+var giftsOpen: Record<string, boolean> = {}; // "Line Item|key": a recipient whose gifts are shown
 
-function recipientRow(r: Recipient, year: string, category: string, through: string) {
+function recipientRow(r: Recipient, year: string, line_item: string, through: string) {
   var t = "recipient|" + r.key.toUpperCase();
   var e = edited(t);
   var said = e ? String((e.edit as Record<string, string>).deductible || "") : r.deductible;
   var row = el("tr", null, "rec recipient");
-  // the name opens the recipient's gifts, each with its fixes: a gift that isn't one moves to another category
-  var open = category + "|" + r.key;
+  // the name opens the recipient's gifts, each with its fixes: a gift that isn't one moves to another Line Item
+  var open = line_item + "|" + r.key;
   var name = cell(row, "");
   var toggle = button(
     r.name,
@@ -101,12 +101,12 @@ function budgetTable(v: BudgetView) {
   var table = el("table", null, "bv");
   var head = el("tr");
   var kindKey = function (x: ViewGroup | ViewLine) {
-    return (x as ViewLine).category ? kindOf(linesFor((x as ViewLine).category)) : "";
+    return (x as ViewLine).line_item ? kindOf(linesFor((x as ViewLine).line_item)) : "";
   };
-  // each column but "How the budget is set" and "Status" sorts the groups, and the line items within each
+  // each column but "How the budget is set" and "Status" sorts the Groups, and the line items within each
   var keys: (((x: ViewGroup | ViewLine) => string | number) | null)[] = [
     function (x) {
-      return ((x as ViewGroup).name || (x as ViewLine).category || "").toLowerCase();
+      return ((x as ViewGroup).name || (x as ViewLine).line_item || "").toLowerCase();
     },
     null,
     kindKey,
@@ -122,7 +122,7 @@ function budgetTable(v: BudgetView) {
     null,
   ];
   var sort = budget.sort && budget.sort.col < keys.length ? budget.sort : { col: -1, dir: 1 };
-  ["Line item", "How the budget is set", "Kind", "Budget", "Spent", "Used", "Status"].forEach(function (h, i) {
+  ["Line Item", "How the budget is set", "Kind", "Budget", "Spent", "Used", "Status"].forEach(function (h, i) {
     var th = el("th", null, i === 1 || i === 2 || i === 5 || i === 6 ? "text" : "");
     if (!keys[i]) {
       th.textContent = h;
@@ -147,19 +147,19 @@ function budgetTable(v: BudgetView) {
       return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
     });
   };
-  var inForce = function (category: string) {
-    return linesFor(category).filter(function (x) {
+  var inForce = function (line_item: string) {
+    return linesFor(line_item).filter(function (x) {
       return x.in_force !== "ended";
     });
   };
-  var loanOf = budget.data!.book.loans || {}; // category -> loan id, from compute
+  var loanOf = budget.data!.book.loans || {}; // Line Item -> loan id, from compute
   var deductibleShown = false;
   order(v.groups).forEach(function (g) {
-    // A line item with no budget line in force is unplanned: a group's unplanned ones fold into one row at its
-    // foot (they count in its spending), opened by a click. A group of one row is that row alone. A group's
+    // A line item with no budget line in force is unplanned: a Group's unplanned ones fold into one row at its
+    // foot (they count in its spending), opened by a click. A Group of one row is that row alone. A Group's
     // header opens and shuts it (open at first); a line item's breakdown, and a loan's parts, open on a click.
     var planned = g.lines.filter(function (l) {
-      return inForce(l.category).length || l.target;
+      return inForce(l.line_item).length || l.target;
     });
     var unplanned = g.lines.filter(function (l) {
       return planned.indexOf(l) < 0;
@@ -170,7 +170,7 @@ function budgetTable(v: BudgetView) {
     if (!alone) {
       var gr = el("tr", null, "group fold");
       foldName(cell(gr, ""), pretty(g.name), gOpen);
-      cell(gr, g.lines.length + " line item" + (g.lines.length > 1 ? "s" : ""), "text rule");
+      cell(gr, g.lines.length + " Line Item" + (g.lines.length > 1 ? "s" : ""), "text rule");
       cell(gr, "", "text");
       cell(gr, g.target ? money.format(g.target) : "");
       cell(gr, money.format(g.actual));
@@ -181,7 +181,7 @@ function budgetTable(v: BudgetView) {
           g.target,
           totalOver(
             g.lines.map(function (l) {
-              return judgeLine(v, l, inForce(l.category));
+              return judgeLine(v, l, inForce(l.line_item));
             }),
           ),
         ),
@@ -195,10 +195,10 @@ function budgetTable(v: BudgetView) {
     }
     if (!gOpen) return;
     var lineRow = function (l: ViewLine, cls: string) {
-      var lines = inForce(l.category);
+      var lines = inForce(l.line_item);
       var several = lines.length > 1; // each line its own row below, to open and change by itself
-      var lKey = "line:" + l.category;
-      var nest = alone ? "" : " nested"; // a row inside a group: drawn on the group's guide line
+      var lKey = "line:" + l.line_item;
+      var nest = alone ? "" : " nested"; // a row inside a Group: drawn on the Group's guide line
       var broken = several || l.recurring.length > 0 || l.recipients.length > 0;
       var lOpen = broken && !!(budget.opened && budget.opened[lKey]);
       var row = el(
@@ -206,7 +206,7 @@ function budgetTable(v: BudgetView) {
         null,
         cls +
           (alone ? "" : " nested") +
-          (budget.open && budget.open.category === l.category && !budget.open.line ? " chosen" : ""),
+          (budget.open && budget.open.line_item === l.line_item && !budget.open.line ? " chosen" : ""),
       );
       row.tabIndex = 0;
       var name = cell(row, "");
@@ -223,15 +223,15 @@ function budgetTable(v: BudgetView) {
         );
         chev.appendChild(icon("chevron"));
         chev.setAttribute("aria-expanded", lOpen ? "true" : "false");
-        chev.setAttribute("aria-label", (lOpen ? "Hide " : "Show ") + l.category + "'s breakdown");
+        chev.setAttribute("aria-label", (lOpen ? "Hide " : "Show ") + l.line_item + "'s breakdown");
         chev.dataset.fold = lKey;
         if (lOpen) chev.classList.add("open");
         name.appendChild(chev);
       } else name.appendChild(el("span", null, "chev-space"));
-      var shown = lines.length === 1 ? pretty(lines[0].line) : pretty(l.category);
+      var shown = lines.length === 1 ? pretty(lines[0].line) : pretty(l.line_item);
       name.appendChild(document.createTextNode(shown));
-      if (shown.toLowerCase() !== pretty(l.category).toLowerCase()) name.title = l.category;
-      if (alone && g.name && g.name !== l.category) name.appendChild(el("span", pretty(g.name), "tag group-tag"));
+      if (shown.toLowerCase() !== pretty(l.line_item).toLowerCase()) name.title = l.line_item;
+      if (alone && g.name && g.name !== l.line_item) name.appendChild(el("span", pretty(g.name), "tag group-tag"));
       if (
         lines.some(function (x) {
           return changedText("budget_line|" + x.line);
@@ -239,10 +239,10 @@ function budgetTable(v: BudgetView) {
       )
         name.appendChild(el("span", "changed", "tag warn"));
       var parts: string[] = [];
-      if (several) parts.push(lines.length + " budget lines");
+      if (several) parts.push(lines.length + " budgets");
       else if (lines.length === 1 && lines[0].rule === "recurring" && l.recurring.length)
         parts.push(countOf(l.recurring.length, "recurring charge", "recurring charges")); // the rule is its charges
-      else parts.push(lines.length ? shortHow(lines[0]) : l.target ? "Scheduled" : "No budget line");
+      else parts.push(lines.length ? shortHow(lines[0]) : l.target ? "Scheduled" : "No budget");
       if (l.recurring.length && !(lines.length === 1 && lines[0].rule === "recurring"))
         parts.push(countOf(l.recurring.length, "recurring charge", "recurring charges"));
       if (l.recipients.length) parts.push(countOf(l.recipients.length, "recipient", "recipients"));
@@ -254,20 +254,20 @@ function budgetTable(v: BudgetView) {
       cell(row, l.target ? money.format(l.target) : "");
       var st = lineStatus(v, l, lines);
       var judged = judgeLine(v, l, lines); // by its year for a line set per year, else its period
-      var pace = judged.yearly ? yearPace(v, l.category, lines) : null;
+      var pace = judged.yearly ? yearPace(v, l.line_item, lines) : null;
       cell(row, money.format(l.actual), judged.over ? "over" : "");
       var used = cell(row, "", "text");
       used.appendChild(pace ? yearBar(pace) : spentBar(l.actual, l.target));
       if (!st && l.recipients.length && v.deductible)
         st = { text: money.format(v.deductible.given) + " deductible in " + v.deductible.year, tone: "" };
       var sc = cell(row, "", "text status");
-      if (st) sc.appendChild(statusTag(st, st.tone === "check" ? checkAction(st, l.category, v) : undefined));
+      if (st) sc.appendChild(statusTag(st, st.tone === "check" ? checkAction(st, l.line_item, v) : undefined));
       if (l.balance != null) sc.appendChild(statusTag(fundText(l.balance)));
       row.setAttribute("aria-haspopup", "dialog");
       sc.appendChild(openHint());
       var open = function () {
-        budget.open = { category: l.category };
-        openLine(l.category, v);
+        budget.open = { line_item: l.line_item };
+        openLine(l.line_item, v);
       };
       row.onclick = open;
       row.onkeydown = onEnter(open);
@@ -283,7 +283,7 @@ function budgetTable(v: BudgetView) {
             null,
             "rec subline" +
               nest +
-              (budget.open && budget.open.category === l.category && budget.open.line === bl.line ? " chosen" : ""),
+              (budget.open && budget.open.line_item === l.line_item && budget.open.line === bl.line ? " chosen" : ""),
           );
           sub.tabIndex = 0;
           var subName = cell(sub, pretty(bl.line));
@@ -299,8 +299,8 @@ function budgetTable(v: BudgetView) {
           cell(sub, "");
           var openOne = function (e?: Event) {
             if (e) e.stopPropagation();
-            budget.open = { category: l.category, line: bl.line };
-            openLine(l.category, v, bl.line);
+            budget.open = { line_item: l.line_item, line: bl.line };
+            openLine(l.line_item, v, bl.line);
           };
           sub.onclick = openOne;
           sub.onkeydown = onEnter(openOne);
@@ -349,21 +349,21 @@ function budgetTable(v: BudgetView) {
         body.appendChild(dr);
       }
       l.recipients.forEach(function (r) {
-        var rr = recipientRow(r, v.through.slice(0, 4), l.category, v.through);
+        var rr = recipientRow(r, v.through.slice(0, 4), l.line_item, v.through);
         if (nest) rr.classList.add("nested");
         body.appendChild(rr);
-        if (giftsOpen[l.category + "|" + r.key]) body.appendChild(recipientGifts(r, l.category, v.through, nest, l.recipients));
+        if (giftsOpen[l.line_item + "|" + r.key]) body.appendChild(recipientGifts(r, l.line_item, v.through, nest, l.recipients));
       });
     };
-    // a loan's parts (the categories its payment splits into) roll up into one row, opened to show each part
+    // a loan's parts (the Line Items its payment splits into) roll up into one row, opened to show each part
     var rolled: Record<string, ViewLine[]> = {};
     planned.forEach(function (l) {
-      var id = loanOf[l.category];
+      var id = loanOf[l.line_item];
       if (id) (rolled[id] = rolled[id] || []).push(l);
     });
     var drawn: Record<string, boolean> = {};
     order(planned).forEach(function (l) {
-      var id = loanOf[l.category];
+      var id = loanOf[l.line_item];
       if (!id || rolled[id].length < 2) {
         lineRow(l, "line");
         return;
@@ -416,7 +416,7 @@ function budgetTable(v: BudgetView) {
         u,
         unplanned
           .map(function (l) {
-            return l.category;
+            return l.line_item;
           })
           .join(", "),
         "text rule",
@@ -447,7 +447,7 @@ function budgetTable(v: BudgetView) {
 
 // A recipient's gifts this year, so far as the period goes: the lines giving.py summed under it (gift_lines),
 // read in one call for the giving line item's year, each with its fixes (evidence.ts).
-function recipientGifts(r: Recipient, category: string, through: string, nest: string, all: Recipient[]) {
+function recipientGifts(r: Recipient, line_item: string, through: string, nest: string, all: Recipient[]) {
   var tr = el("tr", null, "rec gift-lines" + nest);
   var td = el("td");
   td.colSpan = 7;
@@ -455,22 +455,22 @@ function recipientGifts(r: Recipient, category: string, through: string, nest: s
   var year = through.slice(0, 4);
   var ids: Record<string, boolean> = {};
   ((budget.data && budget.data.gifts) || []).forEach(function (g) {
-    if (g.key === r.key && g.category === category && g.month.slice(0, 4) === year && g.month <= through.slice(0, 7))
+    if (g.key === r.key && g.line_item === line_item && g.month.slice(0, 4) === year && g.month <= through.slice(0, 7))
       ids[g.txn_id] = true;
   });
-  var id = "gifts-" + (category + "-" + r.key).replace(/[^a-z0-9]+/gi, "-");
+  var id = "gifts-" + (line_item + "-" + r.key).replace(/[^a-z0-9]+/gi, "-");
   td.id = id;
   td.appendChild(el("span", "Loading…", "support"));
   call(
     "getLines",
-    [year + "-01-01", through, [category], []],
+    [year + "-01-01", through, [line_item], []],
     function (list) {
       var mine = list.filter(function (t) {
-        return ids[t.id] && t.category === category;
+        return ids[t.id] && t.line_item === line_item;
       });
       var draw = function () {
         td.textContent = "";
-        td.appendChild(sameRecipient(r, category, through, all, draw));
+        td.appendChild(sameRecipient(r, line_item, through, all, draw));
         td.appendChild(lineList(mine, draw));
       };
       draw();
@@ -483,7 +483,7 @@ function recipientGifts(r: Recipient, category: string, through: string, nest: s
 // Whether a recipient is another one under a second key (a store's round-up spelled two ways, a gift with no
 // payee): said here with Same as, a `recipient_merge` edit, so their gifts count as one recipient's after the
 // next run. The keys already counted with it are named, each with Separate to take it back out.
-function sameRecipient(r: Recipient, category: string, through: string, all: Recipient[], redraw: () => void) {
+function sameRecipient(r: Recipient, line_item: string, through: string, all: Recipient[], redraw: () => void) {
   var box = el("div", null, "same-recipient");
   var year = through.slice(0, 4);
   var target = editTarget({ kind: "recipient_merge", key: r.key });
@@ -541,7 +541,7 @@ function sameRecipient(r: Recipient, category: string, through: string, all: Rec
   // the keys counted with this recipient, each with the way back out
   var joined: Record<string, boolean> = {};
   ((budget.data && budget.data.gifts) || []).forEach(function (g) {
-    if (g.key === r.key && g.from_key && g.category === category && g.month.slice(0, 4) === year) joined[g.from_key] = true;
+    if (g.key === r.key && g.from_key && g.line_item === line_item && g.month.slice(0, 4) === year) joined[g.from_key] = true;
   });
   Object.keys(joined).forEach(function (k) {
     var t = editTarget({ kind: "recipient_merge", key: k });

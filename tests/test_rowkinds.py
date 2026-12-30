@@ -262,14 +262,14 @@ def test_settings_know_their_group_and_a_name_the_engine_does_not_read_is_said()
         (
             "bank_word:food_dining",
             "food",
-            "is kept on the category's words, on Books, Categories now, and could not be carried there: set it there",
+            "is kept on the Line Item's words, on Books, Line Items now, and could not be carried there: set it there",
         ),
         ("birth_date:alex", "1970-06-01", "is no longer read (birth dates are kept under Setup, Household): clear it"),
     ]
     household = settings.household(params)
     assert settings.words(household, settings.BANK_WORD) == {"food_dining": "food"}
     # a category renamed is followed by the words that named it
-    aliases = pd.DataFrame([{"alias": "food", "category": "household", "note": ""}])
+    aliases = pd.DataFrame([{"alias": "food", "line_item": "household", "note": ""}])
     assert settings.words(settings.household(settings.renamed(params, aliases)), settings.BANK_WORD) == {
         "food_dining": "household"
     }

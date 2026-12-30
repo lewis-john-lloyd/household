@@ -30,7 +30,7 @@ def stub(pay_date, line, amount, ytd, person="alex"):
         "person": person,
         "employer": "Acme Widgets",
         "stub_id": pay_date,
-        "line_item": line,
+        "stub_line": line,
         "kind": "pre_tax",
         "amount": amount,
         "ytd_amount": ytd,
@@ -57,8 +57,8 @@ SET = dict(
 )
 
 
-def txn(day, amount, category, payee="WILLOW ST BENEFITS", note=""):
-    return {"date": day, "amount": amount, "payee_raw": payee, "category": category, "note": note}
+def txn(day, amount, line_item, payee="WILLOW ST BENEFITS", note=""):
+    return {"date": day, "amount": amount, "payee_raw": payee, "line_item": line_item, "note": note}
 
 
 def test_settings_say_which_values_cant_be_used():
@@ -89,7 +89,7 @@ def test_a_claim_deadline_is_the_month_and_day_of_the_next_year_or_one_plan_year
     assert settings.claim_deadline(p, "dcfsa_claim_deadline", 2026) is None
 
 
-def test_fsa_balances_count_deposits_in_each_accounts_categories_last_years_money_first():
+def test_fsa_balances_count_deposits_in_each_accounts_line_items_last_years_money_first():
     categorized = pd.DataFrame(
         [
             txn("2025-10-16", 90, "family"),  # 2025 limited-purpose
@@ -292,7 +292,7 @@ def test_downloads_and_review_are_due_once_stale_for_30_days():
         rows.at["BLUE PUMP FUEL card", "show_from"] == "2026-11-01"
     )  # September is all there: due once October is over
     assert rows.at["PAGE TURNER BOOKS orders", "show_from"] == "2026-11-06"
-    assert rows.at["PAGE TURNER BOOKS orders", "detail"] == "never downloaded; 12 lines wait for it"
+    assert rows.at["PAGE TURNER BOOKS orders", "detail"] == "never downloaded; 12 Transactions wait for it"
     one = nudges.build(
         date(2026, 11, 6),
         params(),
@@ -300,9 +300,9 @@ def test_downloads_and_review_are_due_once_stale_for_30_days():
             [{"source": "BLUE PUMP FUEL card", "newest": "2026-09-30", "waiting_lines": 1, "status": "due"}]
         ),
     )
-    assert one.iloc[0]["detail"] == "has everything through September 30, 2026; 1 line waits for it"
+    assert one.iloc[0]["detail"] == "has everything through September 30, 2026; 1 Transaction waits for it"
     assert rows.at["2 questions", "show_from"] == "2026-10-01"
-    assert rows.at["2 questions", "detail"] == "covering 5 lines, the oldest from September 1, 2026"
+    assert rows.at["2 questions", "detail"] == "covering 5 Transactions, the oldest from September 1, 2026"
     assert rows.at["2 questions", "link"] == "https://views.example/exec?view=edit&tab=review"
 
 
@@ -340,7 +340,7 @@ def test_downloads_come_under_their_institution_the_histories_after_the_accounts
     # a history that comes by email is no download: its line item is about lines left waiting, and is quiet
     assert "download_paypal" not in every.index
     assert (every.at["emailed_paypal", "group"], every.at["emailed_paypal", "show_from"]) == (
-        "Categorize lines no emailed receipt came for",
+        "Categorize Transactions no emailed receipt came for",
         "",
     )
     # a line says the kind of file to get and how to name it, when coverage says
@@ -390,14 +390,14 @@ def test_a_line_that_waits_a_month_for_an_emailed_receipt_is_said_and_never_as_a
     # old receipts alone ask for nothing; a line a month old does, and one newer does not yet
     assert list(rows.index) == ["emailed_paypal"]
     said = rows.loc["emailed_paypal"]
-    assert said["group"] == "Categorize lines no emailed receipt came for" and said["show_from"] == "2026-10-31"
+    assert said["group"] == "Categorize Transactions no emailed receipt came for" and said["show_from"] == "2026-10-31"
     assert said["detail"] == (
-        "2 lines have waited since October 1, 2026 for an emailed receipt, which the receipt exporter brings "
-        "by itself; give them a category in Search if none is coming"
+        "2 Transactions have waited since October 1, 2026 for an emailed receipt, which the receipt exporter brings "
+        "by itself; give them a Line Item in Search if none is coming"
     )
     every = nudges.build(date(2026, 11, 6), params(), coverage=coverage, everything=True).set_index("key")
     assert every.at["emailed_apple", "show_from"] == "2026-12-01"  # in the table with its date, for the script
-    assert every.at["emailed_venmo", "detail"] == "no line has waited long for its emails"
+    assert every.at["emailed_venmo", "detail"] == "no Transaction has waited long for its emails"
     # its link opens Search on those lines, not on every line
     linked = nudges.build(
         date(2026, 11, 6), params(views_url="https://views.example/exec"), coverage=coverage
@@ -430,7 +430,7 @@ def test_receipts_that_should_have_come_and_did_not_are_said_once_there_are_a_fe
         "2026-11-27",
     )
     assert said["detail"].startswith(
-        "4 lines in the last 90 days had no emailed receipt, the newest on October 28, 2026."
+        "4 Transactions in the last 90 days had no emailed receipt, the newest on October 28, 2026."
     )
     every = nudges.build(date(2026, 11, 6), params(), coverage=coverage, everything=True).set_index("key")
     assert list(every.loc[["receipts"], "item"]) == ["paypal"]  # one line item for every history
@@ -452,8 +452,8 @@ def test_a_link_into_the_views_quotes_what_it_names():
     assert nudges._view(at, "edit", "settings", opened="alert_to:a b&c") == (
         "https://views.example/exec?who=alex&view=edit&tab=settings&open=alert_to:a%20b%26c"
     )
-    assert nudges._view(at, "edit", "merchants", find=(("waiting", "yes"), ("category", "caf\u00e9, bar"))) == (
-        "https://views.example/exec?who=alex&view=edit&tab=merchants&find=waiting:yes,category:caf%C3%A9%2C%20bar"
+    assert nudges._view(at, "edit", "merchants", find=(("waiting", "yes"), ("line_item", "caf\u00e9, bar"))) == (
+        "https://views.example/exec?who=alex&view=edit&tab=merchants&find=waiting:yes,line_item:caf%C3%A9%2C%20bar"
     )
     assert nudges._view(params(), "edit", "settings", opened="x") == ""  # no views to link to
 
@@ -461,9 +461,9 @@ def test_a_link_into_the_views_quotes_what_it_names():
 def test_a_budget_lifted_by_one_big_line_is_in_the_email_and_price_changes_stay_in_their_own_group():
     checks = pd.DataFrame(
         [
-            {"check": "target_high|hobby|t9", "kind": "target_high", "about": "hobby", "category": "hobby"}
+            {"check": "target_high|hobby|t9", "kind": "target_high", "about": "hobby", "line_item": "hobby"}
             | {"label": "Budget $55.00, usually $20.00", "detail": "", "open": "txn:t9"},  # leak-guard: allow (made up)
-            {"check": "price_changed|X|2026-11-01|9.00", "kind": "price_changed", "about": "X", "category": "media"}
+            {"check": "price_changed|X|2026-11-01|9.00", "kind": "price_changed", "about": "X", "line_item": "media"}
             | {"label": "X $5.00 -> $9.00", "detail": "", "open": "charge:X"},  # leak-guard: allow (made up)
         ]
     )
@@ -630,7 +630,7 @@ def test_a_home_test_over_its_level_or_due_again_and_medical_lines_without_paper
     papers = got[got["key"] == "medical_papers"].iloc[0]
     assert (papers["section"], papers["item"]) == (
         "Taxes and benefits",
-        "2 lines with no bill or explanation of benefits",
+        "2 Transactions with no bill or explanation of benefits",
     )
     assert papers["show_from"] == "2026-09-30"  # 60 days after the oldest; the 2021 line is past chasing
     assert "60 paid out of pocket since 2026-08-01" in papers["detail"]

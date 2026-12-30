@@ -22,7 +22,7 @@ import pandas as pd
 from . import budget, categorize, compute, recurring
 from . import decisions as decisions_
 
-COLUMNS = ["check", "kind", "about", "category", "label", "detail", "open"]
+COLUMNS = ["check", "kind", "about", "line_item", "label", "detail", "open"]
 KIND = "looks_right"  # proposal_decisions kind: a check that was looked at and is right
 HIGH_RATIO = 1.5  # a floating target this many times a usual month's spending is worth a look
 HIGH_MIN = 25.0  # and at least this much more, so small lines are left alone
@@ -48,26 +48,26 @@ def settled(decisions):
 
 def price_changes(subs, decisions, rules=None):
     """A check per tracked charge whose latest charge changed price, under the line item it moves: the
-    category of the budget line it pays, else its own."""
+    Line Item of the budget line it pays, else its own."""
     if subs is None or subs.empty:
         return []
     links, names = recurring.links(decisions), recurring.names(decisions)
-    line_category = {}
+    line_line_item = {}
     if rules is not None and not rules.empty:
         for r in rules.sort_values("effective", kind="stable").to_dict("records"):
-            line_category[str(r["line"]).strip()] = str(r.get("category", "") or "").strip()
+            line_line_item[str(r["line"]).strip()] = str(r.get("line_item", "") or "").strip()
     out = []
     for r in subs[subs["status"] == "price changed"].to_dict("records"):
         key = str(r["key"])
         name = names.get(key) or key
         latest, previous = float(r["latest"]), float(r["previous"])
-        category = line_category.get(links.get(key, ""), "") or str(r["category"])
+        line_item = line_line_item.get(links.get(key, ""), "") or str(r["line_item"])
         out.append(
             {
                 "check": f"price_changed|{key}|{str(r['last'])[:10]}|{latest:.2f}",
                 "kind": "price_changed",
                 "about": key,
-                "category": category,
+                "line_item": line_item,
                 "label": f"{name} {_money(previous)} → {_money(latest)}",
                 "detail": (
                     f"{name}'s latest charge, on {_day_words(r['last'])}, was {_money(latest)}; the one before was "
@@ -91,34 +91,34 @@ def high_targets(planned, categorized, month):
     rows = categorize.actual_rows(categorized[~recurring.one_off(categorized)]).copy()
     rows["amount"] = pd.to_numeric(rows["amount"], errors="coerce").fillna(0.0)
     rows["month"] = rows["date"].astype(str).str[:7]
-    spend = {(r["category"], r["month"]): float(r["spend"]) for r in compute.monthly_actuals(rows).to_dict("records")}
+    spend = {(r["line_item"], r["month"]): float(r["spend"]) for r in compute.monthly_actuals(rows).to_dict("records")}
     out = []
     for r in now.to_dict("records"):
-        category, target = str(r["category"]).strip(), float(r["target"])
-        past = [spend.get((category, budget.shift_month(month, n)), 0.0) for n in budget.LOOKBACK_WINDOW]
+        line_item, target = str(r["line_item"]).strip(), float(r["target"])
+        past = [spend.get((line_item, budget.shift_month(month, n)), 0.0) for n in budget.LOOKBACK_WINDOW]
         usual = float(np.median(past))
         if usual <= 0 or target < HIGH_RATIO * usual or target - usual < HIGH_MIN:
             continue
         window = budget.window_months(r["rule"], month)
-        big = max(window, key=lambda m: spend.get((category, m), 0.0))
-        if spend.get((category, big), 0.0) - usual < HIGH_MIN:
+        big = max(window, key=lambda m: spend.get((line_item, m), 0.0))
+        if spend.get((line_item, big), 0.0) - usual < HIGH_MIN:
             continue  # no month in its average stands out, so there is no line to point at
-        lines = rows[(rows["category"].astype(str).str.strip() == category) & (rows["month"] == big)]
+        lines = rows[(rows["line_item"].astype(str).str.strip() == line_item) & (rows["month"] == big)]
         if lines.empty:
             continue
         top = lines.sort_values("amount", kind="stable").iloc[0]  # the most spent: amounts out are negative
-        payee = str(top.get("payee_text", "") or top.get("payee_raw", "") or "a line").strip()
+        payee = str(top.get("payee_text", "") or top.get("payee_raw", "") or "a Transaction").strip()
         out.append(
             {
                 "check": f"target_high|{r['line']}|{top['txn_id']}",
                 "kind": "target_high",
                 "about": str(r["line"]),
-                "category": category,
+                "line_item": line_item,
                 "label": f"Budget {_money(target)}, usually {_money(usual)}",
                 "detail": (
                     f"Its budget this month, {_money(target)}, is well above a usual month ({_money(usual)}, the "
                     f"middle of the last twelve). It averages months that include {_month_words(big)}, which spent "
-                    f"{_money(spend.get((category, big), 0.0))}, the most from one line: {payee}, "
+                    f"{_money(spend.get((line_item, big), 0.0))}, the most from one Transaction: {payee}, "
                     f"{_money(-float(top['amount']))} on {_day_words(top['date'])}. If that was a one-off, mark it "
                     "so on its page and the budget comes back down."
                 ),
@@ -133,4 +133,4 @@ def build(subs, planned, categorized, decisions, month, rules=None):
     found = price_changes(subs, decisions, rules) + high_targets(planned, categorized, month)
     done = settled(decisions)
     out = pd.DataFrame([c for c in found if c["check"] not in done], columns=COLUMNS)
-    return out.sort_values(["category", "kind", "about"], kind="stable").reset_index(drop=True)
+    return out.sort_values(["line_item", "kind", "about"], kind="stable").reset_index(drop=True)

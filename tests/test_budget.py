@@ -6,7 +6,7 @@ import pytest
 
 from household import budget
 
-RULES = ["line", "effective", "category", "account", "priority", "rule", "amount", "per", "note"]
+RULES = ["line", "effective", "line_item", "account", "priority", "rule", "amount", "per", "note"]
 
 
 def rules(*rows):
@@ -14,7 +14,7 @@ def rules(*rows):
 
 
 def actuals(rows):
-    return pd.DataFrame(rows, columns=["month", "category", "spend"])
+    return pd.DataFrame(rows, columns=["month", "line_item", "spend"])
 
 
 def by(df, *keys):
@@ -165,13 +165,13 @@ def test_versus_and_sinking_funds():
         ]
     )
     cats = pd.DataFrame(
-        {"category": ["food", "kids", "pay"], "group": ["food", "family", "income"], "priority": ["high", "high", ""]}
+        {"line_item": ["food", "kids", "pay"], "group": ["food", "family", "income"], "priority": ["high", "high", ""]}
     )
-    v = by(budget.versus(planned, spent, cats), "month", "category")
+    v = by(budget.versus(planned, spent, cats), "month", "line_item")
     assert v.loc[("2026-02", "food"), ["target", "actual", "remaining"]].tolist() == [1000.0, 1100.0, -100.0]
     assert v.loc[("2026-02", "hobby"), ["target", "actual", "priority"]].tolist() == [0.0, 40.0, ""]
     assert v.loc[("2026-01", "kids"), "group"] == "family"
-    assert not {"transfer", "pay", "misc"} & set(v.index.get_level_values("category"))
+    assert not {"transfer", "pay", "misc"} & set(v.index.get_level_values("line_item"))
     s = budget.sinking_funds(planned, spent)
     assert s["balance"].tolist() == [100.0, -50.0, 50.0]
 
@@ -193,7 +193,7 @@ def test_budget_rules_seed_keys_on_line_and_date():
     from household.parsers import seed
 
     text = (
-        "line,effective,category,account,priority,rule,amount,per,note\n"
+        "line,effective,line_item,account,priority,rule,amount,per,note\n"
         "school,2026-08-01,kids,school,high,scheduled,7500,,fall\n"
         "school,2027-01-01,kids,school,high,scheduled,7500,,spring\n"
     )

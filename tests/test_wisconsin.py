@@ -113,7 +113,7 @@ def stub(pay_date, stub_id, base, wi, person="alex", lines=("Regular Pay",)):
         ("Federal Income Tax", "tax", 0.0),
         ("WI State Income Tax", "tax", wi),
     ]
-    return [{**common, "line_item": a, "kind": k, "amount": v, "ytd_amount": v} for a, k, v in rows]
+    return [{**common, "stub_line": a, "kind": k, "amount": v, "ytd_amount": v} for a, k, v in rows]
 
 
 def test_backtest_decodes_wt4_settings_and_flat_rates():
@@ -161,7 +161,7 @@ def test_projection_adds_wisconsin_withholding_for_paychecks_and_vests():
             ("WI State Income Tax", "tax", wi),
         ):
             ytd[name] = ytd.get(name, 0.0) + amount
-            rows.append({**common, "line_item": name, "kind": kind, "amount": amount, "ytd_amount": ytd[name]})
+            rows.append({**common, "stub_line": name, "kind": kind, "amount": amount, "ytd_amount": ytd[name]})
     pos = projection.positions(pd.DataFrame(rows), 2026)[("alex", "Acme")]
     assert (pos["paychecks_left"], pos["vests_left"]) == (5, 2)
     expected = 2 * regular + 3 * vest + 5 * regular + 2 * 0.0765 * 20_000
@@ -210,8 +210,8 @@ def test_other_state_tax_withheld_is_credited_against_wisconsin():
     regular = wisconsin.regular_withholding(4_000, 26, 2026, True, 4)
     rows = stub("2026-01-16", "1", 4_000, regular) + stub("2026-01-30", "2", 4_000, round(regular - 120.0, 2))
     rows += [
-        {**rows[-1], "line_item": "PA", "kind": "tax", "amount": 120.0, "ytd_amount": 120.0},
-        {**rows[-1], "line_item": "SS", "kind": "tax", "amount": 248.0, "ytd_amount": 248.0},
+        {**rows[-1], "stub_line": "PA", "kind": "tax", "amount": 120.0, "ytd_amount": 120.0},
+        {**rows[-1], "stub_line": "SS", "kind": "tax", "amount": 248.0, "ytd_amount": 248.0},
     ]
     bt = wisconsin.backtest(pd.DataFrame(rows)).set_index("stub_id")
     assert bt.loc["2", "explanation"] == "WT-4: 4 exemptions, less PA income tax withheld (120.00)"

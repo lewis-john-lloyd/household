@@ -1,6 +1,6 @@
 """Build the push guard's private denylist from exports of the ledger.
 
-    python tools/denylist.py --words words.txt --categories categories.json paystubs.json transactions.json ... \
+    python tools/denylist.py --words words.txt --line-items line_items.json paystubs.json transactions.json ... \
         > ~/.config/household/denylist.txt
 
 Tables are CSV files, or JSON files of the shape {"values": [[...], ...]} (what the Sheets
@@ -10,12 +10,13 @@ in as an amount, and every whole-dollar figure from MIN_WHOLE up to MAX_WHOLE th
 ROUND_WHOLE (a salary, a price paid, a loan; a made-up value is rounder) goes in as a whole figure. Pass
 every table that holds the household's money: paystubs, transactions, budget_rules, comp_events, loans,
 loan_facts, properties, property_taxes, property_values, improvements, return_facts. The words file (names, streets, cities, employers, account
-digits: one per line) goes in as it is. From the ledger's categories table, each
-category in a group of PERSONAL_GROUPS goes in too: those categories are named
+digits: one per line) goes in as it is. From the ledger's line_items table, each
+Line Item in a Group of PERSONAL_GROUPS goes in too: those are named
 for people ("alex", a relative's support), so an example that borrows one is
 stopped (SHARED: the ones that name no one). Examples and tests use made-up
-categories instead (CLAUDE.md). The output lives outside the repo and must never
-be committed.
+Line Items instead (CLAUDE.md). The output lives outside the repo and must never
+be committed. A table exported before 0.82.0, when the tab was called Line Items and
+its first column line_item, is read the same (--Line Items is still taken).
 """
 
 import argparse
@@ -72,13 +73,15 @@ def wholes(paths):
     return out
 
 
-def personal_categories(path):
-    """Category names from a categories table whose group is one of PERSONAL_GROUPS."""
+def personal_line_items(path):
+    """The Line Items of a line_items table whose Group is one of PERSONAL_GROUPS. The column is line_item, or
+    Line Item in a table exported before the ledger called it that."""
     table = rows(path)
     if not table:
         return set()
     header = [str(h).strip() for h in table[0]]
-    at, group_at = header.index("category"), header.index("group")
+    at = header.index("line_item") if "line_item" in header else header.index("category")
+    group_at = header.index("group")
     return {
         str(r[at]).strip()
         for r in table[1:]
@@ -92,15 +95,17 @@ def personal_categories(path):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--words", help="file of words and phrases, one per line")
-    parser.add_argument("--categories", help="the ledger's categories table (CSV or Sheets JSON)")
+    parser.add_argument(
+        "--line-items", "--categories", dest="line_items", help="the ledger's line_items table (CSV or Sheets JSON)"
+    )
     parser.add_argument("csvs", nargs="*")
     args = parser.parse_args(argv)
     lines = ["# household denylist for tools/push_guard.py; never commit this file"]
     if args.words:
         with open(args.words, encoding="utf-8") as f:
             lines += sorted({w.strip() for w in f if w.strip() and not w.startswith("#")})
-    if args.categories:
-        lines += sorted(personal_categories(args.categories))
+    if args.line_items:
+        lines += sorted(personal_line_items(args.line_items))
     lines += sorted(amounts(args.csvs), key=float)
     lines += sorted(wholes(args.csvs), key=int)
     sys.stdout.write("\n".join(lines) + "\n")

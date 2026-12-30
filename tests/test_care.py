@@ -18,13 +18,13 @@ def folks(*rows):
 HOUSE = folks(("alex", "Alex", "adult", "", ""), ("sam", "Sam", "child", "2001-02-03", "hobby"))
 
 
-def line(i, date, payee, amount, category="kids", eligible="", key=None):
+def line(i, date, payee, amount, line_item="kids", eligible="", key=None):
     return {
         "txn_id": f"t{i}",
         "date": date,
         "payee_raw": payee,
         "amount": amount,
-        "category": category,
+        "line_item": line_item,
         "type": "kids",
         "splits": "",
         "type_splits": "",
@@ -48,8 +48,10 @@ def test_a_care_line_counts_when_it_is_marked_and_the_child_was_under_13_that_da
             line(3, "2013-06-03", "WILLOW ST", -30.0, eligible="no"),
             line(4, "2013-06-04", "WILLOW ST", 20.0, eligible="yes"),  # a refund
             line(5, "2013-06-05", "ACME WIDGETS FSA", 90.0, eligible="yes"),  # the FSA paying back
-            line(6, "2014-02-02", "WILLOW ST", -40.0, category="hobby", eligible="yes"),  # Sam's own, the day before 13
-            line(7, "2014-02-03", "WILLOW ST", -60.0, category="hobby", eligible="yes"),  # Sam's own, at 13
+            line(
+                6, "2014-02-02", "WILLOW ST", -40.0, line_item="hobby", eligible="yes"
+            ),  # Sam's own, the day before 13
+            line(7, "2014-02-03", "WILLOW ST", -60.0, line_item="hobby", eligible="yes"),  # Sam's own, at 13
             line(8, "2014-02-03", "WILLOW ST", -70.0, eligible="yes"),  # no one's own, and no child is under 13
         ]
     )
@@ -106,8 +108,8 @@ def test_a_line_is_marked_by_its_own_answer_then_its_merchants_and_only_where_it
             line(1, "2013-06-01", "WILLOW ST", -100.0),
             line(2, "2013-06-02", "WILLOW ST", -50.0, eligible="no"),
             line(3, "2013-06-03", "QUILL & INK", -30.0),
-            line(4, "2013-06-04", "ACME GROCER", -20.0, category="food", eligible="yes") | {"type": "food"},
-            line(5, "2013-06-05", "BLUE PUMP FUEL", -10.0, category="petrol") | {"type": "petrol"},
+            line(4, "2013-06-04", "ACME GROCER", -20.0, line_item="food", eligible="yes") | {"type": "food"},
+            line(5, "2013-06-05", "BLUE PUMP FUEL", -10.0, line_item="petrol") | {"type": "petrol"},
             line(6, "2013-06-06", "PAGE TURNER BOOKS", -5.0)
             | {"type": "media"},  # care by its category, typed as media
         ]

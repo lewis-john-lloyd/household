@@ -102,7 +102,7 @@ function medicalFields(): ListField<MedicalLine>[] {
       choices: MEDICAL_GROUPS,
       of: medicalGroup,
     },
-    { key: "category", label: "Category", hint: "medical, dental", kind: "text", group: false, of: (l) => l.category },
+    { key: "line_item", label: "Line Item", hint: "medical, dental", kind: "text", group: false, of: (l) => l.line_item },
   ];
 }
 
@@ -146,8 +146,8 @@ function drawMedical(body: HTMLElement) {
   if (!d.lines.length) {
     empty(
       body,
-      "No medical lines yet.",
-      "The next compute lists every payment in the medical categories: the ones marked medical on Books, Categories.",
+      "No medical Transactions yet.",
+      "The next compute lists every payment in the medical Line Items: the ones marked medical on Books, Line Items.",
     );
     return;
   }
@@ -172,7 +172,7 @@ function drawMedical(body: HTMLElement) {
   };
   var showThese = function (group: string) {
     return button(
-      "Show these lines",
+      "Show these Transactions",
       function () {
         medicalFilter(group);
         redraw();
@@ -185,7 +185,9 @@ function drawMedical(body: HTMLElement) {
       "Could be paid back today",
       money.format(t.withdrawable),
       differs("withdrawable"),
-      count("ready") + (count("ready") === 1 ? " line" : " lines") + " with papers, tax-free from the HSA whenever you choose",
+      count("ready") +
+        (count("ready") === 1 ? " Transaction" : " Transactions") +
+        " with papers, tax-free from the HSA whenever you choose",
       "refund",
     );
     if (count("ready")) ready.appendChild(showThese("ready"));
@@ -193,7 +195,7 @@ function drawMedical(body: HTMLElement) {
       "Needs papers",
       money.format(t.needsPapers),
       differs("needsPapers"),
-      count("papers") + (count("papers") === 1 ? " line" : " lines") + " without a bill and an EOB",
+      count("papers") + (count("papers") === 1 ? " Transaction" : " Transactions") + " without a bill and an EOB",
     );
     if (count("papers")) needs.appendChild(showThese("papers"));
     var oop = card(
@@ -216,10 +218,10 @@ function drawMedical(body: HTMLElement) {
       oop.insertBefore(meter, oop.lastChild);
     }
     if (d.year)
-      d.oopCategories.forEach(function (c) {
-        var link = searchLink("category", c, d.year + "-01-01", d.year + "-12-31");
+      d.oopLineItems.forEach(function (c) {
+        var link = searchLink("line_item", c, d.year + "-01-01", d.year + "-12-31");
         link.classList.add("card-link");
-        if (d.oopCategories.length > 1) link.textContent = "Find the " + pretty(c).toLowerCase() + " lines in Search";
+        if (d.oopLineItems.length > 1) link.textContent = "Find the " + pretty(c).toLowerCase() + " Transactions in Search";
         oop.appendChild(link);
       });
   }
@@ -255,7 +257,7 @@ function drawMedical(body: HTMLElement) {
   );
   body.appendChild(rests);
   var guards = [] as string[];
-  if (!d.established) guards.push("Until the day the HSA was established is set, no line is ruled out as too early.");
+  if (!d.established) guards.push("Until the day the HSA was established is set, no Transaction is ruled out as too early.");
   d.years.forEach(function (y) {
     if (y.hsaWithdrawn > y.hsaMarked + 0.005)
       guards.push(
@@ -263,9 +265,9 @@ function drawMedical(body: HTMLElement) {
           y.year +
           " the HSA paid out " +
           cents.format(y.hsaWithdrawn) +
-          " and the lines marked as paid back come to " +
+          " and the Transactions marked as paid back come to " +
           cents.format(y.hsaMarked) +
-          ": mark the lines that withdrawal covered.",
+          ": mark the Transactions that withdrawal covered.",
       );
   });
   if (guards.length) {
@@ -332,7 +334,7 @@ function drawMedical(body: HTMLElement) {
     var sum = picked.reduce(function (a, l) {
       return a + l.paid;
     }, 0);
-    bulk.appendChild(el("b", picked.length + (picked.length === 1 ? " line, " : " lines, ") + cents.format(sum)));
+    bulk.appendChild(el("b", picked.length + (picked.length === 1 ? " Transaction, " : " Transactions, ") + cents.format(sum)));
     var on = textInput(today(), "", "YYYY-MM-DD");
     on.setAttribute("aria-label", "Day of the HSA withdrawal");
     bulk.appendChild(on);
@@ -418,20 +420,20 @@ function drawMedical(body: HTMLElement) {
     said.textContent =
       (shown.length === inYear.length ? "" : shown.length.toLocaleString() + " of ") +
       inYear.length.toLocaleString() +
-      (inYear.length === 1 ? " line, " : " lines, ") +
+      (inYear.length === 1 ? " Transaction, " : " Transactions, ") +
       cents.format(sum);
     if (!shown.length) {
-      empty(listAt, "No lines here.", "Remove a filter, or choose another year.");
+      empty(listAt, "No Transactions here.", "Remove a filter, or choose another year.");
       drawBulk();
       return;
     }
     var lines = el("div", null, "med-list");
     lines.setAttribute("role", "table");
-    lines.setAttribute("aria-label", "Medical lines");
+    lines.setAttribute("aria-label", "Medical Transactions");
     var hr = el("div", null, "med-line med-head");
     hr.setAttribute("role", "row");
     all.type = "checkbox";
-    all.setAttribute("aria-label", "Choose every line shown");
+    all.setAttribute("aria-label", "Choose every Transaction shown");
     all.onchange = function () {
       shown.forEach(function (l) {
         if (all.checked) medicalPicked[l.txn] = true;
@@ -556,7 +558,7 @@ function drawMedical(body: HTMLElement) {
         return inYear;
       },
       function (n) {
-        return n.toLocaleString() + (n === 1 ? " line" : " lines");
+        return n.toLocaleString() + (n === 1 ? " Transaction" : " Transactions");
       },
       drawList,
     );
@@ -611,9 +613,9 @@ function medicalWorking(d: MedicalPage, t: MedicalYear, differs: (key: keyof Med
     tr.appendChild(unrunMark(el("td", cents.format(value || 0).replace("-", "−"), "num"), differs(key)));
     sums.appendChild(tr);
   };
-  row("Lines with their papers, still open", t.documented, "documented");
-  row("Refunds in the medical categories", -t.refunds, "refunds");
-  row("FSA deposits no line marked as claimed accounts for", -t.fsaUnmatched, "fsaUnmatched");
+  row("Transactions with their papers, still open", t.documented, "documented");
+  row("Refunds in the medical Line Items", -t.refunds, "refunds");
+  row("FSA deposits no Transaction marked as claimed accounts for", -t.fsaUnmatched, "fsaUnmatched");
   row("Could be paid back", t.withdrawable, "withdrawable", "total");
   box.appendChild(sums);
   var list = function (title: string, kind: string, next: string) {
@@ -641,20 +643,24 @@ function medicalWorking(d: MedicalPage, t: MedicalYear, differs: (key: keyof Med
     });
     box.appendChild(ul);
   };
-  list("Refunds", "refund", "A refund that is not for care is moved to its own category on its page.");
+  list("Refunds", "refund", "A refund that is not for care is moved to its own Line Item on its page.");
   var fsa = d.years
     .filter(function (y) {
       return y.fsaReimbursed > 0;
     })
     .map(function (y) {
       return (
-        y.year + ": " + cents.format(y.fsaReimbursed) + " came in, lines marked as claimed come to " + cents.format(y.fsaMarked)
+        y.year +
+        ": " +
+        cents.format(y.fsaReimbursed) +
+        " came in, Transactions marked as claimed come to " +
+        cents.format(y.fsaMarked)
       );
     });
   list(
     "FSA deposits",
     "fsa",
-    "Each year's deposits are set against the lines marked as claimed from the FSA. " + fsa.join("; ") + ".",
+    "Each year's deposits are set against the Transactions marked as claimed from the FSA. " + fsa.join("; ") + ".",
   );
   return box;
 }
@@ -872,8 +878,8 @@ function medicalEditor(d: MedicalPage, l: MedicalLine, before: MedicalLine, redr
           date: l.date,
           account: l.account,
           payee: l.payee,
-          category: l.category.split(", ")[0],
-          type: l.category.split(", ")[0],
+          line_item: l.line_item.split(", ")[0],
+          type: l.line_item.split(", ")[0],
           typeBy: "",
           ownerBy: "",
           event: "",

@@ -3,7 +3,7 @@
 Each stub is either supplemental pay (bonus, RSU vest, gross-up) withheld at a
 flat rate, or regular pay withheld by Publication 15-T's percentage method:
 
-    annual = (FIT taxable wages - group-term life) * periods - line 1g
+    annual = (FIT taxable wages - Group-term life) * periods - line 1g
     tentative = tax(annual - table floor) / periods
     withheld = tentative - Step 3 / periods + Step 4(c)
 
@@ -60,10 +60,10 @@ def stub_summary(rows):
     ):
         x = x.copy()
         x["amount"] = pd.to_numeric(x["amount"], errors="coerce").fillna(0.0)
-        taxable = x[(x["kind"] == "memo") & x["line_item"].isin(TAXABLE_MEMOS)]["amount"].sum()
-        gtl = x[(x["kind"] == "income") & x["line_item"].map(_is_group_term_life)]["amount"].sum()
-        fit = x[(x["kind"] == "tax") & x["line_item"].isin(FIT_LINES)]["amount"].sum()
-        earned = x[(x["kind"] == "income") & (x["amount"] != 0)]["line_item"]
+        taxable = x[(x["kind"] == "memo") & x["stub_line"].isin(TAXABLE_MEMOS)]["amount"].sum()
+        gtl = x[(x["kind"] == "income") & x["stub_line"].map(_is_group_term_life)]["amount"].sum()
+        fit = x[(x["kind"] == "tax") & x["stub_line"].isin(FIT_LINES)]["amount"].sum()
+        earned = x[(x["kind"] == "income") & (x["amount"] != 0)]["stub_line"]
         out.append(
             {
                 "pay_date": str(pay_date),

@@ -65,7 +65,7 @@ test("the plan, accounts and notes come from the latest year and the latest comp
     run_notes: [
       ["run_id", "stage", "at", "n", "message"],
       ["r2", "compute", "", 2, "projection 2001: alex/Acme Widgets: 3 more monthly vests of about 900 at 35%"],
-      ["r2", "compute", "", 1, "budget: 3 lines"],
+      ["r2", "compute", "", 1, "budget: 3 Transactions"],
       ["r1", "compute", "", 1, "projection 2001: an older run"],
     ],
   });

@@ -2,15 +2,15 @@ import pandas as pd
 
 from household import flows
 
-CATEGORIES = pd.DataFrame(
+LINE_ITEMS = pd.DataFrame(
     [
-        {"category": "food", "group": "food", "priority": "high"},
-        {"category": "hobby", "group": "food", "priority": "medium"},
-        {"category": "household", "group": "household", "priority": "medium"},
-        {"category": "kids", "group": "savings", "priority": "medium"},
-        {"category": "interest", "group": "income", "priority": ""},
-        {"category": "pay", "group": "income", "priority": ""},
-        {"category": "transfer", "group": "transfer", "priority": ""},
+        {"line_item": "food", "group": "food", "priority": "high"},
+        {"line_item": "hobby", "group": "food", "priority": "medium"},
+        {"line_item": "household", "group": "household", "priority": "medium"},
+        {"line_item": "kids", "group": "savings", "priority": "medium"},
+        {"line_item": "interest", "group": "income", "priority": ""},
+        {"line_item": "pay", "group": "income", "priority": ""},
+        {"line_item": "transfer", "group": "transfer", "priority": ""},
     ]
 )
 
@@ -22,7 +22,7 @@ def stub(date, person, items):
             "person": person,
             "employer": "Acme",
             "stub_id": f"{person}{date}",
-            "line_item": name,
+            "stub_line": name,
             "kind": kind,
             "amount": amount,
         }
@@ -49,12 +49,12 @@ PAY = stub(
 )
 
 
-def txn(i, date, amount, category, splits="", era="ledger", payee=""):
+def txn(i, date, amount, line_item, splits="", era="ledger", payee=""):
     return {
         "txn_id": f"t{i}",
         "date": date,
         "amount": amount,
-        "category": category,
+        "line_item": line_item,
         "splits": splits,
         "era": era,
         "payee_raw": payee,
@@ -65,14 +65,14 @@ def frame(rows):
     return pd.DataFrame(rows)
 
 
-def edges(df, period, level="category"):
+def edges(df, period, level="line_item"):
     sel = df[(df["period"] == period) & (df["level"] == level)]
     return {(s, t): a for s, t, a in zip(sel["source"], sel["target"], sel["amount"])}
 
 
 def test_pay_splits_into_taxes_deductions_and_net_pay():
     txns = frame([txn(1, "2026-03-14", 2702.5, "pay", payee="ACME PAYROLL"), txn(2, "2026-03-20", -1000.0, "food")])
-    e = edges(flows.build(pd.DataFrame(PAY), txns, CATEGORIES), "2026-03")
+    e = edges(flows.build(pd.DataFrame(PAY), txns, LINE_ITEMS), "2026-03")
     gross = "gross pay (alex)"
     assert e[(gross, "federal tax")] == 500.0
     assert e[(gross, "social security")] == 200.0
@@ -85,7 +85,7 @@ def test_pay_splits_into_taxes_deductions_and_net_pay():
     assert ("pay", "accounts") not in e  # the deposit is the net pay, counted once
     assert e[("accounts", "food")] == 1000.0
     assert e[("accounts", "to cash balances")] == 1712.5
-    out = flows.build(pd.DataFrame(PAY), txns, CATEGORIES)
+    out = flows.build(pd.DataFrame(PAY), txns, LINE_ITEMS)
     g = edges(out, "2026-03", "group")
     assert (g[(gross, "taxes")], g[(gross, "retirement and HSA")], g[(gross, "benefits")]) == (900.0, 400.0, 10.0)
     # each deduction's node lists the stub's own lines, which are not flows
@@ -129,7 +129,7 @@ def test_other_income_savings_splits_and_balancing():
             txn(6, "2019-04-06", -99.0, "food", era="legacy"),
         ]
     )
-    out = flows.build(pd.DataFrame(), txns, CATEGORIES)
+    out = flows.build(pd.DataFrame(), txns, LINE_ITEMS)
     e = edges(out, "2026-04")
     assert e[("interest", "accounts")] == 12.0
     assert e[("accounts", "kids")] == 300.0
@@ -147,7 +147,7 @@ def test_other_income_savings_splits_and_balancing():
 
 def test_years_add_up_their_months():
     txns = frame([txn(1, "2026-01-05", -10.0, "food"), txn(2, "2026-02-05", -15.0, "food")])
-    out = flows.build(pd.DataFrame(), txns, CATEGORIES)
+    out = flows.build(pd.DataFrame(), txns, LINE_ITEMS)
     assert edges(out, "2026")[("accounts", "food")] == 25.0
     assert edges(out, "2026")[("from cash balances", "accounts")] == 25.0
     assert edges(out, "2026 monthly average")[("accounts", "food")] == 12.5  # two months of data
@@ -171,7 +171,7 @@ def ytd_stub(date, person, employer, stub_id, items):
             "person": person,
             "employer": employer,
             "stub_id": stub_id,
-            "line_item": name,
+            "stub_line": name,
             "kind": kind,
             "amount": amount,
             "ytd_amount": ytd,
@@ -211,7 +211,7 @@ def test_year_takes_year_to_date_from_the_last_stub_so_missing_stubs_still_count
         [txn(i, f"2026-{m:02d}-10", 910.0, "pay", payee="ACME INC PAYROLL") for i, m in enumerate(range(1, 11))]
         + [txn(98, "2026-05-15", 40.0, "pay", payee="STATE REFUND"), txn(99, "2026-10-20", -9000.0, "food")]
     )
-    out = flows.build(stubs, txns, CATEGORIES)
+    out = flows.build(stubs, txns, LINE_ITEMS)
     year = edges(out, "2026")
     assert year[("gross pay (sam)", "federal tax")] == 1050.0
     assert year[("gross pay (sam)", "net pay")] == 9550.0  # 10,500 gross, less 1,050 tax, plus the 100 stipend
@@ -238,18 +238,18 @@ def test_year_to_date_restarts_with_a_new_employer_and_partial_years_add_up_stub
     txns = frame(
         [txn(1, "2025-01-05", -1.0, "food"), txn(2, "2025-03-07", 2000.0, "pay"), txn(3, "2025-11-07", 3000.0, "pay")]
     )
-    assert edges(flows.build(stubs, txns, CATEGORIES), "2025")[("gross pay (sam)", "net pay")] == 9000.0
+    assert edges(flows.build(stubs, txns, LINE_ITEMS), "2025")[("gross pay (sam)", "net pay")] == 9000.0
 
     late = frame([txn(2, "2025-03-07", 2000.0, "pay"), txn(3, "2025-11-07", 3000.0, "pay")])
     # the ledger starts in March: January and February's pay in the year-to-date is not in the ledger
-    assert edges(flows.build(stubs, late, CATEGORIES), "2025")[("gross pay (sam)", "net pay")] == 5000.0
+    assert edges(flows.build(stubs, late, LINE_ITEMS), "2025")[("gross pay (sam)", "net pay")] == 5000.0
 
 
 def test_savings_flow_both_ways_and_money_back_nets_over_the_period():
     cats = pd.concat(
         [
-            CATEGORIES,
-            pd.DataFrame([{"category": "misc", "group": "savings"}, {"category": "mortgage", "group": "home"}]),
+            LINE_ITEMS,
+            pd.DataFrame([{"line_item": "misc", "group": "savings"}, {"line_item": "mortgage", "group": "home"}]),
         ]
     )
     txns = frame(
@@ -285,7 +285,7 @@ def test_stock_that_vests_is_its_own_flow_apart_from_the_cash():
         + stub("2026-03-13", "sam", [("Salary", "income", 300.0)])
     )
     txns = frame([txn(1, "2026-03-14", 350.0, "pay", payee="ACME PAYROLL")])
-    out = flows.build(stubs, txns, CATEGORIES)
+    out = flows.build(stubs, txns, LINE_ITEMS)
     e = edges(out, "2026-03")
     assert e[("stock vested (alex)", "stock: withheld for taxes")] == 320.0
     assert e[("stock vested (alex)", "stock: shares kept")] == 680.0
@@ -301,7 +301,7 @@ def test_stock_that_vests_is_its_own_flow_apart_from_the_cash():
     mixed = stub(
         "2026-03-13", "alex", [("Regular Pay", "income", 400.0)] + VEST + [("Stock Offset", "post_tax", 680.0)]
     )
-    m = edges(flows.build(pd.DataFrame(mixed), txns, CATEGORIES), "2026-03")
+    m = edges(flows.build(pd.DataFrame(mixed), txns, LINE_ITEMS), "2026-03")
     assert (
         m[("stock vested (alex)", "stock: shares kept")] == 680.0 and m[("salary and bonus (alex)", "net pay")] == 400.0
     )
@@ -325,7 +325,7 @@ def test_a_year_read_from_year_to_date_takes_the_vests_taxes_off_each_tax():
         ])
     )  # fmt: skip
     txns = frame([txn(1, "2026-01-05", -10.0, "food"), txn(2, "2026-10-10", 344.0, "pay", payee="ACME INC")])
-    year = edges(flows.build(stubs, txns, CATEGORIES), "2026")
+    year = edges(flows.build(stubs, txns, LINE_ITEMS), "2026")
     assert year[("stock vested (alex)", "stock: shares kept")] == 1360.0
     assert year[("stock vested (alex)", "stock: withheld for taxes")] == 640.0  # the vests less the shares kept
     # split between the taxes as the vest stub on file splits its own: 600 federal and 40 Medicare
@@ -335,7 +335,7 @@ def test_a_year_read_from_year_to_date_takes_the_vests_taxes_off_each_tax():
 
 
 def test_a_share_sale_adds_only_its_gain_or_loss_and_the_proceeds_come_from_savings():
-    cats = pd.concat([CATEGORIES, pd.DataFrame([{"category": "misc", "group": "savings"}])])
+    cats = pd.concat([LINE_ITEMS, pd.DataFrame([{"line_item": "misc", "group": "savings"}])])
     # proceeds reach the bank a month after the sales: the gain stays in the month of the sale
     txns = frame([txn(1, "2026-06-02", -40.0, "food"), txn(2, "2026-07-01", 900.0, "misc")])
     sales = pd.DataFrame(
@@ -389,13 +389,13 @@ def test_by_type_a_line_nothing_gives_a_type_is_untyped_once_any_line_has_one():
     ]
     kept = frame(lines).assign(type=["pay", "media", "food"], type_by=["", "merchant", ""])
     spent = lambda df: {t: a for (_, t), a in edges(df, "2026-03", "type").items() if t in ("media", "untyped", "food")}  # noqa: E731
-    assert spent(flows.build(pd.DataFrame(), kept, CATEGORIES)) == {"media": 60.0, "untyped": 40.0}
+    assert spent(flows.build(pd.DataFrame(), kept, LINE_ITEMS)) == {"media": 60.0, "untyped": 40.0}
     # a category that brought money in that month stays itself: it is income, not something bought
     paid_in = pd.concat([kept, frame([txn(4, "2026-03-22", 25.0, "interest")]).assign(type="interest", type_by="")])
-    into = edges(flows.build(pd.DataFrame(), paid_in, CATEGORIES), "2026-03", "type")
-    assert spent(flows.build(pd.DataFrame(), paid_in, CATEGORIES)) == {"media": 60.0, "untyped": 40.0}
+    into = edges(flows.build(pd.DataFrame(), paid_in, LINE_ITEMS), "2026-03", "type")
+    assert spent(flows.build(pd.DataFrame(), paid_in, LINE_ITEMS)) == {"media": 60.0, "untyped": 40.0}
     assert any("interest" in s for s, _ in into)
     # before the household keeps types, each line stands under its own name
     before = kept.assign(type=["pay", "household", "food"], type_by="")
-    by_type = edges(flows.build(pd.DataFrame(), before, CATEGORIES), "2026-03", "type")
+    by_type = edges(flows.build(pd.DataFrame(), before, LINE_ITEMS), "2026-03", "type")
     assert "untyped" not in {t for _, t in by_type} and {t for _, t in by_type} >= {"household", "food"}

@@ -67,7 +67,7 @@ LEDGER = (
             "account_id",
             "amount",
             "payee_raw",
-            "category",
+            "line_item",
             "one_off",
             "note",
             "source",
@@ -80,7 +80,7 @@ LEDGER = (
     Table(
         "txn_corrections",
         ("txn_id", "field", "value", "recorded_at", "reason", "source"),
-        {"field": ("category", "one_off", "note", "split", "void", "owner", "event", "tax_eligible", "type")},
+        {"field": ("line_item", "one_off", "note", "split", "void", "owner", "event", "tax_eligible", "type")},
     ),
     Table("balances", ("as_of", "account_id", "balance", "doc_id")),
     # who a payment service says a payment went to or came from, for naming the bank or card
@@ -105,29 +105,29 @@ LEDGER = (
         ),
         {"kind": ("item", "refund")},
     ),
-    # a person's category for one item an order history or receipt listed (the latest per item wins), so a
+    # a person's Line Item for one item an order history or receipt listed (the latest per item wins), so a
     # line those items explain splits by it
-    Table("item_categories", ("item_id", "category", "recorded_at", "source")),
-    # counts_as: what the category counts as (facts.COUNTS, comma separated); offered: yes when it is a line
+    Table("item_line_items", ("item_id", "line_item", "recorded_at", "source")),
+    # counts_as: what the Line Item counts as (facts.COUNTS, comma separated); offered: yes when it is a line
     # item the views offer first when they ask whose a line was; retired: the day it stopped being used
     Table(
-        "categories",
-        ("category", "group", "priority", "counts_as", "offered", "retired"),
+        "line_items",
+        ("line_item", "group", "priority", "counts_as", "offered", "retired"),
         {"priority": ("high", "medium", "low")},
     ),
     # the types that describe what a line was; one that asks is filed under the line item it is given
     Table("types", ("type", "asks", "removed", "recorded_at")),
-    # what a bank's download or a store's order history calls a kind of spending, and the category that means
-    Table("category_words", ("source", "word", "category", "removed", "recorded_at")),
-    # old category names (the 2017 to 2024 books) and the category each now counts as
-    Table("category_aliases", ("alias", "category", "note")),
-    # a pattern on the payee and the category it means from `effective` on; ask TRUE only pre-fills the
+    # what a bank's download or a store's order history calls a kind of spending, and the Line Item that means
+    Table("line_item_words", ("source", "word", "line_item", "removed", "recorded_at")),
+    # old Line Item names (the 2017 to 2024 books) and the Line Item each now counts as
+    Table("line_item_aliases", ("alias", "line_item", "note")),
+    # a pattern on the payee and the Line Item it means from `effective` on; ask TRUE only pre-fills the
     # guess and still asks about each line (paper checks)
-    Table("payee_rules", ("pattern", "category", "precedence", "effective", "ask"), {"ask": ("TRUE", "FALSE")}),
+    Table("payee_rules", ("pattern", "line_item", "precedence", "effective", "ask"), {"ask": ("TRUE", "FALSE")}),
     # one row per budget line per change (see budget.py); scheduled rows are one-off amounts in their month
     Table(
         "budget_rules",
-        ("line", "effective", "category", "account", "priority", "rule", "amount", "per", "note"),
+        ("line", "effective", "line_item", "account", "priority", "rule", "amount", "per", "note"),
         {
             "rule": (
                 "fixed",
@@ -188,7 +188,7 @@ LEDGER = (
             "person",
             "employer",
             "stub_id",
-            "line_item",
+            "stub_line",
             "kind",
             "amount",
             "ytd_amount",
@@ -282,7 +282,7 @@ LEDGER = (
     # stand, kind interest or principal from the schedule, or escrow with its monthly amount
     Table(
         "loan_parts",
-        ("loan_id", "from_month", "category", "kind", "amount", "recorded_at"),
+        ("loan_id", "from_month", "line_item", "kind", "amount", "recorded_at"),
         {"kind": ("interest", "principal", "escrow", "removed")},
     ),
     # each home: when and for what it was bought (basis_costs: closing costs that add to basis), its loans
@@ -465,7 +465,7 @@ REPORTS = (
             "section",
             "name",
             "group",
-            "under",  # a heading within the group, when it has them: a download's institution
+            "under",  # a heading within the Group, when it has them: a download's institution
             "under_note",  # what is said once under that heading: the file every account of the institution takes
             "item",
             "detail",
@@ -482,8 +482,8 @@ REPORTS = (
     # the receipt exporter's Gmail searches, from the receipt_sender and receipt_subject settings (settings.py)
     Table("receipt_searches", ("store", "senders", "subjects", "search", "run_id")),
     Table("changes_written", ("file_id", "file", "written_at")),
-    Table("monthly_actuals", ("month", "category", "spend", "txn_count", "run_id", "computed_at")),
-    Table("legacy_check", ("month", "category", "legacy", "computed", "diff", "run_id")),
+    Table("monthly_actuals", ("month", "line_item", "spend", "txn_count", "run_id", "computed_at")),
+    Table("legacy_check", ("month", "line_item", "legacy", "computed", "diff", "run_id")),
     Table("tax_check", ("year", "line", "filed", "computed", "diff", "match", "run_id")),
     Table(
         "withholding_backtest",
@@ -704,7 +704,7 @@ REPORTS = (
         "recurring",
         (
             "key",
-            "category",
+            "line_item",
             "cadence",
             "typical",
             "latest",
@@ -716,24 +716,24 @@ REPORTS = (
             "run_id",
         ),
     ),
-    Table("budget_targets", ("month", "line", "category", "account", "priority", "rule", "target", "basis", "run_id")),
-    Table("budget_vs_actual", ("month", "category", "group", "priority", "target", "actual", "remaining", "run_id")),
-    # spending per category per day, every era, for the budget's comparisons of part of a period
-    Table("daily_actuals", ("date", "category", "spend", "one_off", "run_id")),
+    Table("budget_targets", ("month", "line", "line_item", "account", "priority", "rule", "target", "basis", "run_id")),
+    Table("budget_vs_actual", ("month", "line_item", "group", "priority", "target", "actual", "remaining", "run_id")),
+    # spending per Line Item per day, every era, for the budget's comparisons of part of a period
+    Table("daily_actuals", ("date", "line_item", "spend", "one_off", "run_id")),
     # the same spending by what was bought (owners.py), for the lines whose type is not their line item:
-    # spend moved from category to type on a day (the views take it off the one and add it to the other)
-    Table("daily_types", ("date", "category", "type", "spend", "one_off", "run_id")),
+    # spend moved from Line Item to type on a day (the views take it off the one and add it to the other)
+    Table("daily_types", ("date", "line_item", "type", "spend", "one_off", "run_id")),
     # each event with what it cost (owners.event_totals): by_type and by_line_item are JSON {name: amount}
     Table("events", ("event_id", "name", "date", "ends", "lines", "total", "by_type", "by_line_item", "run_id")),
     # the types the household keeps, with what is of each (linetypes.table)
-    Table("types", ("type", "asks", "lines", "total", "categories", "merchants", "run_id")),
+    Table("types", ("type", "asks", "lines", "total", "line_items", "merchants", "run_id")),
     # each merchant seen since review began, how its lines are decided and what was said of it (merchants.table)
     Table(
         "merchants",
         (
             "key",
             "answer",
-            "category",
+            "line_item",
             "filed",
             "owner",
             "lines",
@@ -794,7 +794,7 @@ REPORTS = (
     Table("people", ("person_id", "name", "role", "birth_date", "line_items", "email", "run_id")),
     # each investment account's money in and out each year, by kind (investments.flows)
     Table("investment_flows", ("year", "account_id", "kind", "amount", "rows", "run_id")),
-    Table("sinking_funds", ("month", "line", "category", "set_aside", "spent", "balance", "run_id")),
+    Table("sinking_funds", ("month", "line", "line_item", "set_aside", "spent", "balance", "run_id")),
     # every investment account on each month-end and today: what it held and was worth (valuation.py)
     Table(
         "investment_values",
@@ -1087,7 +1087,7 @@ REPORTS = (
             "year",
             "account_id",
             "payee",
-            "category",
+            "line_item",
             "paid",
             "status",
             "stands",
@@ -1102,7 +1102,7 @@ REPORTS = (
         ),
     ),
     Table("medical_documents", ("txn_id", "kind", "link", "date", "note", "run_id")),
-    # the money that came back in the medical categories (refunds, FSA reimbursements), what was said of each
+    # the money that came back in the medical Line Items (refunds, FSA reimbursements), what was said of each
     # line and when, and what the views need to work a line's standing out again as it is changed
     Table("medical_money_back", ("txn_id", "date", "year", "payee", "amount", "kind", "run_id")),
     Table("medical_history", ("txn_id", "recorded_at", "what", "run_id")),
@@ -1266,15 +1266,15 @@ REPORTS = (
     # by the loan's parts (loan_parts), the mortgage insurance ending by rule
     Table("mortgage_parts", ("month", "loan_id", "part", "kind", "label", "amount", "run_id")),
     # each month's gifts by recipient (giving.py): what was given, and whether the recipient is deductible
-    Table("giving", ("month", "key", "name", "category", "given", "gifts", "deductible", "run_id")),
+    Table("giving", ("month", "key", "name", "line_item", "given", "gifts", "deductible", "run_id")),
     # each gift line's recipient (giving.gift_lines), for the views to list a recipient's gifts
-    Table("gift_lines", ("txn_id", "month", "key", "category", "from_key", "run_id")),
-    # level detail is not a flow: the parts of a category-level node (a pay deduction's own stub lines, what
+    Table("gift_lines", ("txn_id", "month", "key", "line_item", "from_key", "run_id")),
+    # level detail is not a flow: the parts of a Line Item-level node (a pay deduction's own stub lines, what
     # the stock plan's sales brought in)
     Table(
         "flows",
         ("period", "level", "source", "target", "amount", "run_id"),
-        {"level": ("category", "group", "detail", "type")},
+        {"level": ("line_item", "group", "detail", "type")},
     ),
     Table(
         "categorized",
@@ -1286,7 +1286,7 @@ REPORTS = (
             "payee_raw",
             "payee_text",
             "key",
-            "category",
+            "line_item",
             "splits",
             "type",
             "type_splits",
@@ -1317,7 +1317,7 @@ REPORTS = (
         (
             "line",
             "effective",
-            "category",
+            "line_item",
             "account",
             "priority",
             "rule",
@@ -1336,16 +1336,16 @@ REPORTS = (
     # each scheduled amount in force, one per line and date: a new amount on that date replaces it
     Table(
         "editor_scheduled",
-        ("line", "effective", "category", "account", "priority", "rule", "amount", "per", "note", "run_id"),
+        ("line", "effective", "line_item", "account", "priority", "rule", "amount", "per", "note", "run_id"),
     ),
-    Table("editor_payee_rules", ("pattern", "category", "precedence", "effective", "ask", "status", "run_id")),
-    # each category in force; loan names the loan whose payment splits into it (its loan_parts)
+    Table("editor_payee_rules", ("pattern", "line_item", "precedence", "effective", "ask", "status", "run_id")),
+    # each Line Item in force; loan names the loan whose payment splits into it (its loan_parts)
     # use: owned for a type that is filed under who it was for, retired for one no longer used (owners.py),
     # owner for a line item offered first when asking who something was for
     Table(
-        "editor_categories",
+        "editor_line_items",
         (
-            "category",
+            "line_item",
             "group",
             "priority",
             "counts_as",
@@ -1358,7 +1358,7 @@ REPORTS = (
             "run_id",
         ),
     ),
-    Table("editor_aliases", ("alias", "category", "note", "run_id")),
+    Table("editor_aliases", ("alias", "line_item", "note", "run_id")),
     Table("editor_parameters", ("key", "value", "source", "about", "group", "kind", "run_id")),
     Table("editor_parameter_history", ("key", "n", "value", "source", "run_id")),
     Table(
@@ -1385,14 +1385,14 @@ REPORTS = (
     ),
     # every line ascribed to each charge in the Recurring editor, and whether it counts (recurring.charge_history)
     Table("recurring_charges", ("key", "txn_id", "date", "spend", "payee", "counts", "why", "run_id")),
-    Table("budget_checks", ("check", "kind", "about", "category", "label", "detail", "open", "run_id")),
+    Table("budget_checks", ("check", "kind", "about", "line_item", "label", "detail", "open", "run_id")),
     # how each floating target was worked out (budget.target_inputs): the months it averages, for the views
     Table(
         "target_inputs",
         (
             "month",
             "line",
-            "category",
+            "line_item",
             "rule",
             "input",
             "spend",
@@ -1409,7 +1409,7 @@ REPORTS = (
         "subscriptions",
         (
             "key",
-            "category",
+            "line_item",
             "cadence",
             "charges",
             "first",
@@ -1436,7 +1436,7 @@ REPORTS = (
     ),
     # every filed year's return as filed (return_facts), line by line, for the Taxes page's years (taxhistory.py)
     Table("filed_lines", ("year", "form", "order", "line", "key", "label", "value", "run_id")),
-    Table("subscription_months", ("month", "key", "category", "group", "expected", "actual", "name", "run_id")),
+    Table("subscription_months", ("month", "key", "line_item", "group", "expected", "actual", "name", "run_id")),
     Table(
         "editor_subscriptions",
         (
@@ -1448,7 +1448,7 @@ REPORTS = (
             "last",
             "latest",
             "yearly",
-            "category",
+            "line_item",
             "example",
             "note",
             "includes",
@@ -1512,9 +1512,43 @@ def table(tables, name):
 STANDS: dict[str, list[str]] = {"accounts": ["account_id"], "loans": ["loan_id"]}
 REPLACED_BY_KEY: dict[str, list[str]] = {
     **STANDS,
-    "categories": ["category"],
-    "category_aliases": ["alias"],
+    "line_items": ["line_item"],
+    "line_item_aliases": ["alias"],
     "securities": ["symbol"],
+}
+
+
+# 0.82.0 gave the ledger the household's own words: what a transaction is filed to is a Line Item, where the
+# ledger said Line Item. RENAMED_TABLES and RENAMED_COLUMNS say which tabs and headers changed their name
+# ({old tab: new tab}, {tab's new name: {old header: new header}}); sheets.rename_to_schema changes them once,
+# at the start of the first run, and a ledger already renamed is left as it is.
+RENAMED_TABLES: dict[str, str] = {
+    "categories": "line_items",
+    "category_aliases": "line_item_aliases",
+    "category_words": "line_item_words",
+    "item_categories": "item_line_items",
+}
+RENAMED_COLUMNS: dict[str, dict[str, str]] = {
+    name: {"category": "line_item"}
+    for name in (
+        "transactions",
+        "item_line_items",
+        "line_items",
+        "line_item_words",
+        "line_item_aliases",
+        "payee_rules",
+        "budget_rules",
+        "loan_parts",
+    )
+}
+RENAMED_COLUMNS["paystubs"] = {"line_item": "stub_line"}  # a pay stub's own line, which is no Line Item
+# The rows themselves are never rewritten (the ledger is only ever appended to), so a row from before keeps
+# the old word where the word is a value: every read gives the new one (sheets.read_table) and every write
+# uses the new one. {table: {column: {old: new}}}.
+OLD_WORDS: dict[str, dict[str, dict[str, str]]] = {
+    "txn_corrections": {"field": {"category": "line_item"}},
+    "proposal_decisions": {"kind": {"category": "line_item", "category_type": "line_item_type"}},
+    "parameters": {"key": {"hsa_spending_categories": "hsa_spending_line_items"}},
 }
 
 
@@ -1526,7 +1560,7 @@ REPLACED_BY_KEY: dict[str, list[str]] = {
 CARRY = "\x1acarry"
 CARRIED: dict[str, tuple[list[str], tuple[str, ...]]] = {
     "accounts": (["account_id"], ("shown_as", "transfer_payee", "legacy_ids")),
-    "categories": (["category"], ("counts_as", "offered", "retired")),
+    "line_items": (["line_item"], ("counts_as", "offered", "retired")),
     "securities": (["symbol"], ("proxy",)),
     "people": (["person_id"], ("email",)),
     "events": (["event_id"], ("ends",)),

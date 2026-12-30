@@ -115,7 +115,7 @@ def test_a_run_goes_through_every_stage_in_order_with_the_settings(monkeypatch):
     # every line is [elapsed][LEVEL][stage][topic] message
     assert said[0] == f"[0:00][INFO][run][run] r1, household {__version__}"
     assert "[0:00][INFO][legacy_equity][legacy_equity] stage 4 of 6, the old stock plan tabs' vests and sales" in said
-    assert "[0:00][INFO][compute][compute] done in 0:00: legacy check PASS; 0 lines open in review" in said
+    assert "[0:00][INFO][compute][compute] done in 0:00: legacy check PASS; 0 Transactions open in review" in said
     assert "[0:00][INFO][run][summary] 6 of 6 stages done in 0:00" in said
     # the run's own lines, kept for the views, are plain text with their levels, and its table of stages
     assert kept["stage"] == "run" and kept["lines"][0] == "run: r1, household " + __version__

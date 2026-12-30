@@ -3,7 +3,7 @@
 The funds tab (Symbol, Title, ER, Type) becomes `securities`: the symbol, its name, the expense ratio and the
 type as its asset class, with the symbol as its quote unless it can't be one (cash, a name).
 
-An account tab has the date in column A and the account's total in B, then a group of columns per fund: the
+An account tab has the date in column A and the account's total in B, then a Group of columns per fund: the
 fund's symbol (and its type, beside it) in the first row, and in the second what each column holds:
 
   Shares, Val   shares held and their value

@@ -14,21 +14,21 @@ interface Txn {
   date: string;
   account: string;
   payee: string;
-  category: string;
+  line_item: string;
   amount: number;
   split: string; // a split charge's parts ("household -30.00; food -20.00"); "" for a whole one
   items: Item[];
   key: string; // the merchant it is answered under in review ("" in reports from before it)
   note: string; // the line's note in the ledger
   one_off: boolean; // marked one-off: left out of recurring charges and budget averages
-  type: string; // what was bought: the category itself unless the line is asks which budget line
-  typeBy: string; // how it got its type, "" when nothing gives it one (a split part: its line's, or its category)
+  type: string; // what was bought: the Line Item itself unless the line is asks which budget line
+  typeBy: string; // how it got its type, "" when nothing gives it one (a split part: its line's, or its Line Item)
   ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
   event: string; // the id of the event it is tagged with, or ""
   eventName: string; // that event's name (its id when the events tab doesn't list it)
 }
 
-const TXN_COLUMNS = ["date", "account_id", "amount", "payee_raw", "payee_text", "category", "splits", "txn_id"];
+const TXN_COLUMNS = ["date", "account_id", "amount", "payee_raw", "payee_text", "line_item", "splits", "txn_id"];
 
 function columnsAt(values: unknown[][], wanted: string[], tab: string): number[] {
   const header = values[0].map((h) => String(h).trim());
@@ -39,7 +39,7 @@ function columnsAt(values: unknown[][], wanted: string[], tab: string): number[]
   return at;
 }
 
-/** The items column: JSON [[category, name, amount, item_id], ...] (reports before item ids have three), or
+/** The items column: JSON [[line_item, name, amount, item_id], ...] (reports before item ids have three), or
  * nothing (a line no order history explains). */
 function parseItems(text: string): [string, string, number, string][] {
   if (!text) return [];
@@ -56,8 +56,8 @@ function parseItems(text: string): [string, string, number, string][] {
 }
 
 /**
- * Transactions as one row per category: a split charge becomes one row per part. A charge an order history
- * explains carries what it bought, each part only the items in its own category.
+ * Transactions as one row per Line Item: a split charge becomes one row per part. A charge an order history
+ * explains carries what it bought, each part only the items in its own Line Item.
  */
 function parseTransactions(values: unknown[][], happened: unknown[][] = []): Txn[] {
   if (!values.length) return [];
@@ -74,7 +74,7 @@ function parseTransactions(values: unknown[][], happened: unknown[][] = []): Txn
   };
   const out: Txn[] = [];
   for (const v of values.slice(1)) {
-    const [date, account, amount, raw, named, category, splits, id] = at.map((i) => String(v[i] ?? "").trim());
+    const [date, account, amount, raw, named, line_item, splits, id] = at.map((i) => String(v[i] ?? "").trim());
     const bought = parseItems(itemsAt < 0 ? "" : String(v[itemsAt] ?? "").trim());
     const itemsIn = (c: string | null): Item[] =>
       bought.filter((i) => c === null || i[0] === c).map((i) => ({ name: i[1], amount: i[2] }));
@@ -100,10 +100,10 @@ function parseTransactions(values: unknown[][], happened: unknown[][] = []): Txn
         const part = piece.slice(0, cut);
         const kind = kinds[n] && kinds[n].lastIndexOf(" ") > 0 ? kinds[n].slice(0, kinds[n].lastIndexOf(" ")) : part;
         // an order's items are filed by what they are, so a part's items are its type's
-        const how = kind !== part ? "category" : base.typeBy;
+        const how = kind !== part ? "line_item" : base.typeBy;
         out.push({
           ...base,
-          category: part,
+          line_item: part,
           type: kind,
           typeBy: how,
           amount: Number(piece.slice(cut + 1)) || 0,
@@ -111,33 +111,33 @@ function parseTransactions(values: unknown[][], happened: unknown[][] = []): Txn
         });
       });
     } else {
-      out.push({ ...base, category, type: optional(v, "type") || category, amount: Number(amount) || 0, items: itemsIn(null) });
+      out.push({ ...base, line_item, type: optional(v, "type") || line_item, amount: Number(amount) || 0, items: itemsIn(null) });
     }
   }
   return out;
 }
 
-/** A period's transactions in these categories, from its first day through `through` ("" for its last). */
-function transactionsFor(txns: Txn[], period: string, categories: string[], through = ""): Txn[] {
+/** A period's transactions in these Line Items, from its first day through `through` ("" for its last). */
+function transactionsFor(txns: Txn[], period: string, line_items: string[], through = ""): Txn[] {
   const [from, end] = periodDays(period);
-  return linesBetween(txns, from, through || end, categories);
+  return linesBetween(txns, from, through || end, line_items);
 }
 
-/** The lines of these categories from one day to another, both included: the most spent first. */
-function linesBetween(txns: Txn[], from: string, to: string, categories: string[], types: string[] = []): Txn[] {
-  const wanted = new Set(categories);
+/** The lines of these Line Items from one day to another, both included: the most spent first. */
+function linesBetween(txns: Txn[], from: string, to: string, line_items: string[], types: string[] = []): Txn[] {
+  const wanted = new Set(line_items);
   const kinds = new Set(types); // lines by what was bought, whoever they are filed under
   // "untyped" asks for the lines nothing gives a type, once any line has one (flows.UNTYPED)
   const untyped = kinds.has("untyped") && txns.some((t) => t.typeBy);
   return txns
-    .filter((t) => (wanted.has(t.category) || kinds.has(t.type) || (untyped && !t.typeBy)) && t.date >= from && t.date <= to)
+    .filter((t) => (wanted.has(t.line_item) || kinds.has(t.type) || (untyped && !t.typeBy)) && t.date >= from && t.date <= to)
     .sort((a, b) => a.amount - b.amount || b.date.localeCompare(a.date));
 }
 
-/** The categories of these groups (editor_categories: category, group), for a group's lines. */
-function categoriesOf(values: unknown[][], groups: string[]): string[] {
+/** The Line Items of these Groups (editor_line_items: line_item, group), for a Group's lines. */
+function lineItemsIn(values: unknown[][], groups: string[]): string[] {
   if (!values.length || !groups.length) return [];
-  const [c, g] = columnsAt(values, ["category", "group"], "editor_categories");
+  const [c, g] = columnsAt(values, ["line_item", "group"], "editor_line_items");
   const wanted = new Set(groups);
   return values
     .slice(1)
@@ -154,9 +154,9 @@ interface Line {
   payee: string; // the name an explanation gave it, else the bank's
   payeeRaw: string;
   amount: number; // the whole line, signed as the ledger has it (money out is negative)
-  category: string;
+  line_item: string;
   parts: [string, number][]; // a split's parts, signed; [] for a whole line
-  items: { category: string; name: string; amount: number; id: string }[]; // id "" in reports before item ids
+  items: { line_item: string; name: string; amount: number; id: string }[]; // id "" in reports before item ids
   decidedBy: string;
   status: string;
   note: string;
@@ -167,13 +167,13 @@ interface Line {
   recurringCounts: boolean;
   source: string; // how the line was read (csv, ofx, pdf, hand)
   doc: string; // the file it came from, in the record store
-  type: string; // what was bought (a split line's biggest part): the category unless the line is filed under an owner
+  type: string; // what was bought (a split line's biggest part): the Line Item unless the line is filed under an owner
   // a split's parts as its split is written: by type, a part that names its own owner as type@owner
   typeParts: [string, number][];
   owner: string; // who a person said the line was for, "" when no one has
   ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
   event: string; // the id of the event it is tagged with, "" for none
-  typeBy: string; // how it got its type: you, merchant, category, asked, or "" when it is untyped (linetypes.py)
+  typeBy: string; // how it got its type: you, merchant, Line Item, asked, or "" when it is untyped (linetypes.py)
   taxUse: string; // the tax figure its type feeds when lines of it are asked whether they count ("care"), else ""
   taxEligible: string; // yes, no or "" (no one has said), the answer in force (taxuse.py)
   taxEligibleBy: string; // whose answer that is: you (this line's own) or merchant
@@ -204,7 +204,7 @@ function findLine(values: unknown[][], id: string): Line | null {
     return [kind !== p[0] && p[0] !== owner ? `${kind}@${p[0]}` : kind, p[1]] as [string, number];
   });
   return {
-    type: col("type") || col("category"),
+    type: col("type") || col("line_item"),
     typeParts,
     owner,
     ownerBy: col("owner_by"),
@@ -219,9 +219,9 @@ function findLine(values: unknown[][], id: string): Line | null {
     payee: col("payee_text") || col("payee_raw"),
     payeeRaw: col("payee_raw"),
     amount: Number(col("amount")) || 0,
-    category: col("category"),
+    line_item: col("line_item"),
     parts,
-    items: parseItems(col("items")).map((i) => ({ category: i[0], name: i[1], amount: i[2], id: i[3] })),
+    items: parseItems(col("items")).map((i) => ({ line_item: i[0], name: i[1], amount: i[2], id: i[3] })),
     decidedBy: col("decided_by"),
     status: col("status"),
     note: col("note"),
@@ -277,7 +277,7 @@ function reviewLines(values: unknown[][], key: string, skip: string[] = [], who 
 
 // Where the money went, Search: every line compute categorized (since the ledger's own downloads; the old
 // workbooks' lines are not in Reports), with what each says about it. The bank's fields (date, account, amount,
-// its text, the line's id, the file it came from) are the record and never change; category, split, note,
+// its text, the line's id, the file it came from) are the record and never change; Line Item, split, note,
 // one-off and the recurring charge it counts toward are what can be corrected (a line edit, or a recurring one).
 interface SearchLine {
   id: string;
@@ -286,7 +286,7 @@ interface SearchLine {
   payee: string; // the name an explanation gave it, else the bank's text
   raw: string; // the bank's text, as downloaded
   amount: number; // signed as the ledger has it: money out is negative
-  category: string;
+  line_item: string;
   split: string; // a split's parts ("household -30.00; food -20.00"), "" for a whole line
   items: string; // what an order history says it bought, the names joined
   key: string; // the merchant it is answered under
@@ -299,9 +299,9 @@ interface SearchLine {
   recurringCounts: boolean; // whether it counts toward that charge's price and cadence
   source: string; // how it was read (csv, ofx, pdf, hand)
   doc: string; // the file it came from, in the record store
-  type: string; // what was bought: the category unless the line is asks which budget line
+  type: string; // what was bought: the Line Item unless the line is asks which budget line
   typeSplit: string; // a split's parts by type, in the order of split
-  typeBy: string; // how it got its type: you, merchant, category, asked, or "" when it is untyped
+  typeBy: string; // how it got its type: you, merchant, Line Item, asked, or "" when it is untyped
   ownerBy: string; // how its owner was found: "" (it is its own line item), you, merchant, default or ask
   needsOwner: boolean; // of an owned type with no owner yet: open in review, though what it is has been decided
   event: string; // the name of the event it is tagged with, "" for none
@@ -343,8 +343,8 @@ function eventRows(values: unknown[][]): EventRow[] {
 
 interface SearchPage {
   lines: SearchLine[];
-  groups: Record<string, string>; // category -> group
-  categories: string[];
+  groups: Record<string, string>; // Line Item -> Group
+  line_items: string[];
   events: EventRow[];
   charges: { key: string; name: string }[]; // the recurring charges you track, to count a line with
   ascribed: boolean; // false for a Reports tab from before lines carried their recurring charge and source
@@ -365,7 +365,7 @@ function searchRows(values: unknown[][]): Record<string, string>[] {
 
 function searchPage(
   categorized: unknown[][],
-  categories: unknown[][],
+  line_items: unknown[][],
   subscriptions: unknown[][],
   happened: unknown[][] = [],
 ): SearchPage {
@@ -386,7 +386,7 @@ function searchPage(
       payee: r.payee_text || r.payee_raw || "",
       raw: r.payee_raw || "",
       amount: Number(r.amount) || 0,
-      category: r.category || "",
+      line_item: r.line_item || "",
       split: r.splits || "",
       items,
       key: r.key || "",
@@ -399,7 +399,7 @@ function searchPage(
       recurringCounts: r.recurring_counts === "yes",
       source: r.source || "",
       doc: r.doc_id || "",
-      type: r.type || r.category || "",
+      type: r.type || r.line_item || "",
       typeSplit: r.type_splits || r.splits || "",
       typeBy: r.type_by || "",
       ownerBy: r.owner_by || "",
@@ -411,29 +411,29 @@ function searchPage(
   lines.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? -1 : 1));
   const groups: Record<string, string> = {};
   const names: string[] = [];
-  searchRows(categories).forEach((c) => {
-    if (!c.category) return;
-    groups[c.category] = c.group || "";
-    names.push(c.category);
+  searchRows(line_items).forEach((c) => {
+    if (!c.line_item) return;
+    groups[c.line_item] = c.group || "";
+    names.push(c.line_item);
   });
   const charges = searchRows(subscriptions)
     .filter((s) => s.key)
     .map((s) => ({ key: s.key, name: s.name || s.key }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const header = (categorized[0] || []).map((h) => String(h).trim());
-  return { lines, groups, categories: names.sort(), events, charges, ascribed: header.indexOf("recurring") >= 0 };
+  return { lines, groups, line_items: names.sort(), events, charges, ascribed: header.indexOf("recurring") >= 0 };
 }
 
 /** The tables the answers about lines are made from, as Reports has them (a header, then a row per record). */
 interface LineTables {
   categorized: unknown[][];
   events: unknown[][];
-  editor_categories: unknown[][];
+  editor_line_items: unknown[][];
   subscriptions: unknown[][];
 }
 
 // (var, as the other names the server and the page share: a global of the script whichever file asks for it)
-var LINE_TABLES = ["categorized", "events", "editor_categories", "subscriptions"];
+var LINE_TABLES = ["categorized", "events", "editor_line_items", "subscriptions"];
 
 /**
  * What each reader of lines answers, from the tables. The server's readers and the page's memory both ask here:
@@ -442,18 +442,18 @@ var LINE_TABLES = ["categorized", "events", "editor_categories", "subscriptions"
  * says so.
  */
 var LINE_ANSWERS = {
-  getSearch: (t: LineTables): SearchPage => searchPage(t.categorized, t.editor_categories, t.subscriptions, t.events),
+  getSearch: (t: LineTables): SearchPage => searchPage(t.categorized, t.editor_line_items, t.subscriptions, t.events),
   getTransaction: (t: LineTables, id: string): Line | null => findLine(linesOrSay(t), String(id || "").trim()),
   getReviewLines: (t: LineTables, key: string, who?: boolean): ReviewLine[] =>
     reviewLines(linesOrSay(t), String(key || "").trim(), [], !!who),
-  getTransactions: (t: LineTables, period: string, categories: string[], through?: string): Txn[] =>
-    transactionsFor(parseTransactions(linesOrSay(t)), period, categories, through || ""),
-  getLines: (t: LineTables, from: string, to: string, categories: string[], groups: string[], types?: string[]): Txn[] =>
+  getTransactions: (t: LineTables, period: string, line_items: string[], through?: string): Txn[] =>
+    transactionsFor(parseTransactions(linesOrSay(t)), period, line_items, through || ""),
+  getLines: (t: LineTables, from: string, to: string, line_items: string[], groups: string[], types?: string[]): Txn[] =>
     linesBetween(
       parseTransactions(t.categorized, t.events),
       from,
       to,
-      categories.concat(categoriesOf(t.editor_categories, groups)),
+      line_items.concat(lineItemsIn(t.editor_line_items, groups)),
       types || [],
     ),
 };

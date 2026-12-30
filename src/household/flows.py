@@ -13,7 +13,7 @@ stubs missing still shows the whole year's pay, taxes and deductions up to its
 last stub. A stub without year-to-date amounts, or a year the ledger starts
 partway through, falls back to adding up the stubs.
 
-Pay deposits (category pay) that the stubs' net pay does not account for (a
+Pay deposits (Line Item pay) that the stubs' net pay does not account for (a
 missing stub) flow into accounts as "pay without a stub (person)". A deposit
 is a person's when it names one of their stubs' employers (the first word of
 the employer's name); a pay deposit naming no employer on the stubs is "pay
@@ -31,17 +31,17 @@ year read from year-to-date amounts takes the vest's lines by their names on
 those stubs, and the taxes withheld in shares as the vest less the shares kept.
 What the plan's sales brought in (equity_sales, by sale date) is a "detail"
 row, SOLD to PROCEEDS: the cash a sale sends to the bank arrives as any money
-from savings does, on the day and in the category the bank line has.
+from savings does, on the day and in the Line Item the bank line has.
 
-Every other category comes from the ledger's transactions (categorize.
-actual_rows, so a split charge counts in each of its categories), netted over
+Every other Line Item comes from the ledger's transactions (categorize.
+actual_rows, so a split charge counts in each of its Line Items), netted over
 the period, so money back in one month offsets spending in another:
-  income group (other than pay)  money in: category -> accounts ("other income")
-  savings group                  money out: accounts -> category (a 529, the
-                                 brokerage); money in: "from savings: category"
+  income Group (other than pay)  money in: Line Item -> accounts ("other income")
+  savings Group                  money out: accounts -> Line Item (a 529, the
+                                 brokerage); money in: "from savings: Line Item"
                                  -> accounts (shares sold, a withdrawal)
-  everything else                money out: accounts -> category; money in, when
-                                 more came back than went out: "category (money
+  everything else                money out: accounts -> Line Item; money in, when
+                                 more came back than went out: "Line Item (money
                                  back)" -> accounts
 Transfers between the household's own accounts are not flows. Selling shares
 is drawing on savings, not income: the shares were income when they vested, at
@@ -56,8 +56,8 @@ Each period is balanced: when more went out of accounts than came in, the
 difference came from cash already in the accounts ("from cash balances"); when
 less, it stayed there ("to cash balances").
 
-Rows come at two levels: "category" (every tax line, deduction and category)
-and "group" (taxes, deductions and the category groups from the categories
+Rows come at two levels: "line_item" (every tax line, deduction and Line Item)
+and "group" (taxes, deductions and the Line Item Groups from the Line Items
 table), for the same periods: every month with ledger transactions, every
 calendar year made of those months, and each year's monthly average (the
 year's flows divided by the months it has data for, so a partial year
@@ -83,7 +83,7 @@ PAY_LINE = "pay_line:"  # pay_line:<a deduction's name, lower case, other charac
 SAVED = re.compile(r"401|403|457|\bhsa\b|\broth\b|retire|pension|\btsp\b|\bira\b|\bespp\b", re.I)
 PLANS = (("401", "401(k)"), ("403", "403(b)"), ("457", "457"), ("hsa", "HSA"))
 DETAIL = "detail"
-TYPE = "type"  # the category level with each line under what was bought, not who it was for
+TYPE = "type"  # the Line Item level with each line under what was bought, not who it was for
 UNTYPED = "untyped"  # the type level's node for every line nothing gives a type
 NO_STUB = "pay without a stub"
 GAINS, GAINS_KEPT = "capital gains", "capital gains (to savings)"
@@ -104,10 +104,10 @@ def line_kinds(household):
     return out
 
 
-def deduction_node(line_item, kind, person, kinds=None):
+def deduction_node(stub_line, kind, person, kinds=None):
     """(node, group) for a deduction on a pay stub: a saving, named for its plan and how it is taxed so a
     plan's lines are one node, or a benefit under the stub's own name."""
-    name = " ".join(str(line_item).split())
+    name = " ".join(str(stub_line).split())
     said = (kinds or {}).get(slug(name))
     if not (said == SAVING if said else SAVED.search(name)):
         return f"{BENEFIT}: {name}", BENEFITS
@@ -120,8 +120,8 @@ def deduction_node(line_item, kind, person, kinds=None):
     return f"{SAVING}: {plan} {taxed} ({person})", RETIREMENT
 
 
-def tax_node(line_item):
-    name = str(line_item).lower()
+def tax_node(stub_line):
+    name = str(stub_line).lower()
     if "social" in name or name.strip() in ("ss", "oasdi") or "oasdi" in name:
         return "social security"
     if "medicare" in name or name.strip() in ("med", "medi"):
@@ -139,8 +139,8 @@ def _periods(month):
     return [month, month[:4], f"{month[:4]} {AVERAGE}"]
 
 
-def is_offset(kind, line_item):
-    return kind == "post_tax" and "offset" in str(line_item).lower()
+def is_offset(kind, stub_line):
+    return kind == "post_tax" and "offset" in str(stub_line).lower()
 
 
 def pay_node(person, stock):
@@ -156,11 +156,11 @@ def _pay_flows(period, person, node, income, taxes, deductions, rows, kinds=None
         if amount > 0:
             rows.append((period, node, tax, amount, node, TAXES, None, None))
             out += amount
-    for kind, line_item, amount in deductions:
+    for kind, stub_line, amount in deductions:
         if amount > 0:
-            target, group = deduction_node(line_item, kind, person, kinds)
+            target, group = deduction_node(stub_line, kind, person, kinds)
             taxed = "pre-tax" if kind == "pre_tax" else "post-tax"
-            rows.append((period, node, target, amount, node, group, target, f"{line_item} ({person}, {taxed})"))
+            rows.append((period, node, target, amount, node, group, target, f"{stub_line} ({person}, {taxed})"))
             out += amount
         elif amount < 0:  # a reimbursement paid with the check adds to it
             income -= amount
@@ -184,9 +184,9 @@ def _lines(g):
     """(income, {tax node: amount}, [(kind, line item, amount)]) of some stub lines, the offset left out."""
     income = float(g.loc[g["kind"] == "income", "amount"].sum())
     tax = g[g["kind"] == "tax"]
-    taxes = tax.groupby(tax["line_item"].map(tax_node))["amount"].sum().to_dict()
+    taxes = tax.groupby(tax["stub_line"].map(tax_node))["amount"].sum().to_dict()
     taken = g[g["kind"].isin(["pre_tax", "post_tax"]) & ~g["offset"]]
-    taken = taken.groupby(["kind", "line_item"], as_index=False)["amount"].sum()
+    taken = taken.groupby(["kind", "stub_line"], as_index=False)["amount"].sum()
     return income, taxes, list(taken.itertuples(index=False, name=None))
 
 
@@ -205,7 +205,7 @@ def _stubs(paystubs):
     stubs["stub"] = named.where(
         named != "", stubs["person"].astype(str) + stubs["pay_date"] + stubs["employer"].astype(str)
     )
-    stubs["offset"] = [is_offset(k, n) for k, n in zip(stubs["kind"], stubs["line_item"])]
+    stubs["offset"] = [is_offset(k, n) for k, n in zip(stubs["kind"], stubs["stub_line"])]
     # a vest's own stub is the one whose offset line holds an amount (other stubs carry it for the year to date)
     stubs["vest"] = stubs["stub"].isin(set(stubs.loc[stubs["offset"] & (stubs["amount"] > 0), "stub"]))
     return stubs
@@ -241,10 +241,10 @@ def year_lines(stubs):
     """A person's lines for one year at one employer: each line's year-to-date amount on the last stub
     that carries it, or, when any line lacks a year-to-date amount, the sum of the year's stubs."""
     if stubs["ytd"].isna().any():
-        return stubs.groupby(["kind", "line_item"], as_index=False)["amount"].sum()
+        return stubs.groupby(["kind", "stub_line"], as_index=False)["amount"].sum()
     s = stubs.assign(size=stubs["ytd"].abs()).sort_values(["pay_date", "size"])
-    last = s.groupby(["kind", "line_item"], as_index=False).last()
-    return last[["kind", "line_item"]].assign(amount=last["ytd"])
+    last = s.groupby(["kind", "stub_line"], as_index=False).last()
+    return last[["kind", "stub_line"]].assign(amount=last["ytd"])
 
 
 def _year_flows(paystubs, months, kinds=None):
@@ -262,12 +262,12 @@ def _year_flows(paystubs, months, kinds=None):
         if year in whole:
             lines = pd.concat([year_lines(e) for _, e in g.groupby("employer")], ignore_index=True)
         else:
-            lines = g.groupby(["kind", "line_item"], as_index=False)["amount"].sum()
-        lines = lines.assign(offset=[is_offset(k, n) for k, n in zip(lines["kind"], lines["line_item"])])
+            lines = g.groupby(["kind", "stub_line"], as_index=False)["amount"].sum()
+        lines = lines.assign(offset=[is_offset(k, n) for k, n in zip(lines["kind"], lines["stub_line"])])
         income, taxes, taken = _lines(lines)
         # the vest's lines by the names they have on its own stubs: its value, and the shares kept
-        names = set(vest.loc[(vest["kind"] == "income") & (vest["amount"] != 0), "line_item"])
-        vested = float(lines.loc[(lines["kind"] == "income") & lines["line_item"].isin(names), "amount"].sum())
+        names = set(vest.loc[(vest["kind"] == "income") & (vest["amount"] != 0), "stub_line"])
+        vested = float(lines.loc[(lines["kind"] == "income") & lines["stub_line"].isin(names), "amount"].sum())
         kept = min(float(lines.loc[lines["offset"], "amount"].sum()), vested)
         if vested > 0:
             _stock_flows(year, person, vested, kept, rows)
@@ -344,28 +344,28 @@ def _gain_flows(equity_sales, months):
     return out[0], out[1]
 
 
-def _category_flows(by_period, groups):
-    """Flow rows (period, source, target, amount, group source, group target) for each category's net."""
+def _line_item_flows(by_period, groups):
+    """Flow rows (period, source, target, amount, Group source, Group target) for each Line Item's net."""
     rows = []
-    for period, category, amount in by_period[["period", "category", "amount"]].itertuples(index=False):
-        group = groups.get(category) or category
+    for period, line_item, amount in by_period[["period", "line_item", "amount"]].itertuples(index=False):
+        group = groups.get(line_item) or line_item
         if abs(amount) < 0.005:
             continue
         if group == "income":
             if amount > 0:
-                rows.append((period, category, ACCOUNTS, amount, OTHER_INCOME, ACCOUNTS))
+                rows.append((period, line_item, ACCOUNTS, amount, OTHER_INCOME, ACCOUNTS))
             else:
-                rows.append((period, ACCOUNTS, category, -amount, ACCOUNTS, OTHER_INCOME))
+                rows.append((period, ACCOUNTS, line_item, -amount, ACCOUNTS, OTHER_INCOME))
         elif amount < 0:
-            rows.append((period, ACCOUNTS, category, -amount, ACCOUNTS, group))
+            rows.append((period, ACCOUNTS, line_item, -amount, ACCOUNTS, group))
         elif group == SAVINGS:
-            rows.append((period, f"{FROM_SAVINGS}: {category}", ACCOUNTS, amount, FROM_SAVINGS, ACCOUNTS))
+            rows.append((period, f"{FROM_SAVINGS}: {line_item}", ACCOUNTS, amount, FROM_SAVINGS, ACCOUNTS))
         else:
-            rows.append((period, f"{category} ({MONEY_BACK})", ACCOUNTS, amount, MONEY_BACK, ACCOUNTS))
+            rows.append((period, f"{line_item} ({MONEY_BACK})", ACCOUNTS, amount, MONEY_BACK, ACCOUNTS))
     return rows
 
 
-def build(paystubs, categorized, categories, equity_sales=None, kinds=None):
+def build(paystubs, categorized, line_items, equity_sales=None, kinds=None):
     """The flows table: one row per period, level, source and target. kinds is line_kinds' answer: the deductions
     a setting says are a benefit or a saving."""
     from .categorize import actual_rows
@@ -376,16 +376,16 @@ def build(paystubs, categorized, categories, equity_sales=None, kinds=None):
     txns["month"] = txns["date"].astype(str).str[:7]
     months = sorted(set(txns["month"]) - {""})
     groups = (
-        dict(zip(categories["category"].astype(str).str.strip(), categories["group"].astype(str).str.strip()))
-        if categories is not None and not categories.empty
+        dict(zip(line_items["line_item"].astype(str).str.strip(), line_items["group"].astype(str).str.strip()))
+        if line_items is not None and not line_items.empty
         else {}
     )
 
     if not months:
         return pd.DataFrame(columns=COLUMNS)
     months_in_year = pd.Series([m[:4] for m in months]).value_counts().to_dict()
-    txns = txns[~txns["category"].astype(str).str.strip().isin(["", "transfer"])]
-    pay = txns[txns["category"].astype(str).str.strip() == "pay"]
+    txns = txns[~txns["line_item"].astype(str).str.strip().isin(["", "transfer"])]
+    pay = txns[txns["line_item"].astype(str).str.strip() == "pay"]
     pay = pay.assign(person=_whose(pay, payers(paystubs)), year=pay["month"].str[:4])
     month_rows, month_net = _stub_flows(paystubs, set(months), kinds)
     year_rows, year_net = _year_flows(paystubs, set(months), kinds)
@@ -394,18 +394,18 @@ def build(paystubs, categorized, categories, equity_sales=None, kinds=None):
     month_gains, year_gains = _gain_flows(equity_sales, set(months))
     month_rows += month_gains
     year_rows += year_gains
-    signed = txns[txns["category"].astype(str).str.strip() != "pay"]
-    kind = signed["type"].astype(str).str.strip() if "type" in signed else signed["category"]
+    signed = txns[txns["line_item"].astype(str).str.strip() != "pay"]
+    kind = signed["type"].astype(str).str.strip() if "type" in signed else signed["line_item"]
     # the same spending by what was bought: a line filed under who it was for counts under its type (owners.py)
-    by_type = signed.assign(category=kind.where(kind != "", signed["category"]))
+    by_type = signed.assign(line_item=kind.where(kind != "", signed["line_item"]))
     # once the household keeps types, what nothing gives a type is one node there (UNTYPED): the spending of each
-    # category its lines are filed under, as the category level has it, so the two levels spend the same in any
-    # period. What such a category brought in stays its own, as money back or income.
+    # Line Item its lines are filed under, as the Line Item level has it, so the two levels spend the same in any
+    # period. What such a Line Item brought in stays its own, as money back or income.
     said = signed["type_by"].astype(str).str.strip() if "type_by" in signed else None
     typed = said is not None and (said != "").any()
-    loose = set(signed.loc[said == "", "category"].astype(str).str.strip()) if typed else set()
-    by_type = by_type.groupby(["month", "category"], as_index=False)["amount"].sum()
-    signed = signed.groupby(["month", "category"], as_index=False)["amount"].sum()
+    loose = set(signed.loc[said == "", "line_item"].astype(str).str.strip()) if typed else set()
+    by_type = by_type.groupby(["month", "line_item"], as_index=False)["amount"].sum()
+    signed = signed.groupby(["month", "line_item"], as_index=False)["amount"].sum()
 
     cols = ["month", "source", "target", "amount", "gsource", "gtarget"]
     parts = cols + ["dsource", "dtarget"]  # a pay row's detail: the stub's own line under its node
@@ -416,15 +416,15 @@ def build(paystubs, categorized, categories, equity_sales=None, kinds=None):
     pay_detail = {0: padded(month_rows), 1: padded(year_rows)}
     out = []
     for level, src, dst, spent in (
-        ("category", "source", "target", signed),
+        ("line_item", "source", "target", signed),
         ("group", "gsource", "gtarget", signed),
         (TYPE, "source", "target", by_type),
         (DETAIL, "dsource", "dtarget", signed),
     ):
         for period_kind in (0, 1, 2):
             by_period = spent.assign(period=spent["month"].map(lambda m, k=period_kind: _periods(m)[min(k, 1)]))
-            by_period = by_period.groupby(["period", "category"], as_index=False)["amount"].sum()
-            detail = pd.DataFrame(_category_flows(by_period, groups) if level != DETAIL else [], columns=cols)
+            by_period = by_period.groupby(["period", "line_item"], as_index=False)["amount"].sum()
+            detail = pd.DataFrame(_line_item_flows(by_period, groups) if level != DETAIL else [], columns=cols)
             if level == TYPE and loose:
                 detail.loc[(detail["source"] == ACCOUNTS) & detail["target"].isin(loose), "target"] = UNTYPED
             d = pd.concat([detail, pay_detail[min(period_kind, 1)]], ignore_index=True)

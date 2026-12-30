@@ -37,7 +37,7 @@ const page = new Function(
 const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, "..", "..", "..", "tests", "fixtures", name), "utf8"));
 const inHand = (edits: Record<string, string>[], saved: boolean): EditInHand[] => edits.map((edit) => ({ edit, saved }));
 
-test("medical: the page works the lines and sums out after the edits as the engine does, from the fixture both check", () => {
+test("medical: the page works the Transactions and sums out after the edits as the engine does, from the fixture both check", () => {
   // tests/fixtures/medical_after_edits.json: written and checked by tests/test_after_edits.py
   const doc = fixture("medical_after_edits.json");
   const before = page.medicalPage(doc.before),
@@ -57,7 +57,7 @@ test("medical: the page works the lines and sums out after the edits as the engi
     papers: l.papers.map((p) => p.kind + " " + p.link).sort(),
   });
   assert.deepEqual(got.page.lines.filter((l) => got.gone[l.txn] === undefined).map(line), want.lines.map(line));
-  assert.deepEqual(got.gone, { m6: "food" }); // moved to a category that is not medical: it leaves the sums
+  assert.deepEqual(got.gone, { m6: "food" }); // moved to a Line Item that is not medical: it leaves the sums
   // each year's sums, and the total (a year left with nothing is no row in the engine's table)
   const any = (y: MedicalYear) => Object.values(y).some((v) => typeof v === "number" && v !== 0);
   assert.deepEqual(got.page.years.filter(any), want.years.filter(any));
@@ -206,12 +206,19 @@ test("a saved order puts the tabs it names first and leaves the rest as built", 
   assert.deepEqual(page.orderKeys(""), []);
 });
 
-test("merchants: an answer changed, a key merged or split off shows at once, most lines first", () => {
-  const row = (key: string, more: Record<string, string>) => ({ key, answer: "", category: "", lines: "0", total: "0", ...more });
+test("merchants: an answer changed, a key merged or split off shows at once, most Transactions first", () => {
+  const row = (key: string, more: Record<string, string>) => ({
+    key,
+    answer: "",
+    line_item: "",
+    lines: "0",
+    total: "0",
+    ...more,
+  });
   const ran = [
     row("ACME GROCER", {
       answer: "every",
-      category: "food",
+      line_item: "food",
       lines: "40",
       total: "-900",
       first: "2001-01-05",
@@ -220,7 +227,7 @@ test("merchants: an answer changed, a key merged or split off shows at once, mos
     }),
     row("QUILL & INK", {
       answer: "ask",
-      category: "hobby",
+      line_item: "hobby",
       lines: "6",
       total: "-60",
       first: "2001-02-01",
@@ -241,19 +248,19 @@ test("merchants: an answer changed, a key merged or split off shows at once, mos
     ran,
     inHand(
       [
-        { kind: "merchant", key: "ACME GROCER", answer: "ask" }, // asked line by line: the category stays as the guess
-        { kind: "merchant", key: "QUILL & INK", answer: "every", category: "gifts", sweep: "TRUE" },
+        { kind: "merchant", key: "ACME GROCER", answer: "ask" }, // asked line by line: the Line Item stays as the guess
+        { kind: "merchant", key: "QUILL & INK", answer: "every", line_item: "gifts", sweep: "TRUE" },
         { kind: "owner", key: "quill & ink", owner: "Kids" },
         { kind: "merchant_merge", key: "WILLOW ST", same_as: "QUILL & INK" },
         { kind: "merchant_merge", key: "QUILLINK ONLINE", same_as: "" },
-        { kind: "payee", key: "PAGE TURNER BOOKS", category: "media" },
+        { kind: "payee", key: "PAGE TURNER BOOKS", line_item: "media" },
         { kind: "merchant_type", key: "ACME GROCER", type: "food" },
       ],
       false,
     ),
   );
   assert.deepEqual(
-    got.map((m) => [m.key, m.answer, m.category, m.owner, m.lines, m.total, m.first, m.merged.join("+"), m.unrun]),
+    got.map((m) => [m.key, m.answer, m.line_item, m.owner, m.lines, m.total, m.first, m.merged.join("+"), m.unrun]),
     [
       ["ACME GROCER", "ask", "food", "", 40, -900, "2001-01-05", "", "staged"],
       ["QUILL & INK", "every", "gifts", "kids", 8, -80, "2001-01-01", "WILLOW ST", "staged"],
@@ -263,7 +270,7 @@ test("merchants: an answer changed, a key merged or split off shows at once, mos
   );
   assert.equal(got[0].type, "food"); // what its lines are said to be
   const none = page.merchantsAfter(ran, inHand([{ kind: "merchant", key: "ACME GROCER", answer: "none" }], true))[0];
-  assert.deepEqual([none.answer, none.category, none.unrun], ["", "", "saved"]);
+  assert.deepEqual([none.answer, none.line_item, none.unrun], ["", "", "saved"]);
 });
 
 test("people: one added, changed or removed shows at once, adults first and then the oldest", () => {
@@ -308,7 +315,7 @@ test("people: one added, changed or removed shows at once, adults first and then
   assert.equal(page.ageOn("", "2014-02-03"), null);
 });
 
-test("events: one added, renamed or removed shows at once, and lines tagged since the last run are counted apart", () => {
+test("events: one added, renamed or removed shows at once, and Transactions tagged since the last run are counted apart", () => {
   const ran = [
     { id: "lake", name: "Lake", date: "2026-07-04", lines: 3, total: 300, byType: [], byLineItem: [] },
     { id: "fair", name: "Fair", date: "2026-08-01", lines: 1, total: 20, byType: [], byLineItem: [] },
@@ -361,7 +368,7 @@ test("events: one added, renamed or removed shows at once, and lines tagged sinc
   );
 });
 
-test("events: an event spans its first day to its last, and a line dated inside the span is no distance from it", () => {
+test("events: an event spans its first day to its last, and a Transaction dated inside the span is no distance from it", () => {
   const ran = [
     { id: "lake", name: "Lake", date: "2026-07-04", ends: "2026-07-20", lines: 0, total: 0, byType: [], byLineItem: [] },
     { id: "fair", name: "Fair", date: "2026-07-22", lines: 0, total: 0, byType: [], byLineItem: [] },
@@ -456,17 +463,17 @@ test("merchants: the page lists the merchants after the edits as the engine does
   const said = (m: {
     key: string;
     answer: string;
-    category: string;
+    line_item: string;
     owner: string;
     lines: number;
     total: number;
     type: string;
-  }) => [m.key, m.answer, m.category, m.owner, m.lines, m.total, m.type].join(" | ");
+  }) => [m.key, m.answer, m.line_item, m.owner, m.lines, m.total, m.type].join(" | ");
   const want = tabRows(doc.after.merchants).map((r) =>
     said({
       key: r.key,
       answer: r.answer,
-      category: r.category,
+      line_item: r.line_item,
       owner: r.owner,
       lines: Number(r.lines),
       total: Number(r.total),

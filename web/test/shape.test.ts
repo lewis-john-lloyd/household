@@ -9,7 +9,7 @@ const compiled = ["shape.js", "lines.js", "budgetview.js"]
   .map((f) => readFileSync(join(__dirname, "..", "src", f), "utf8"))
   .join("\n");
 const shape = new Function(
-  `${compiled}\nreturn { parseRows, periods, toSankeyRows, nodeTotals, parseBudget, parseTransactions, transactionsFor, parseStatus, findLine, flowSummary, reviewLines, subscriptionsPage, chargeLines, budgetChecks, targetInputs, floatingValue, priceChanged, chargeCadence, planPreview, planExtra, planRate, versionNote, compareReleases, spendingOverTime, compileSearch, sortSearch, groupSearch, searchRange, stepRange, rangeLabel, parseAmount, searchSuggest, searchPage, sharePrice, grantKey, equityRange, lastVest, priceBand, giftLines, linesBetween, categoriesOf, budgetBook, budgetView, periodOf, periodDays, shiftPeriod, periodName, quickPicks, lensPeriods };`,
+  `${compiled}\nreturn { parseRows, periods, toSankeyRows, nodeTotals, parseBudget, parseTransactions, transactionsFor, parseStatus, findLine, flowSummary, reviewLines, subscriptionsPage, chargeLines, budgetChecks, targetInputs, floatingValue, priceChanged, chargeCadence, planPreview, planExtra, planRate, versionNote, compareReleases, spendingOverTime, compileSearch, sortSearch, groupSearch, searchRange, stepRange, rangeLabel, parseAmount, searchSuggest, searchPage, sharePrice, grantKey, equityRange, lastVest, priceBand, giftLines, linesBetween, lineItemsIn, budgetBook, budgetView, periodOf, periodDays, shiftPeriod, periodName, quickPicks, lensPeriods };`,
 )() as {
   parseRows: (values: unknown[][]) => FlowRow[];
   periods: (rows: FlowRow[]) => string[];
@@ -17,7 +17,7 @@ const shape = new Function(
   nodeTotals: (rows: SankeyRow[]) => NodeTotal[];
   parseBudget: (values: unknown[][]) => BudgetRow[];
   parseTransactions: (values: unknown[][], happened?: unknown[][]) => Txn[];
-  transactionsFor: (txns: Txn[], period: string, categories: string[], through?: string) => Txn[];
+  transactionsFor: (txns: Txn[], period: string, line_items: string[], through?: string) => Txn[];
   parseStatus: (
     runLog: unknown[][],
     notes: unknown[][],
@@ -41,7 +41,7 @@ const shape = new Function(
   compareReleases: (a: string, b: string) => number | null;
   spendingOverTime: (
     book: BudgetBook,
-    by: "group" | "category" | "type",
+    by: "group" | "line_item" | "type",
     opts: { from?: string; to?: string; withoutOneOffs?: boolean; group?: string },
   ) => SpendOverTime;
   compileSearch: (
@@ -57,7 +57,7 @@ const shape = new Function(
   searchSuggest: (text: string, draft: string, lines: SearchLine[], groups: Record<string, string>) => SearchOption[];
   searchPage: (
     categorized: unknown[][],
-    categories: unknown[][],
+    line_items: unknown[][],
     subscriptions: unknown[][],
     happened?: unknown[][],
   ) => SearchPage;
@@ -75,13 +75,13 @@ const shape = new Function(
     worth: (price: number) => number,
   ) => { lowPrice: number; highPrice: number; low: number; mid: number; high: number };
   giftLines: (values: unknown[][]) => GiftLine[];
-  linesBetween: (txns: Txn[], from: string, to: string, categories: string[], types?: string[]) => Txn[];
-  categoriesOf: (values: unknown[][], groups: string[]) => string[];
+  linesBetween: (txns: Txn[], from: string, to: string, line_items: string[], types?: string[]) => Txn[];
+  lineItemsIn: (values: unknown[][], groups: string[]) => string[];
   budgetBook: (
     budget: unknown[][],
     daily: unknown[][],
     recurring: unknown[][],
-    categories: unknown[][],
+    line_items: unknown[][],
     lines?: unknown[][],
     flows?: unknown[][],
     giving?: unknown[][],
@@ -99,16 +99,16 @@ const shape = new Function(
 
 const VALUES: unknown[][] = [
   ["period", "level", "source", "target", "amount", "run_id"],
-  ["2001-03", "category", "gross pay (alex)", "net pay", 2500, "r1"],
-  ["2001-03", "category", "net pay", "accounts", 2500, "r1"],
-  ["2001-03", "category", "accounts", "food", 400.005, "r1"],
-  ["2001-03", "category", "accounts", "food", 99.995, "r1"],
-  ["2001-03", "category", "accounts", "hobby", 0, "r1"],
-  ["2001-03", "category", "accounts", "refunds", -5, "r1"],
-  ["2001-03", "category", "accounts", "accounts", 10, "r1"],
+  ["2001-03", "line_item", "gross pay (alex)", "net pay", 2500, "r1"],
+  ["2001-03", "line_item", "net pay", "accounts", 2500, "r1"],
+  ["2001-03", "line_item", "accounts", "food", 400.005, "r1"],
+  ["2001-03", "line_item", "accounts", "food", 99.995, "r1"],
+  ["2001-03", "line_item", "accounts", "hobby", 0, "r1"],
+  ["2001-03", "line_item", "accounts", "refunds", -5, "r1"],
+  ["2001-03", "line_item", "accounts", "accounts", 10, "r1"],
   ["2001-03", "group", "accounts", "food", 500, "r1"],
-  ["2001", "category", "accounts", "food", 6000, "r1"],
-  ["", "category", "accounts", "food", 1, "r1"],
+  ["2001", "line_item", "accounts", "food", 6000, "r1"],
+  ["", "line_item", "accounts", "food", 1, "r1"],
 ];
 
 test("parseRows reads the tab by header and skips incomplete rows", () => {
@@ -116,7 +116,7 @@ test("parseRows reads the tab by header and skips incomplete rows", () => {
   assert.equal(rows.length, 9);
   assert.deepEqual(rows[0], {
     period: "2001-03",
-    level: "category",
+    level: "line_item",
     source: "gross pay (alex)",
     target: "net pay",
     amount: 2500,
@@ -129,7 +129,7 @@ test("parseRows names missing columns", () => {
 
 test("periods: newest year first, then its average, then its months newest first", () => {
   const rows = ["2001-03", "2001", "2002-01", "2001 monthly average", "2002", "2001-11", "2002 monthly average"].map(
-    (period) => ({ period, level: "category", source: "a", target: "b", amount: 1 }),
+    (period) => ({ period, level: "line_item", source: "a", target: "b", amount: 1 }),
   );
   assert.deepEqual(shape.periods(rows), [
     "2002",
@@ -143,7 +143,7 @@ test("periods: newest year first, then its average, then its months newest first
 });
 
 test("one period and level: merged, rounded, positive, no self loops, biggest first", () => {
-  const { rows, dropped } = shape.toSankeyRows(shape.parseRows(VALUES), "2001-03", "category");
+  const { rows, dropped } = shape.toSankeyRows(shape.parseRows(VALUES), "2001-03", "line_item");
   assert.deepEqual(rows, [
     ["gross pay (alex)", "net pay", 2500],
     ["net pay", "accounts", 2500],
@@ -193,7 +193,7 @@ test("node totals: what each node took in and sent out, biggest first", () => {
 });
 
 const BUDGET: unknown[][] = [
-  ["month", "category", "group", "priority", "target", "actual", "remaining", "run_id"],
+  ["month", "line_item", "group", "priority", "target", "actual", "remaining", "run_id"],
   ["2001-02", "food", "food", "high", 1000, 1100, -100, "r1"],
   ["2001-02", "media", "food", "low", 300, 120.5, 179.5, "r1"],
   ["2001-02", "family", "family", "", 0, 40, -40, "r1"],
@@ -202,9 +202,9 @@ const BUDGET: unknown[][] = [
   ["2000-12", "food", "food", "medium", 900, 950, -50, "r1"],
 ];
 
-test("transactions: split charges become one row per part, filtered to the period and categories", () => {
+test("Transactions: split charges become one row per part, filtered to the period and Line Items", () => {
   const txns = shape.parseTransactions([
-    ["txn_id", "date", "account_id", "amount", "payee_raw", "payee_text", "key", "category", "splits"],
+    ["txn_id", "date", "account_id", "amount", "payee_raw", "payee_text", "key", "line_item", "splits"],
     ["t1", "2001-02-03", "card", -50, "SHOP*1", "Shop", "SHOP", "household", "household -30.00; food -20.00"],
     ["t2", "2001-02-10", "card", -12.5, "GROCER", "", "GROCER", "food", ""],
     ["t3", "2001-03-01", "card", -99, "GROCER", "", "GROCER", "food", ""],
@@ -227,19 +227,19 @@ test("transactions: split charges become one row per part, filtered to the perio
   assert.deepEqual([txns[0].id, txns[0].split, txns[2].split], ["t1", "household -30.00; food -20.00", ""]);
 });
 
-test("transactions: a charge an order history explains carries its items, each part its own", () => {
+test("Transactions: a charge an order history explains carries its items, each part its own", () => {
   const items = JSON.stringify([
     ["household", "Spatula", 30],
     ["food", "Coffee", 20],
   ]);
   const txns = shape.parseTransactions([
-    ["txn_id", "date", "account_id", "amount", "payee_raw", "payee_text", "key", "category", "splits", "items"],
+    ["txn_id", "date", "account_id", "amount", "payee_raw", "payee_text", "key", "line_item", "splits", "items"],
     ["t1", "2001-02-03", "card", -50, "SHOP*1", "", "SHOP", "household", "household -30.00; food -20.00", items],
     ["t2", "2001-02-04", "card", -9, "SHOP*2", "", "SHOP", "household", "", "not json"],
     ["t3", "2001-02-05", "card", -30, "SHOP*3", "", "SHOP", "household", "", JSON.stringify([["household", "Spatula", 30]])],
   ]);
   assert.deepEqual(
-    txns.map((t) => [t.category, t.items.map((i) => i.name)]),
+    txns.map((t) => [t.line_item, t.items.map((i) => i.name)]),
     [
       ["household", ["Spatula"]],
       ["food", ["Coffee"]],
@@ -262,7 +262,7 @@ const RUN_LOG: unknown[][] = [
       transfers_unmatched: 2,
       projection: { "as is": -1500, "no extra withholding": 300 },
       projection_year: 2001,
-      categories: {
+      line_items: {
         since: "2001-01-01",
         decided: { "your decision": 30, you: 5, rule: 20, amazon: 8, co_op: 4 },
         waiting: { "waiting for amazon": 3 },
@@ -286,9 +286,15 @@ const RUN_LOG: unknown[][] = [
 ];
 const RUN_NOTES: unknown[][] = [
   ["run_id", "stage", "at", "n", "message"],
-  ["r2", "compute", "2001-03-02T07:00:00+00:00", 1, "transfers: 9 pairs between your accounts, 2 transfer lines with no partner"],
+  [
+    "r2",
+    "compute",
+    "2001-03-02T07:00:00+00:00",
+    1,
+    "transfers: 9 pairs between your accounts, 2 transfer Transactions with no partner",
+  ],
   ["r2", "compute", "2001-03-02T07:00:00+00:00", 0, "run r2: reading the ledger"],
-  ["r2", "compute", "2001-03-02T07:00:00+00:00", 2, "categories since 2001-01-01: decided {}; 4 lines open in review"],
+  ["r2", "compute", "2001-03-02T07:00:00+00:00", 2, "Line Items since 2001-01-01: decided {}; 4 Transactions open in review"],
   ["r2", "compute", "2001-03-02T07:00:00+00:00", 3, "coverage: 1 downloads due: amazon"],
   ["r1", "ingest", "2001-03-02T06:00:00+00:00", 0, "run r1: opening the ledger"],
   ["old", "ingest", "2001-02-01T06:00:00+00:00", 0, "an earlier run, not shown"],
@@ -306,7 +312,7 @@ const REVIEW: unknown[][] = [
   ["t9", "hobby", 1, "line", "r2"],
 ];
 
-test("status counts a line with no owner yet as needing review, and says what the questions are", () => {
+test("status counts a Transaction with no owner yet as needing review, and says what the questions are", () => {
   const log: unknown[][] = [
     RUN_LOG[0],
     ["r2", "2001-03-02T07:00:00+00:00", "compute", JSON.stringify({ review_open_lines: 1, review_unowned_lines: 7 })],
@@ -318,7 +324,7 @@ test("status counts a line with no owner yet as needing review, and says what th
       "compute",
       "2001-03-02T07:00:00+00:00",
       0,
-      "owners: 7 lines of an owned type wait to be told who they were for (7 hobby); 0 events, 0 lines tagged",
+      "owners: 7 Transactions of an owned type wait to be told who they were for (7 hobby); 0 events, 0 Transactions tagged",
     ],
   ];
   const review: unknown[][] = [
@@ -332,21 +338,24 @@ test("status counts a line with no owner yet as needing review, and says what th
     status.attention.map((a) => [a.label, a.count, a.action]),
     [
       // each opens Review on the questions it counts, not on all of them
-      ["line needs a category", 1, "review?asks=category"],
-      ["lines need a line item", 7, "review?asks=owner"],
+      ["Transaction needs a Line Item", 1, "review?asks=line_item"],
+      ["Transactions ask who they were for", 7, "review?asks=owner"],
     ],
   );
   assert.equal(
     status.attention[0].note,
-    "3 questions: 0 merchants answered once for all their lines, 1 single line, 2 asking which line item.",
+    "3 questions: 0 merchants answered once for all their Transactions, 1 single Transaction, 2 asking which Line Item.",
   );
-  assert.match(status.attention[1].detail.join(" "), /7 lines of an owned type wait to be told who they were for \(7 hobby\)/);
+  assert.match(
+    status.attention[1].detail.join(" "),
+    /7 Transactions of an owned type wait to be told who they were for \(7 hobby\)/,
+  );
 });
 
-test("status asks about care lines no one has marked, lists their merchants, and opens Merchants on those", () => {
+test("status asks about care Transactions no one has marked, lists their merchants, and opens Merchants on those", () => {
   const things = {
     care_unmarked_lines: [
-      { title: "PAGE TURNER", detail: "2 lines, 60", link: "merchant:PAGE TURNER" },
+      { title: "PAGE TURNER", detail: "2 Transactions, 60", link: "merchant:PAGE TURNER" },
       { title: "WILLOW ST", detail: "30", link: "txn:t9", date: "2001-02-03" },
     ],
   };
@@ -355,18 +364,18 @@ test("status asks about care lines no one has marked, lists their merchants, and
     ["r2", "2001-03-02T07:00:00+00:00", "compute", JSON.stringify({ care_unmarked_lines: 3, things })],
   ];
   const said =
-    "care: 3 of 2001's care lines are not marked tax eligible or not, 90 paid, at 1 merchant: PAGE TURNER BOOKS (3, 90).";
+    "care: 3 of 2001's care Transactions are not marked tax eligible or not, 90 paid, at 1 merchant: PAGE TURNER BOOKS (3, 90).";
   const notes: unknown[][] = [RUN_NOTES[0], ["r2", "compute", "2001-03-02T07:00:00+00:00", 0, said]];
   const status = shape.parseStatus(log, notes, [], []);
   assert.deepEqual(
     status.attention.map((a) => [a.label, a.count, a.action]),
-    [["care lines are not marked tax eligible or not", 3, "merchants?waiting=yes"]],
+    [["care Transactions are not marked tax eligible or not", 3, "merchants?waiting=yes"]],
   );
   // each merchant opens in Books, Merchants; a line with no merchant opens on its own page
   assert.deepEqual(
     status.attention[0].items.map((i) => [i.title, i.detail, i.link]),
     [
-      ["PAGE TURNER", "2 lines, 60", "merchant:PAGE TURNER"],
+      ["PAGE TURNER", "2 Transactions, 60", "merchant:PAGE TURNER"],
       ["WILLOW ST", "30", "txn:t9"],
     ],
   );
@@ -395,7 +404,13 @@ test("status says when the receipt exporter last ran, and makes a card when it s
       "receipt exporter: last finished a run on 2001-02-20, 4 receipts in the week before",
     ],
     ["r2", "compute", "2001-03-02T07:00:00+00:00", 1, "receipt exporter: it last finished a run 10 days ago and runs every day"],
-    ["r2", "compute", "2001-03-02T07:00:00+00:00", 2, "receipts: paypal: 4 lines in the last 90 days had no emailed receipt"],
+    [
+      "r2",
+      "compute",
+      "2001-03-02T07:00:00+00:00",
+      2,
+      "receipts: paypal: 4 Transactions in the last 90 days had no emailed receipt",
+    ],
   ];
   const fine = shape.parseStatus(log({ exporter: { ran_at: "2001-03-01T07:00:00", receipts: 1, receipts_7d: 4 } }), notes);
   assert.deepEqual(fine.exporter, { ranAt: "2001-03-01T07:00:00", receipts7d: 4 });
@@ -409,7 +424,7 @@ test("status says when the receipt exporter last ran, and makes a card when it s
       receipts_missing: 1,
       things: {
         exporter_late: [{ title: "Receipt exporter", detail: "it last finished a run 10 days ago", link: "" }],
-        receipts_missing: [{ title: "paypal", date: "2001-02-10", detail: "4 lines had no emailed receipt", link: "" }],
+        receipts_missing: [{ title: "paypal", date: "2001-02-10", detail: "4 Transactions had no emailed receipt", link: "" }],
       },
     }),
     notes,
@@ -433,12 +448,12 @@ test("the status page shows each stage's latest run, its lines in order, and wha
     ],
   );
   assert.equal(status.stages[1].lines.length, 4);
-  assert.equal(status.stages[1].lines[1], "transfers: 9 pairs between your accounts, 2 transfer lines with no partner");
+  assert.equal(status.stages[1].lines[1], "transfers: 9 pairs between your accounts, 2 transfer Transactions with no partner");
   assert.deepEqual(
     status.attention.map((a) => [a.label, a.count, a.action]),
     [
       ["inbox file was not read", 1, ""],
-      ["lines need a category", 4, "review?asks=category"],
+      ["Transactions need a Line Item", 4, "review?asks=line_item"],
       ["download due", 1, ""],
       ["transfers have no partner", 2, "review"], // Review, until a run lists the lines themselves on the card
     ],
@@ -447,13 +462,13 @@ test("the status page shows each stage's latest run, its lines in order, and wha
   assert.deepEqual(unread.items, [{ title: "notes.txt", detail: "unrecognized" }]);
   assert.equal(
     review.note,
-    "2 questions: 1 merchant answered once for all their lines, 1 single line. 3 more lines wait for a download.",
+    "2 questions: 1 merchant answered once for all their Transactions, 1 single Transaction. 3 more Transactions wait for a download.",
   );
   assert.deepEqual(review.detail, []); // said in words, not as the log line
   assert.deepEqual(downloads.items, [
-    { title: "Amazon", detail: "Has everything through 2001-01-31, 30 days ago; 3 lines wait for it" },
+    { title: "Amazon", detail: "Has everything through 2001-01-31, 30 days ago; 3 Transactions wait for it" },
   ]);
-  assert.deepEqual(transfers.detail, ["transfers: 9 pairs between your accounts, 2 transfer lines with no partner"]);
+  assert.deepEqual(transfers.detail, ["transfers: 9 pairs between your accounts, 2 transfer Transactions with no partner"]);
   assert.equal(status.stale, false);
   assert.deepEqual(status.projection, [
     ["as is", -1500],
@@ -462,13 +477,13 @@ test("the status page shows each stage's latest run, its lines in order, and wha
   assert.equal(status.projectionYear, "2001");
 });
 
-test("the categorization breakdown groups who decided, then what waits", () => {
-  const { categories } = shape.parseStatus(RUN_LOG, RUN_NOTES);
-  assert.ok(categories);
-  assert.equal(categories.since, "2001-01-01");
-  assert.equal(categories.total, 74);
+test("the categorization breakdown Groups who decided, then what waits", () => {
+  const { line_items } = shape.parseStatus(RUN_LOG, RUN_NOTES);
+  assert.ok(line_items);
+  assert.equal(line_items.since, "2001-01-01");
+  assert.equal(line_items.total, 74);
   assert.deepEqual(
-    categories.segments.map((s) => [s.label, s.count, s.kind]),
+    line_items.segments.map((s) => [s.label, s.count, s.kind]),
     [
       ["Your answers", 35, "decided"],
       ["Payee rules", 20, "decided"],
@@ -549,10 +564,10 @@ test("the status page flags a compute older than the last ingest, and copes with
   const later = RUN_LOG.map((r, n) => (n === 2 ? ["r3", "2001-03-02T08:00:00+00:00", "ingest", "{}"] : r));
   assert.equal(shape.parseStatus(later, []).stale, true);
   const empty = shape.parseStatus([], []);
-  assert.deepEqual([empty.stages, empty.attention, empty.projection, empty.stale, empty.categories], [[], [], [], false, null]);
+  assert.deepEqual([empty.stages, empty.attention, empty.projection, empty.stale, empty.line_items], [[], [], [], false, null]);
 });
 
-test("findLine gives one whole line, a split with all its parts and the items it bought", () => {
+test("findLine gives one whole Transaction, a split with all its parts and the items it bought", () => {
   const values: unknown[][] = [
     [
       "txn_id",
@@ -562,7 +577,7 @@ test("findLine gives one whole line, a split with all its parts and the items it
       "payee_raw",
       "payee_text",
       "key",
-      "category",
+      "line_item",
       "splits",
       "items",
       "decided_by",
@@ -609,8 +624,8 @@ test("findLine gives one whole line, a split with all its parts and the items it
       "ACME GROCER",
     ],
   );
-  assert.deepEqual(line.items[0], { category: "food", name: "Oats", amount: 30, id: "i1" });
-  assert.deepEqual(line.items[1], { category: "household", name: "Candle", amount: 20, id: "" }); // an older report
+  assert.deepEqual(line.items[0], { line_item: "food", name: "Oats", amount: 30, id: "i1" });
+  assert.deepEqual(line.items[1], { line_item: "household", name: "Candle", amount: 20, id: "" }); // an older report
   assert.deepEqual(shape.findLine(values, "t2")?.parts, []);
   assert.equal(shape.findLine(values, "t9"), null);
 });
@@ -671,7 +686,7 @@ test("the flow summary sorts nodes into cash in, taxes, benefits, savings, where
     ],
   );
   assert.deepEqual([s.stock, s.deductions, s.earned, s.stockTax], [[], [], 0, 0]);
-  // by group, the two groups' own names are the cards; a category that happens to be called so is spending
+  // by Group, the two Groups' own names are the cards; a Line Item that happens to be called so is spending
   const grouped = [node("benefits", 200, 0), node("retirement and HSA", 500, 0), node("taxes", 800, 0)];
   const g = shape.flowSummary(grouped, [], "group");
   assert.deepEqual([g.benefits[0].amount, g.savings[0].amount, g.taxes[0].amount, g.went.length], [200, 500, 800, 0]);
@@ -687,7 +702,7 @@ test("the flow summary sorts nodes into cash in, taxes, benefits, savings, where
   );
 });
 
-test("stock has its own lines: vested, withheld in shares, kept, then sold against what was kept", () => {
+test("stock has its own Transactions: vested, withheld in shares, kept, then sold against what was kept", () => {
   const node = (name: string, into: number, out: number): NodeTotal => ({ name, into, out, total: Math.max(into, out) });
   const totals = [
     node("salary and bonus (alex)", 0, 400),
@@ -760,7 +775,7 @@ test("stock has its own lines: vested, withheld in shares, kept, then sold again
   );
 });
 
-test("a merchant question's open lines, newest first, for answering one by one", () => {
+test("a merchant question's open Transactions, newest first, for answering one by one", () => {
   const values = [
     ["txn_id", "date", "account_id", "amount", "payee_raw", "payee_text", "key", "status"],
     ["t1", "2026-09-01", "checking", "-20", "WILLOW ST 1", "WILLOW ST 1", "WILLOW ST", "open"],
@@ -821,13 +836,13 @@ test("periods: a month, a quarter or a calendar year, shifted and named", () => 
 // food: 60 a month budgeted in October and November 2026; spending in November 2026 so far, and November 2025
 const BOOK_VALUES = {
   budget: [
-    ["month", "category", "group", "priority", "target", "actual"],
+    ["month", "line_item", "group", "priority", "target", "actual"],
     ["2026-10", "food", "living", "high", 60, 55],
     ["2026-11", "food", "living", "high", 60, 12],
     ["2026-11", "media", "fun", "", 20, 13],
   ],
   daily: [
-    ["date", "category", "spend", "run_id"],
+    ["date", "line_item", "spend", "run_id"],
     ["2026-10-12", "food", 55, "r1"],
     ["2026-11-03", "food", 10, "r1"],
     ["2026-11-06", "food", 2, "r1"],
@@ -838,18 +853,18 @@ const BOOK_VALUES = {
     ["2024-11-01", "gifts", 25, "r1"],
   ],
   recurring: [
-    ["month", "key", "category", "group", "expected", "actual", "run_id"],
+    ["month", "key", "line_item", "group", "expected", "actual", "run_id"],
     ["2026-11", "PAGE TURNER BOOKS", "media", "fun", "10", "13", "r1"],
     ["2025-11", "PAGE TURNER BOOKS", "media", "fun", "10", "10", "r1"],
   ],
-  categories: [
-    ["category", "group", "priority", "run_id"],
+  line_items: [
+    ["line_item", "group", "priority", "run_id"],
     ["food", "living", "high", "r1"],
     ["media", "fun", "", "r1"],
   ],
 };
 const book = (): BudgetBook =>
-  shape.budgetBook(BOOK_VALUES.budget, BOOK_VALUES.daily, BOOK_VALUES.recurring, BOOK_VALUES.categories);
+  shape.budgetBook(BOOK_VALUES.budget, BOOK_VALUES.daily, BOOK_VALUES.recurring, BOOK_VALUES.line_items);
 
 test("a month not over, beside the same days of another: the whole month's target, the other cut to as many days", () => {
   const v = shape.budgetView(book(), "2026-11", "2025-11", true, "2026-11-07");
@@ -880,11 +895,11 @@ test("a month not over, beside the same days of another: the whole month's targe
   );
 });
 
-test("a quarter beside any other: every month's target, and a category only spent in the other still shows", () => {
+test("a quarter beside any other: every month's target, and a Line Item only spent in the other still shows", () => {
   const v = shape.budgetView(book(), "2026-Q4", "2024-Q4", true, "2026-11-07");
   assert.deepEqual([v.through, v.compareThrough], ["2026-11-07", "2024-11-07"]);
   assert.deepEqual(
-    v.groups.map((g) => [g.name, g.target, g.actual, g.compared, g.lines.map((l) => l.category)]),
+    v.groups.map((g) => [g.name, g.target, g.actual, g.compared, g.lines.map((l) => l.line_item)]),
     [
       ["living", 120, 67, 30, ["food"]],
       ["fun", 20, 13, 0, ["media"]],
@@ -915,7 +930,7 @@ test("the run as a whole comes first with each line's level, and a failed stage 
         failed: ["legacy equity"],
         stages: [
           { stage: "legacy equity", status: "failed", seconds: 1, result: "ValueError: no grants tab" },
-          { stage: "compute", status: "done", seconds: 9, result: "0 lines open in review" },
+          { stage: "compute", status: "done", seconds: 9, result: "0 Transactions open in review" },
         ],
       }),
     ],
@@ -1061,9 +1076,9 @@ test("two releases are compared number by number, and the note says which side t
   );
 });
 
-test("budget view: a category's budget lines each keep their part of its target, when it has two or more", () => {
+test("budget view: a Line Item's budgets each keep their part of its target, when it has two or more", () => {
   const lineTargets = [
-    ["month", "line", "category", "target"],
+    ["month", "line", "line_item", "target"],
     ["2026-10", "camp alex", "kids", 30],
     ["2026-11", "camp alex", "kids", 30],
     ["2026-11", "camp sam", "kids", 20],
@@ -1073,11 +1088,11 @@ test("budget view: a category's budget lines each keep their part of its target,
     ["2026-10", "kids", "family", "high", 30, 0],
     ["2026-11", "kids", "family", "high", 50, 0],
   ]);
-  const b = shape.budgetBook(budget, BOOK_VALUES.daily, BOOK_VALUES.recurring, BOOK_VALUES.categories, lineTargets);
+  const b = shape.budgetBook(budget, BOOK_VALUES.daily, BOOK_VALUES.recurring, BOOK_VALUES.line_items, lineTargets);
   const lines = (period: string) => {
     const out: Record<string, { line: string; target: number }[]> = {};
     for (const g of shape.budgetView(b, period, "2025-11", false, "2026-11-07").groups)
-      for (const l of g.lines) out[l.category] = l.byLine;
+      for (const l of g.lines) out[l.line_item] = l.byLine;
     return out;
   };
   const month = lines("2026-11");
@@ -1085,7 +1100,7 @@ test("budget view: a category's budget lines each keep their part of its target,
     { line: "camp alex", target: 30 },
     { line: "camp sam", target: 20 },
   ]);
-  assert.deepEqual(month.food, []); // one line: the category's row is the line
+  assert.deepEqual(month.food, []); // one line: the Line Item's row is the line
   assert.deepEqual(lines("2026-Q4").kids[0], { line: "camp alex", target: 60 }); // summed over the period
 });
 
@@ -1095,19 +1110,19 @@ test("budget view: what came in, from the flows report's months, summed over the
     ["2026-10", "group", "net pay", "accounts", 50, "r1"],
     ["2026-11", "group", "net pay", "accounts", 60, "r1"],
     ["2026-11", "group", "other income", "accounts", 5, "r1"],
-    ["2026-11", "category", "net pay", "accounts", 60, "r1"], // the category level repeats it: left out
+    ["2026-11", "line_item", "net pay", "accounts", 60, "r1"], // the Line Item level repeats it: left out
     ["2026", "group", "net pay", "accounts", 110, "r1"], // a year: left out, the months add up
   ];
-  const b = shape.budgetBook(BOOK_VALUES.budget, BOOK_VALUES.daily, BOOK_VALUES.recurring, BOOK_VALUES.categories, [], flows);
+  const b = shape.budgetBook(BOOK_VALUES.budget, BOOK_VALUES.daily, BOOK_VALUES.recurring, BOOK_VALUES.line_items, [], flows);
   const month = shape.budgetView(b, "2026-11", "2025-11", false, "2026-11-07");
   assert.deepEqual([month.pay, month.otherIncome], [60, 5]);
   const quarter = shape.budgetView(b, "2026-Q4", "2025-Q4", false, "2026-11-07");
   assert.deepEqual([quarter.pay, quarter.otherIncome], [110, 5]);
 });
 
-test("budget view: a giving line item's gifts by recipient, and the year's gifts to deductible recipients", () => {
+test("budget view: a giving Line Item's gifts by recipient, and the year's gifts to deductible recipients", () => {
   const giving = [
-    ["month", "key", "name", "category", "given", "gifts", "deductible", "run_id"],
+    ["month", "key", "name", "line_item", "given", "gifts", "deductible", "run_id"],
     ["2026-03", "QUILL & INK", "Quill & Ink", "gifts", 50, 2, "yes", "r1"],
     ["2026-11", "QUILL & INK", "Quill & Ink", "gifts", 20, 1, "yes", "r1"],
     ["2026-11", "WILLOW ST", "", "gifts", 40, 1, "", "r1"],
@@ -1118,13 +1133,13 @@ test("budget view: a giving line item's gifts by recipient, and the year's gifts
     BOOK_VALUES.budget,
     BOOK_VALUES.daily,
     BOOK_VALUES.recurring,
-    BOOK_VALUES.categories,
+    BOOK_VALUES.line_items,
     [],
     [],
     giving,
   );
   const month = shape.budgetView(b, "2026-11", "2025-11", true, "2026-11-07");
-  const gifts = month.groups.flatMap((g) => g.lines).find((l) => l.category === "gifts");
+  const gifts = month.groups.flatMap((g) => g.lines).find((l) => l.line_item === "gifts");
   assert.deepEqual(gifts?.recipients, [
     // the year's so far, not only the month's: deductibility is a question of the tax year
     { key: "QUILL & INK", name: "Quill & Ink", given: 70, gifts: 3, deductible: "yes" },
@@ -1137,16 +1152,16 @@ test("budget view: a giving line item's gifts by recipient, and the year's gifts
   assert.equal(none.deductible, null);
   // a month with no gifts still lists the year's recipients under the giving line item
   const quiet = shape.budgetView(b, "2026-10", "2025-10", true, "2026-11-07");
-  const october = quiet.groups.flatMap((g) => g.lines).find((l) => l.category === "gifts");
+  const october = quiet.groups.flatMap((g) => g.lines).find((l) => l.line_item === "gifts");
   assert.deepEqual(
     october?.recipients.map((r) => [r.key, r.given]),
     [["QUILL & INK", 50]], // March's; November's are after October
   );
 });
 
-test("budget view: an annual line item's fund balance at the period's last month so far", () => {
+test("budget view: an annual Line Item's fund balance at the period's last month so far", () => {
   const funds = [
-    ["month", "line", "category", "set_aside", "spent", "balance", "run_id"],
+    ["month", "line", "line_item", "set_aside", "spent", "balance", "run_id"],
     ["2026-09", "upkeep", "food", 50, 0, 50, "r1"],
     ["2026-10", "upkeep", "food", 50, 20, 80, "r1"],
     ["2026-11", "upkeep", "food", 50, 90, 40, "r1"],
@@ -1156,7 +1171,7 @@ test("budget view: an annual line item's fund balance at the period's last month
     BOOK_VALUES.budget,
     BOOK_VALUES.daily,
     BOOK_VALUES.recurring,
-    BOOK_VALUES.categories,
+    BOOK_VALUES.line_items,
     [],
     [],
     [],
@@ -1166,33 +1181,33 @@ test("budget view: an annual line item's fund balance at the period's last month
     shape
       .budgetView(b, period, "2025-11", true, "2026-11-07")
       .groups.flatMap((g) => g.lines)
-      .find((l) => l.category === "food");
+      .find((l) => l.line_item === "food");
   assert.equal(food("2026-11")?.balance, 40);
   assert.equal(food("2026-10")?.balance, 80); // a month that is over: its own end
   assert.equal(food("2026-Q4")?.balance, 40); // a quarter: its last month so far
   const none = shape.budgetView(book(), "2026-11", "2025-11", true, "2026-11-07").groups[0].lines[0];
   assert.equal(none.balance, null);
   // each month keeps what was set aside and spent, for the drawer's working; an older tab has the balance only
-  assert.deepEqual(b.funds?.[1], { month: "2026-10", line: "upkeep", category: "food", balance: 80, set_aside: 50, spent: 20 });
+  assert.deepEqual(b.funds?.[1], { month: "2026-10", line: "upkeep", line_item: "food", balance: 80, set_aside: 50, spent: 20 });
   const old = shape.budgetBook(
     BOOK_VALUES.budget,
     BOOK_VALUES.daily,
     BOOK_VALUES.recurring,
-    BOOK_VALUES.categories,
+    BOOK_VALUES.line_items,
     [],
     [],
     [],
     [
-      ["month", "line", "category", "balance"],
+      ["month", "line", "line_item", "balance"],
       ["2026-10", "upkeep", "food", 80],
     ],
   );
-  assert.deepEqual(old.funds, [{ month: "2026-10", line: "upkeep", category: "food", balance: 80 }]);
+  assert.deepEqual(old.funds, [{ month: "2026-10", line: "upkeep", line_item: "food", balance: 80 }]);
 });
 
-test("budget book: each category's loan comes from editor_categories, and an older tab without the column has none", () => {
+test("budget book: each Line Item's loan comes from editor_line_items, and an older tab without the column has none", () => {
   const cats = [
-    ["category", "group", "priority", "loan", "run_id"],
+    ["line_item", "group", "priority", "loan", "run_id"],
     ["food", "living", "high", "", "r1"],
     ["interest", "home", "high", "acme_loan", "r1"],
   ];
@@ -1201,7 +1216,7 @@ test("budget book: each category's loan comes from editor_categories, and an old
   assert.equal(book().loans, undefined);
 });
 
-test("charge lines: each recurring charge's lines, with whether each counts and why not", () => {
+test("charge Transactions: each recurring charge's Transactions, with whether each counts and why not", () => {
   const values = [
     ["key", "txn_id", "date", "spend", "payee", "counts", "why", "run_id"],
     ["PAGE TURNER BOOKS", "t2", "2026-10-03", "15", "PAGE TURNER BOOKS", "yes", "sets the latest price", "r1"],
@@ -1234,7 +1249,7 @@ test("charge lines: each recurring charge's lines, with whether each counts and 
 
 test("budget checks: each check's row, none before a run writes the tab, and a Status card that opens each", () => {
   const values = [
-    ["check", "kind", "about", "category", "label", "detail", "open", "run_id"],
+    ["check", "kind", "about", "line_item", "label", "detail", "open", "run_id"],
     ["target_high|hobby|t9", "target_high", "hobby", "hobby", "Budget $55.00, usually $20.00", "Its budget...", "txn:t9", "r1"], // leak-guard: allow (made up)
     ["", "price_changed", "X", "media", "x", "x", "charge:X", "r1"], // no fingerprint: dropped
   ];
@@ -1244,7 +1259,7 @@ test("budget checks: each check's row, none before a run writes the tab, and a S
       check: "target_high|hobby|t9",
       kind: "target_high",
       about: "hobby",
-      category: "hobby",
+      line_item: "hobby",
       label: "Budget $55.00, usually $20.00", // leak-guard: allow (made up)
       detail: "Its budget...",
       open: "txn:t9",
@@ -1297,7 +1312,7 @@ test("the page's floating preview gives the engine's numbers, from the fixture b
 
 test("target inputs: each month a floating target averages, and none before a run writes the tab", () => {
   const values = [
-    ["month", "line", "category", "rule", "input", "spend", "left_out", "mean", "spread", "sigma", "value", "run_id"],
+    ["month", "line", "line_item", "rule", "input", "spend", "left_out", "mean", "spread", "sigma", "value", "run_id"],
     ["2026-10", "petrol", "petrol", "trailing", "2026-06", "40", "0", "37.5", "26.3", "0.25", "44.07", "r1"],
     ["2026-10", "petrol", "petrol", "trailing", "2026-07", "60", "30", "37.5", "26.3", "0.25", "44.07", "r1"],
   ];
@@ -1305,7 +1320,7 @@ test("target inputs: each month a floating target averages, and none before a ru
   assert.deepEqual(rows?.[1], {
     month: "2026-10",
     line: "petrol",
-    category: "petrol",
+    line_item: "petrol",
     rule: "trailing",
     input: "2026-07",
     spend: 60,
@@ -1319,8 +1334,8 @@ test("target inputs: each month a floating target averages, and none before a ru
   assert.throws(() => shape.targetInputs([["month", "line"]]), /target_inputs tab is missing columns/);
 });
 
-test("a transaction says whether it is marked one-off", () => {
-  const head = ["date", "account_id", "amount", "payee_raw", "payee_text", "category", "splits", "txn_id", "one_off"];
+test("a Transaction says whether it is marked one-off", () => {
+  const head = ["date", "account_id", "amount", "payee_raw", "payee_text", "line_item", "splits", "txn_id", "one_off"];
   const txns = shape.parseTransactions([
     head,
     ["2026-07-02", "a1", "-30", "WILLOW ST", "", "petrol", "", "t1", "TRUE"],
@@ -1335,12 +1350,12 @@ test("a transaction says whether it is marked one-off", () => {
   );
 });
 
-test("lines between two days: these categories', both days in, the most spent first; a group's categories", () => {
-  const t = (id: string, date: string, category: string, amount: number) =>
+test("Transactions between two days: these Line Items', both days in, the most spent first; a Group's Line Items", () => {
+  const t = (id: string, date: string, line_item: string, amount: number) =>
     ({
       id,
       date,
-      category,
+      line_item,
       amount,
       account: "",
       payee: "",
@@ -1366,14 +1381,14 @@ test("lines between two days: these categories', both days in, the most spent fi
     ["b", "a", "d"],
   );
   const cats = [
-    ["category", "group", "priority"],
+    ["line_item", "group", "priority"],
     ["food", "living", "high"],
     ["hobby", "fun", "low"],
     ["gifts", "living", "low"],
   ];
-  assert.deepEqual(shape.categoriesOf(cats, ["living"]), ["food", "gifts"]);
-  assert.deepEqual(shape.categoriesOf(cats, []), []);
-  assert.deepEqual(shape.categoriesOf([], ["living"]), []);
+  assert.deepEqual(shape.lineItemsIn(cats, ["living"]), ["food", "gifts"]);
+  assert.deepEqual(shape.lineItemsIn(cats, []), []);
+  assert.deepEqual(shape.lineItemsIn([], ["living"]), []);
 });
 
 test("the page's price change preview follows the engine's rule, from the fixture both check", () => {
@@ -1415,23 +1430,23 @@ test("equity: a share's worth, a grant's setting name and the price range, as eq
   assert.deepEqual([option.low, option.mid, option.high], [0, 50, 150]);
 });
 
-test("gift lines name each gift's recipient, for a recipient to open to its gifts", () => {
+test("gift Transactions name each gift's recipient, for a recipient to open to its gifts", () => {
   const values = [
-    ["txn_id", "month", "key", "category", "run_id"],
+    ["txn_id", "month", "key", "line_item", "run_id"],
     ["t1", "2001-03", "QUILL & INK", "gifts", "r1"],
     ["", "2001-03", "WILLOW ST", "gifts", "r1"], // no line: dropped
   ];
   // an older tab, before recipients could be merged: no key came from another
   assert.deepEqual(shape.giftLines(values), [
-    { txn_id: "t1", month: "2001-03", key: "QUILL & INK", category: "gifts", from_key: "" },
+    { txn_id: "t1", month: "2001-03", key: "QUILL & INK", line_item: "gifts", from_key: "" },
   ]);
   assert.deepEqual(shape.giftLines([]), []);
   const merged = [
-    ["txn_id", "month", "key", "category", "from_key", "run_id"],
+    ["txn_id", "month", "key", "line_item", "from_key", "run_id"],
     ["t2", "2001-03", "QUILL & INK", "gifts", "WILLOW ST", "r1"],
   ];
   assert.deepEqual(shape.giftLines(merged), [
-    { txn_id: "t2", month: "2001-03", key: "QUILL & INK", category: "gifts", from_key: "WILLOW ST" },
+    { txn_id: "t2", month: "2001-03", key: "QUILL & INK", line_item: "gifts", from_key: "WILLOW ST" },
   ]);
 });
 
@@ -1448,11 +1463,11 @@ test("the withholding plan previews a vest rate and an extra as the engine would
   }
 });
 
-test("spending over time: each month's spending by group or category, one-offs out on request", () => {
+test("spending over time: each month's spending by Group or Line Item, one-offs out on request", () => {
   const book = shape.budgetBook(
     [],
     [
-      ["date", "category", "spend", "one_off"],
+      ["date", "line_item", "spend", "one_off"],
       ["2026-01-05", "food", 40, 0],
       ["2026-01-09", "petrol", 30, 0],
       ["2026-03-02", "food", 50, 0],
@@ -1461,7 +1476,7 @@ test("spending over time: each month's spending by group or category, one-offs o
     ],
     [],
     [
-      ["category", "group"],
+      ["line_item", "group"],
       ["food", "home"],
       ["petrol", "commute"],
       ["hobby", "fun"],
@@ -1481,46 +1496,46 @@ test("spending over time: each month's spending by group or category, one-offs o
   );
   assert.deepEqual(g.below, { commute: [0, 0, 40] });
   assert.deepEqual(shape.spendingOverTime(book, "group", { withoutOneOffs: true }).totals, [70, 0, 40]);
-  // a group opened into its categories, and a range: the keys keep their order from the whole book
-  const c = shape.spendingOverTime(book, "category", { group: "home", from: "2026-02" });
+  // a Group opened into its Line Items, and a range: the keys keep their order from the whole book
+  const c = shape.spendingOverTime(book, "line_item", { group: "home", from: "2026-02" });
   assert.deepEqual([c.months, c.keys, c.values.food], [["2026-02", "2026-03"], ["food"], [0, 50]]);
-  const p = shape.spendingOverTime(book, "category", {});
+  const p = shape.spendingOverTime(book, "line_item", {});
   assert.deepEqual(p.keys, ["food", "hobby", "petrol"]);
-  // however it is stacked, each month comes to the same: money back in one category is not lost in the other view
+  // however it is stacked, each month comes to the same: money back in one Line Item is not lost in the other view
   assert.deepEqual([p.totals, p.spent], [g.totals, g.spent]);
   const mixed = shape.budgetBook(
     [],
     [
-      ["date", "category", "spend"],
+      ["date", "line_item", "spend"],
       ["2026-01-05", "food", 40],
-      ["2026-01-06", "household", -15], // money back in one category of a group that spent in another
+      ["2026-01-06", "household", -15], // money back in one Line Item of a Group that spent in another
     ],
     [],
     [
-      ["category", "group"],
+      ["line_item", "group"],
       ["food", "home"],
       ["household", "home"],
     ],
   );
   const byGroup = shape.spendingOverTime(mixed, "group", {});
-  const byCategory = shape.spendingOverTime(mixed, "category", {});
-  assert.deepEqual([byGroup.totals, byCategory.totals], [[25], [25]]);
-  assert.deepEqual([byGroup.spent, byCategory.spent], [[25], [40]]); // by category the 15 back is under the line
-  assert.deepEqual(byCategory.below, { household: [15] });
+  const byLineItem = shape.spendingOverTime(mixed, "line_item", {});
+  assert.deepEqual([byGroup.totals, byLineItem.totals], [[25], [25]]);
+  assert.deepEqual([byGroup.spent, byLineItem.spent], [[25], [40]]); // by Line Item the 15 back is under the line
+  assert.deepEqual(byLineItem.below, { household: [15] });
 });
 
 test("spending over time keeps a refund month at zero and says how far below it went", () => {
   const book = shape.budgetBook(
     [],
     [
-      ["date", "category", "spend"],
+      ["date", "line_item", "spend"],
       ["2026-01-05", "petrol", 30],
       ["2026-02-05", "petrol", -10],
     ],
     [],
     [],
   );
-  const t = shape.spendingOverTime(book, "category", {});
+  const t = shape.spendingOverTime(book, "line_item", {});
   assert.deepEqual(
     [t.values.petrol, t.below.petrol, t.totals],
     [
@@ -1541,7 +1556,7 @@ const SEARCH_TAB = [
     "payee_raw",
     "payee_text",
     "key",
-    "category",
+    "line_item",
     "splits",
     "items",
     "decided_by",
@@ -1619,11 +1634,11 @@ const SEARCH_TAB = [
   ],
 ];
 
-test("search reads every line with what can be corrected beside what came from the bank", () => {
+test("search reads every Transaction with what can be corrected beside what came from the bank", () => {
   const page = shape.searchPage(
     SEARCH_TAB,
     [
-      ["category", "group"],
+      ["line_item", "group"],
       ["food", "living"],
       ["media", "fun"],
     ],
@@ -1705,13 +1720,13 @@ test("an amount typed in the search bar: exactly, at least, at most or between",
   );
 });
 
-test("the search bar offers any text, the fields named, and values the lines hold; a field chosen offers its values", () => {
-  const line = (id: string, payee: string, category: string, amount: number) =>
+test("the search bar offers any text, the fields named, and values the Transactions hold; a field chosen offers its values", () => {
+  const line = (id: string, payee: string, line_item: string, amount: number) =>
     ({
       id,
       date: "2026-03-01",
       payee,
-      category,
+      line_item,
       amount,
       key: payee.toUpperCase(),
       account: "card",
@@ -1724,19 +1739,26 @@ test("the search bar offers any text, the fields named, and values the lines hol
     shape.searchSuggest(text, draft, lines, groups).map((o) => [o.kind, o.field, o.value, o.label]);
   // nothing typed: every field
   assert.equal(shape.searchSuggest("", "", lines, groups).filter((o) => o.kind === "field").length, 23);
-  // "cat": any text, the fields whose names hold it, then values, the commonest first
+  // "cat": any text, then values, the commonest first
   assert.deepEqual(opts("cat"), [
     ["any", "", "cat", "Any text holds cat"],
-    ["field", "category", "", "Category"],
     ["value", "payee", "^Cat Care$", "Payee is Cat Care"],
     ["value", "key", "^CAT CARE$", "Merchant key is CAT CARE"],
   ]);
-  assert.equal(shape.searchSuggest("cat", "", lines, groups)[2].detail, "2 lines, -$60.00"); // leak-guard: allow (made up)
+  assert.equal(shape.searchSuggest("cat", "", lines, groups)[1].detail, "2 Transactions, -$60.00"); // leak-guard: allow (made up)
+  // "item": the fields whose names hold it come after any text
+  assert.deepEqual(
+    opts("item").filter((o) => o[0] === "field"),
+    [
+      ["field", "line_item", "", "Line Item"],
+      ["field", "items", "", "Items bought"],
+    ],
+  );
   // a field chosen: a pattern, its values holding what is typed, and grouping by it
-  assert.deepEqual(opts("o", "category"), [
-    ["pattern", "category", "o", "Category holds o"],
-    ["value", "category", "^food$", "food"],
-    ["group", "category", "", "Group by category"],
+  assert.deepEqual(opts("o", "line_item"), [
+    ["pattern", "line_item", "o", "Line Item holds o"],
+    ["value", "line_item", "^food$", "food"],
+    ["group", "line_item", "", "Group by Line Item"],
   ]);
   // "field: text" chooses the field
   assert.deepEqual(opts("payee: acme")[0], ["pattern", "payee", "acme", "Payee holds acme"]);
@@ -1751,9 +1773,9 @@ test("the search bar offers any text, the fields named, and values the lines hol
   assert.equal(shape.searchSuggest("", "payee", [line("d", "A+B (NY)", "food", -1)], groups)[0].value, "^A\\+B \\(NY\\)$");
 });
 
-test("the lines found group by any field, each group with its totals, the biggest first or by date", () => {
-  const line = (id: string, date: string, category: string, amount: number) =>
-    ({ id, date, category, amount, recurring: "", recurringName: "", payee: "x" }) as SearchLine;
+test("the Transactions found group by any field, each group with its totals, the biggest first or by date", () => {
+  const line = (id: string, date: string, line_item: string, amount: number) =>
+    ({ id, date, line_item, amount, recurring: "", recurringName: "", payee: "x" }) as SearchLine;
   const lines = [
     line("a", "2001-03-02", "food", -20),
     line("b", "2001-02-10", "media", -90),
@@ -1767,7 +1789,7 @@ test("the lines found group by any field, each group with its totals, the bigges
       .groupSearch(lines, field, groups, ascending)
       .map((g) => [g.key, g.lines.map((l) => l.id).join(""), g.out, g.inn, g.net]);
   // the biggest net first, lines in the order they came, cents kept
-  assert.deepEqual(by("category"), [
+  assert.deepEqual(by("line_item"), [
     ["media", "b", 90, 0, -90],
     ["food", "acd", 50.1, 5.05, -45.05],
     ["", "e", 1, 0, -1],
@@ -1791,7 +1813,7 @@ test("each search field is a pattern found anywhere in it, ignoring case; dates 
   const page = shape.searchPage(
     SEARCH_TAB,
     [
-      ["category", "group"],
+      ["line_item", "group"],
       ["food", "living"],
       ["media", "fun"],
     ],
@@ -1804,7 +1826,7 @@ test("each search field is a pattern found anywhere in it, ignoring case; dates 
   assert.deepEqual(ids({ text: { payee: "^page turner books$" } }), ["t1"]);
   assert.deepEqual(ids({ text: { payee: ".*turner.*" } }), ["t1"]); // a pattern written for the old rule still works
   assert.deepEqual(ids({ text: { raw: "\\d{4}" } }), ["t1"]); // the bank's own text
-  assert.deepEqual(ids({ text: { category: "household" } }), ["t2"]); // a split's part counts
+  assert.deepEqual(ids({ text: { line_item: "household" } }), ["t2"]); // a split's part counts
   assert.deepEqual(ids({ text: { group: "living" } }), ["t2"]);
   assert.deepEqual(ids({ text: { recurring: "book club|x" } }), ["t1"]);
   assert.deepEqual(ids({ text: { items: "broom" }, oneOff: "yes", split: "yes" }), ["t2"]);
@@ -1821,7 +1843,7 @@ test("search sorts by any field, newest first among equals", () => {
   const page = shape.searchPage(
     SEARCH_TAB,
     [
-      ["category", "group"],
+      ["line_item", "group"],
       ["food", "living"],
       ["media", "fun"],
       ["family", "family"],
@@ -1846,7 +1868,7 @@ const OWNED_LINES = [
     "payee_raw",
     "payee_text",
     "key",
-    "category",
+    "line_item",
     "splits",
     "type",
     "type_splits",
@@ -1901,9 +1923,9 @@ const HAPPENED = [
   ["fair", "Fair", "2026-08-01", 0, 0, "{}", "{}"],
 ];
 
-test("a line asks which line item carries what it is, how its owner was found and its event", () => {
+test("a Transaction asks which Line Item carries what it is, how its owner was found and its event", () => {
   const txns = shape.parseTransactions(OWNED_LINES, HAPPENED);
-  const of = (id: string) => txns.filter((t) => t.id === id).map((t) => [t.category, t.type, t.amount, t.ownerBy, t.eventName]);
+  const of = (id: string) => txns.filter((t) => t.id === id).map((t) => [t.line_item, t.type, t.amount, t.ownerBy, t.eventName]);
   assert.deepEqual(of("t1"), [["kids", "hobby", -30, "you", "The lake"]]);
   assert.deepEqual(of("t2"), [["hobby", "hobby", -20, "ask", ""]]);
   // a split line: one row per part, each with its type; an order's items go with the part of their type
@@ -1920,10 +1942,10 @@ test("a line asks which line item carries what it is, how its owner was found an
   const old = shape.parseTransactions(OWNED_LINES.map((r) => r.slice(0, 9)));
   assert.deepEqual(
     old.map((t) => t.type),
-    old.map((t) => t.category),
+    old.map((t) => t.line_item),
   );
-  // the lines of a type, whoever they are filed under, beside a category's own
-  const ids = (list: Txn[]) => list.map((t) => t.id + ":" + t.category).sort();
+  // the lines of a type, whoever they are filed under, beside a Line Item's own
+  const ids = (list: Txn[]) => list.map((t) => t.id + ":" + t.line_item).sort();
   assert.deepEqual(ids(shape.linesBetween(txns, "2026-03-01", "2026-03-31", [], ["hobby"])), [
     "t1:kids",
     "t2:hobby",
@@ -1937,7 +1959,7 @@ test("a line asks which line item carries what it is, how its owner was found an
   assert.deepEqual(ids(shape.linesBetween(old, "2026-03-01", "2026-03-31", [], ["untyped"])), []); // before types
 });
 
-test("the line page is given a split as it is written: by type, a part naming its own owner", () => {
+test("the Transaction page is given a split as it is written: by type, a part naming its own owner", () => {
   const line = shape.findLine(OWNED_LINES, "t3")!;
   assert.deepEqual([line.type, line.owner, line.ownerBy, line.event], ["hobby", "kids", "you", "lake"]);
   assert.deepEqual(line.typeParts, [
@@ -1946,10 +1968,10 @@ test("the line page is given a split as it is written: by type, a part naming it
     ["household", -20],
   ]);
   const whole = shape.findLine(OWNED_LINES, "t1")!;
-  assert.deepEqual([whole.category, whole.type, whole.typeParts], ["kids", "hobby", []]);
+  assert.deepEqual([whole.line_item, whole.type, whole.typeParts], ["kids", "hobby", []]);
 });
 
-test("review's lines: the open ones, or with who the ones waiting to be told who they were for", () => {
+test("review's Transactions: the open ones, or with who the ones waiting to be told who they were for", () => {
   assert.deepEqual(
     shape.reviewLines(OWNED_LINES, "QUILL & INK", [], true).map((l) => l.id),
     ["t2"],
@@ -1961,8 +1983,8 @@ test("review's lines: the open ones, or with who the ones waiting to be told who
   );
 });
 
-test("search finds, groups and sorts by type and by event", () => {
-  const page = shape.searchPage(OWNED_LINES, [["category", "group"]], [], HAPPENED);
+test("search finds, Groups and sorts by type and by event", () => {
+  const page = shape.searchPage(OWNED_LINES, [["line_item", "group"]], [], HAPPENED);
   assert.deepEqual(
     page.events.map((e) => [e.id, e.name, e.total, e.byType[0]]),
     [
@@ -1979,7 +2001,7 @@ test("search finds, groups and sorts by type and by event", () => {
   assert.deepEqual(found({ type: "^household$" }), ["t3"]);
   assert.deepEqual(found({ event: "lake" }), ["t1", "t3"]); // by the event's name or id
   assert.deepEqual(found({ ownerBy: "^ask$" }), ["t2"]);
-  // a line with no owner yet is open in review, beside the one with no category
+  // a line with no owner yet is open in review, beside the one with no Line Item
   const open = page.lines.filter(shape.compileSearch({ text: {}, status: "open" }, page.groups).test).map((l) => l.id);
   assert.deepEqual(open.sort(), ["t2", "t4"]);
   assert.deepEqual(
@@ -1991,18 +2013,18 @@ test("search finds, groups and sorts by type and by event", () => {
   );
 });
 
-test("spending over time by type: what was asks which line item counts under what was bought", () => {
+test("spending over time by type: what was filed under who it was for counts under what was bought", () => {
   const book = shape.budgetBook(
     [],
     [
-      ["date", "category", "spend", "one_off"],
+      ["date", "line_item", "spend", "one_off"],
       ["2026-03-01", "kids", 90, 40],
       ["2026-03-02", "food", 50, 0],
       ["2026-03-03", "hobby", 20, 0], // no owner yet: under its own name either way
     ],
     [],
     [
-      ["category", "group"],
+      ["line_item", "group"],
       ["kids", "family"],
       ["food", "home"],
       ["hobby", "fun"],
@@ -2012,27 +2034,27 @@ test("spending over time by type: what was asks which line item counts under wha
     [],
     [],
     [
-      ["date", "category", "type", "spend", "one_off"],
+      ["date", "line_item", "type", "spend", "one_off"],
       ["2026-03-01", "kids", "hobby", 60, 40],
     ],
   );
-  const by = (lens: "category" | "type", opts = {}) => {
+  const by = (lens: "line_item" | "type", opts = {}) => {
     const d = shape.spendingOverTime(book, lens, opts);
     return [d.keys.map((k) => k + " " + d.values[k][0]), d.totals];
   };
-  assert.deepEqual(by("category"), [["kids 90", "food 50", "hobby 20"], [160]]);
+  assert.deepEqual(by("line_item"), [["kids 90", "food 50", "hobby 20"], [160]]);
   assert.deepEqual(by("type"), [["hobby 80", "food 50", "kids 30"], [160]]); // the same total, cut another way
   assert.deepEqual(by("type", { withoutOneOffs: true }), [["food 50", "hobby 40", "kids 30"], [120]]);
   // once the household keeps a list of types, what is none of them is untyped: one key, the same total
   book.typeNames = ["hobby", "food"];
   assert.deepEqual(by("type"), [["hobby 80", "food 50", "untyped 30"], [160]]);
-  assert.deepEqual(by("category"), [["kids 90", "food 50", "hobby 20"], [160]]); // only the view by type changes
+  assert.deepEqual(by("line_item"), [["kids 90", "food 50", "hobby 20"], [160]]); // only the view by type changes
   book.typeNames = [];
   // a book from before types has nothing to move
   const old = shape.budgetBook(
     [],
     [
-      ["date", "category", "spend"],
+      ["date", "line_item", "spend"],
       ["2026-03-01", "kids", 90],
     ],
     [],

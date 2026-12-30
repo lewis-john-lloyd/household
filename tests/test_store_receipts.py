@@ -71,7 +71,7 @@ def line(i, date, payee, amount):
         "account_id": "card",
         "amount": amount,
         "payee_raw": payee,
-        "category": "",
+        "line_item": "",
         "note": "",
         "era": "ledger",
         "source": "ofx",

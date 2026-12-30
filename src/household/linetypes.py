@@ -1,10 +1,10 @@
 """Types: what a line was, apart from the budget line it is filed under.
 
-A category is a budget line and a group is a set of them. A type describes the thing bought, and a line has at
+A Line Item is a budget line and a Group is a set of them. A type describes the thing bought, and a line has at
 most one. The types are a short flat list the household keeps:
 
   the asking types    owned_types: a line of one is asked which budget line it belongs to (owners.py). Each is
-                      also a category, since that is how a merchant comes to be of that type
+                      also a Line Item, since that is how a merchant comes to be of that type
   the other types     the rest of the ledger's types records: they only describe
 
 A line of an asking type has its type from how it was categorized (type_by "asked"). Any other line gets one
@@ -12,11 +12,11 @@ from the first of these that names a type on the list:
 
   1. the line          txn_corrections field type (type_by "you")
   2. its merchant      proposal_decisions kind merchant_type, the type in its note ("merchant")
-  3. its category      proposal_decisions kind category_type: a category whose lines are all one kind of
-                       thing says so once; and a category that is itself named on the list ("category")
+  3. its Line Item      proposal_decisions kind line_item_type: a Line Item whose lines are all one kind of
+                       thing says so once; and a Line Item that is itself named on the list ("line_item")
 
 Nothing else gives a line a type: it is untyped, no one is asked, and a view by type shows it as untyped. The
-type column still holds its category then, as it always has, so what reads type as "what this line is" goes on
+type column still holds its Line Item then, as it always has, so what reads type as "what this line is" goes on
 working; type_by "" is what says it is untyped.
 
 A type counted under another (kind type_merge) is read as that other wherever it is named, so a type can be
@@ -28,10 +28,10 @@ import pandas as pd
 from . import categorize, decisions, owners
 
 TYPES = "types"
-CATEGORY_KIND, MERCHANT_KIND, MERGE_KIND = "category_type", "merchant_type", "type_merge"
-YOU, MERCHANT, CATEGORY, ASKED = "you", "merchant", "category", "asked"
+LINE_ITEM_KIND, MERCHANT_KIND, MERGE_KIND = "line_item_type", "merchant_type", "type_merge"
+YOU, MERCHANT, LINE_ITEM, ASKED = "you", "merchant", "line_item", "asked"
 UNTYPED = "untyped"
-COLUMNS = ["type", "asks", "lines", "total", "categories", "merchants"]
+COLUMNS = ["type", "asks", "lines", "total", "line_items", "merchants"]
 
 
 def merges(decided):
@@ -67,17 +67,17 @@ def said(decided, kind, known, same, upper=False):
 
 def apply(categorized, decided, household):
     """The lines with type and type_by settled (see the module's text); a split's parts take their own
-    category's type, in type_splits."""
+    Line Item's type, in type_splits."""
     out = categorized.copy()
     known, _ = names(household)
     same = merges(decided)
-    by_category = said(decided, CATEGORY_KIND, known, same)
+    by_line_item = said(decided, LINE_ITEM_KIND, known, same)
     by_merchant = said(decided, MERCHANT_KIND, known, same, upper=True)
     index = categorize._by_first_word(by_merchant)
     own = out["own_type"].astype(str).str.strip().str.lower() if "own_type" in out else None
     kinds, how = [], []
     for i, r in enumerate(out.to_dict("records")):
-        category, kind = str(r["category"]), str(r.get("type", "") or r["category"])
+        line_item, kind = str(r["line_item"]), str(r.get("type", "") or r["line_item"])
         if str(r.get("owner_by", "") or ""):
             kinds.append(kind)
             how.append(ASKED)
@@ -90,9 +90,9 @@ def apply(categorized, decided, household):
         elif hit is not None:
             kinds.append(by_merchant[hit])
             how.append(MERCHANT)
-        elif category in by_category or category in known:
-            kinds.append(by_category.get(category, category))
-            how.append(CATEGORY)
+        elif line_item in by_line_item or line_item in known:
+            kinds.append(by_line_item.get(line_item, line_item))
+            how.append(LINE_ITEM)
         else:
             kinds.append(kind)
             how.append("")
@@ -103,7 +103,7 @@ def apply(categorized, decided, household):
             if not r["splits"]:
                 return r["type_splits"]
             return "; ".join(
-                f"{by_category.get(piece.split()[0], kind.split()[0])} {kind.split()[-1]}"
+                f"{by_line_item.get(piece.split()[0], kind.split()[0])} {kind.split()[-1]}"
                 if kind.split()[0] == piece.split()[0]
                 else kind
                 for piece, kind in zip(str(r["splits"]).split("; "), str(r["type_splits"]).split("; "))
@@ -113,14 +113,14 @@ def apply(categorized, decided, household):
     return out.drop(columns=["own_type"], errors="ignore")
 
 
-def problems(decided, household, categories):
-    """What was said that can't be used, as sentences for the log: a type named for a category or a merchant
-    that is not on the list, and an asking type that is no category."""
+def problems(decided, household, line_items):
+    """What was said that can't be used, as sentences for the log: a type named for a Line Item or a merchant
+    that is not on the list, and an asking type that is no Line Item."""
     known, asking = names(household)
     same = merges(decided)
-    listed = {str(c).strip().lower() for c in categories}
-    out = [f"the asking type {t} is not a category" for t in sorted(asking - listed)]
-    for kind, what in ((CATEGORY_KIND, "category"), (MERCHANT_KIND, "merchant")):
+    listed = {str(c).strip().lower() for c in line_items}
+    out = [f"the asking type {t} is not a Line Item" for t in sorted(asking - listed)]
+    for kind, what in ((LINE_ITEM_KIND, "Line Item"), (MERCHANT_KIND, "merchant")):
         for key, value in sorted(decisions.approved_notes(decided, kind).items()):
             name = same.get(value.lower(), value.lower())
             if name not in known:
@@ -130,10 +130,10 @@ def problems(decided, household, categories):
 
 def table(categorized, decided, household):
     """COLUMNS for each type on the list, most spent first: whether it asks, its lines and their total since
-    review began (the old books left out), and how many categories and merchants are said to be of it."""
+    review began (the old books left out), and how many Line Items and merchants are said to be of it."""
     known, asking = names(household)
     same = merges(decided)
-    of_category = said(decided, CATEGORY_KIND, known, same)
+    of_line_item = said(decided, LINE_ITEM_KIND, known, same)
     of_merchant = said(decided, MERCHANT_KIND, known, same, upper=True)
     rows = categorize.actual_rows(categorized) if categorized is not None and len(categorized) else None
     spent = {}
@@ -148,7 +148,7 @@ def table(categorized, decided, household):
             "asks": "TRUE" if t in asking else "",
             "lines": spent.get(t, (0, 0.0))[0],
             "total": spent.get(t, (0, 0.0))[1],
-            "categories": sum(1 for v in of_category.values() if v == t),
+            "line_items": sum(1 for v in of_line_item.values() if v == t),
             "merchants": sum(1 for v in of_merchant.values() if v == t),
         }
         for t in known
@@ -158,7 +158,7 @@ def table(categorized, decided, household):
 
 
 def decision(kind, key, value, at):
-    """The proposal_decisions row saying a category or a merchant is of a type, or a type counts as another;
+    """The proposal_decisions row saying a Line Item or a merchant is of a type, or a type counts as another;
     blank takes it back."""
     return {
         "proposal_key": f"{kind}:{key}",

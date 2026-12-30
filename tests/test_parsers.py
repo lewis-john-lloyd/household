@@ -37,7 +37,7 @@ def test_pay_statement_lines_and_kinds():
     rows = r.tables["paystubs"]
     assert r.label == "paystub_alex_2001-01-19"
     assert set(rows["pay_date"]) == {"2001-01-19"} and set(rows["employer"]) == {"Acme Corp"}
-    by = rows.set_index(["line_item", "kind"])
+    by = rows.set_index(["stub_line", "kind"])
     assert by.loc[("401K Pretax", "pre_tax"), "amount"] == 400
     assert by.loc[("401K Pretax", "employer"), "ytd_amount"] == 2000
     assert by.loc[("Internet Reim", "post_tax"), "amount"] == -12.5
@@ -63,7 +63,7 @@ def test_pay_statement_catches_an_unlisted_pre_tax_deduction(monkeypatch):
 
 def test_earnings_statement_lines_and_kinds():
     r = earnings_statement.parse(text("earnings_statement.txt"))
-    rows = r.tables["paystubs"].set_index(["line_item", "kind"])
+    rows = r.tables["paystubs"].set_index(["stub_line", "kind"])
     assert r.label == "paystub_pat_2001-01-19"
     assert rows.loc[("401k Match", "employer"), "ytd_amount"] == 300
     assert rows.loc[("401k", "pre_tax"), "amount"] == 105
@@ -130,7 +130,7 @@ def test_earnings_statement_accepts_an_unlabeled_deductions_total():
     at = lines[i].index("Deductions", 30)
     lines[i] = lines[i][:at] + " " * len("Deductions") + lines[i][at + len("Deductions") :]
     r = earnings_statement.parse("\n".join(lines))
-    assert r.tables["paystubs"].set_index("line_item").loc["Deductions", "amount"] == 90
+    assert r.tables["paystubs"].set_index("stub_line").loc["Deductions", "amount"] == 90
 
 
 def test_pay_statement_ytd_mismatch_is_a_note_not_a_failure():
@@ -244,16 +244,16 @@ def test_household_documents_that_mention_the_law_are_not_tax_law():
     assert not tax_law.sniff(filed_gl)
 
 
-def test_seeds_for_categories_and_aliases():
-    cats = "category,group,priority\nfood,food,high\ntransfer,transfer,\n"
+def test_seeds_for_line_items_and_aliases():
+    cats = "line_item,group,priority\nfood,food,high\ntransfer,transfer,\n"
     assert identify(cats) is seed
     r = seed.parse(cats)
-    assert list(r.tables["categories"]["category"]) == ["food", "transfer"] and r.keys == {"categories": ["category"]}
+    assert list(r.tables["line_items"]["line_item"]) == ["food", "transfer"] and r.keys == {"line_items": ["line_item"]}
     with pytest.raises(ParseError, match="priority"):
         seed.parse(cats.replace("high", "urgent"))
-    aliases = "alias,category,note\nmeat,food,\npresents,gifts,loan\n"
-    assert seed.parse(aliases).tables["category_aliases"]["category"].tolist() == ["food", "gifts"]
-    with pytest.raises(ParseError, match="no category"):
+    aliases = "alias,line_item,note\nmeat,food,\npresents,gifts,loan\n"
+    assert seed.parse(aliases).tables["line_item_aliases"]["line_item"].tolist() == ["food", "gifts"]
+    with pytest.raises(ParseError, match="no Line Item"):
         seed.parse(aliases + "old,,\n")
 
 

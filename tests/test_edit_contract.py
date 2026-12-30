@@ -24,25 +24,25 @@ pytestmark = pytest.mark.skipif(
 
 # one made-up edit per kind, and a second that edits the same thing, or a different one, for each
 SAMPLES = {
-    "payee": [{"key": "ACME GROCER", "category": "food"}, {"key": "acme grocer", "category": "kids"}],
+    "payee": [{"key": "ACME GROCER", "line_item": "food"}, {"key": "acme grocer", "line_item": "kids"}],
     "line": [
         {"txn_id": "t1", "field": "split", "value": "food -40; kids"},
-        {"txn_id": "t1", "field": "category", "value": "food"},
+        {"txn_id": "t1", "field": "line_item", "value": "food"},
         {"txn_id": "t1", "field": "note", "value": "x"},
     ],
     "budget_line": [
-        {"line": "camp", "effective": "2026-01-01", "rule": "fixed", "category": "kids", "amount": "50"},
+        {"line": "camp", "effective": "2026-01-01", "rule": "fixed", "line_item": "kids", "amount": "50"},
         {"line": "camp", "effective": "2026-02-01", "rule": "end"},
-        {"line": "camp", "effective": "2026-06-01", "rule": "scheduled", "category": "kids", "amount": "90"},
-        {"line": "camp", "effective": "2026-07-01", "rule": "scheduled", "category": "kids", "amount": "90"},
+        {"line": "camp", "effective": "2026-06-01", "rule": "scheduled", "line_item": "kids", "amount": "90"},
+        {"line": "camp", "effective": "2026-07-01", "rule": "scheduled", "line_item": "kids", "amount": "90"},
     ],
-    "payee_rule": [{"pattern": "ACME", "category": "food", "effective": "2026-01-01"}],
-    "category": [{"category": "gifts", "group": "family"}],
-    "alias": [{"alias": "presents", "category": "gifts"}],
+    "payee_rule": [{"pattern": "ACME", "line_item": "food", "effective": "2026-01-01"}],
+    "line_item": [{"line_item": "gifts", "group": "family"}],
+    "alias": [{"alias": "presents", "line_item": "gifts"}],
     "parameter": [{"key": "transfer_account", "value": "checking"}],
     "explanation": [{"jurisdiction": "federal", "stub_id": "s1", "note": "x"}],
     "not_duplicate": [{"txn_a": "t1", "txn_b": "t2"}, {"txn_a": "t2", "txn_b": "t1"}],
-    "item": [{"item_id": "i1", "category": "kids"}],
+    "item": [{"item_id": "i1", "line_item": "kids"}],
     "job": [
         {"effective": "2026-01-01", "person": "alex", "employer": "Acme Widgets", "salary": "70000"},
         {"effective": "2026-01-01", "person": "alex", "employer": "Acme Widgets", "salary": "80000"},
@@ -131,14 +131,14 @@ SAMPLES = {
         {"event_id": "2026-08-01_fair", "name": "Fair", "date": "2026-08-01"},
     ],
     "merchant": [
-        {"key": "ACME GROCER", "answer": "every", "category": "food", "sweep": "TRUE"},
+        {"key": "ACME GROCER", "answer": "every", "line_item": "food", "sweep": "TRUE"},
         {"key": "acme grocer", "answer": "none"},
-        {"key": "QUILL & INK", "answer": "ask", "category": "hobby"},
+        {"key": "QUILL & INK", "answer": "ask", "line_item": "hobby"},
     ],
-    "category_type": [
-        {"category": "food", "type": "media"},
-        {"category": "food", "type": ""},
-        {"category": "kids", "type": "hobby"},
+    "line_item_type": [
+        {"line_item": "food", "type": "media"},
+        {"line_item": "food", "type": ""},
+        {"line_item": "kids", "type": "hobby"},
     ],
     "merchant_type": [
         {"key": "ACME GROCER", "type": "media"},
@@ -235,10 +235,10 @@ SAMPLES = {
         {"grant_id": "G2", "name": "Blue Pump"},
     ],
     "type": [{"type": "hobby", "asks": "yes"}, {"type": "hobby", "asks": "no"}, {"type": "petrol"}],
-    "category_word": [
-        {"source": "bank", "word": "groceries", "category": "food"},
-        {"source": "bank", "word": "groceries", "category": ""},
-        {"source": "store", "word": "groceries", "category": "food"},
+    "line_item_word": [
+        {"source": "bank", "word": "groceries", "line_item": "food"},
+        {"source": "bank", "word": "groceries", "line_item": ""},
+        {"source": "store", "word": "groceries", "line_item": "food"},
     ],
     "home_test_kind": [
         {"test": "bedroom_co2", "name": "Bedroom CO2", "level": "1000"},
@@ -290,7 +290,7 @@ def views():
         + "for (const [kind, list] of Object.entries(samples))\n"
         + "  problems[kind] = list.map((e) => editProblems({ kind, ...e }).length);\n"
         + "process.stdout.write(JSON.stringify({ kinds: EDIT_KINDS, was: WAS_FIELDS, targets, usable, problems,\n"
-        + "  records: RECORD_KINDS, valueKinds: Object.keys(VALUE_KINDS), counts: CATEGORY_COUNTS }));\n"
+        + "  records: RECORD_KINDS, valueKinds: Object.keys(VALUE_KINDS), counts: LINE_ITEM_COUNTS }));\n"
     )
     done = subprocess.run(
         ["node", "-e", script, json.dumps(SAMPLES), json.dumps(VALUES)],

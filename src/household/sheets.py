@@ -19,6 +19,7 @@ from typing import Any, Iterator
 import pandas as pd
 
 from .kinds import Frame, Spreadsheet
+from . import schema
 from .schema import Table
 
 REPORTS_TITLE = "reports"
@@ -316,6 +317,50 @@ def ensure_tables(spreadsheet: Spreadsheet, tables: tuple[Table, ...] | list[Tab
     return [t.name for t in missing]
 
 
+def rename_to_schema(spreadsheet: Spreadsheet) -> list[str]:
+    """Give a ledger from before a renaming the names the schema has now (schema.RENAMED_TABLES and
+    RENAMED_COLUMNS): a tab's title and the words in its header row, and nothing else. No row is read into
+    another shape or written again, so the data is as it was under its new names. A ledger already renamed is
+    left alone. Says what it renamed, in words, one a tab.
+
+    It runs before ensure_tables, which would otherwise make the new tab beside the old one. A ledger that has
+    both the old tab and the new is refused: one of them was made by hand, and which holds the rows is not
+    for this to guess."""
+    if spreadsheet.title == REPORTS_TITLE:
+        return []  # every Reports table is rebuilt each run, under whatever the schema calls it now
+    existing = {ws.title: ws for ws in spreadsheet.worksheets()}
+    said, requests = [], []
+    for old, new in schema.RENAMED_TABLES.items():
+        if old not in existing:
+            continue
+        if new in existing:
+            raise SchemaMismatch(f"{spreadsheet.title}: both {old} and {new} are tabs; {old} is now called {new}")
+        requests.append(
+            {"updateSheetProperties": {"properties": {"sheetId": existing[old].id, "title": new}, "fields": "title"}}
+        )
+        existing[new] = existing.pop(old)
+        said.append(f"the tab {old} is now {new}")
+    if requests:
+        spreadsheet.batch_update({"requests": requests})
+    present = [name for name in schema.RENAMED_COLUMNS if name in existing]
+    if not present:
+        return said
+    result = spreadsheet.values_batch_get(
+        [f"'{name}'!1:1" for name in present], params={"valueRenderOption": "UNFORMATTED_VALUE"}
+    )
+    data = []
+    for name, value_range in zip(present, result.get("valueRanges", [])):
+        header = [str(h).strip() for h in (value_range.get("values") or [[]])[0]]
+        now = [schema.RENAMED_COLUMNS[name].get(h, h) for h in header]
+        if now != header:
+            data.append({"range": f"'{name}'!A1", "values": [now]})
+            changed = [f"{h} is now {n}" for h, n in zip(header, now) if h != n]
+            said.append(f"in {name}, the column {', '.join(changed)}")
+    if data:
+        spreadsheet.values_batch_update({"valueInputOption": "RAW", "data": data})
+    return said
+
+
 def _grew(header, t):
     """Whether a tab's header is the table's columns but for ones added at the end since."""
     return 0 < len(header) < len(t.columns) and tuple(header) == t.columns[: len(header)]
@@ -389,7 +434,7 @@ def _dropdowns(sheet_id, t):
     """Requests that clear a tab's dropdowns below the header, then set the schema's.
 
     Clearing first drops a dropdown a column kept from an older layout of the tab (a "per" list
-    left on the column that now holds categories). The review tab keeps its own: its answer
+    left on the column that now holds Line Items). The review tab keeps its own: its answer
     dropdown is set when the tab is rewritten.
     """
     clear = [] if t.name == REVIEW else [{"setDataValidation": {"range": {"sheetId": sheet_id, "startRowIndex": 1}}}]
@@ -498,6 +543,9 @@ def read_table(spreadsheet: Spreadsheet, t: Table) -> Frame:
         df = df.loc[:, ~df.columns.duplicated()].reindex(columns=list(t.columns), fill_value="")
     for column in [c for c in header if is_date_column(c)]:
         df[column] = df[column].map(iso_date)
+    for column, words in schema.OLD_WORDS.get(t.name, {}).items():  # a row from before a word changed
+        if column in df.columns:
+            df[column] = [words.get(str(v).strip(), v) for v in df[column]]
     return df
 
 

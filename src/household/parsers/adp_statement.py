@@ -1,10 +1,10 @@
 """Pay stubs in ADP's "Earnings Statement" layout (an employer's PDF with a voucher at the bottom).
 
 The PDF's text comes through pdftext's piece-by-piece drawing (its layout text
-is unusable), so numbers arrive as groups with no decimal point: "-1 234 56"
+is unusable), so numbers arrive as Groups with no decimal point: "-1 234 56"
 is -1,234.56, and "2 000 00 12 345 67" is two amounts, 2,000.00 this period
-and 12,345.67 year to date. A group of one to three digits starts an amount,
-three-digit groups follow, and a two-digit group (the cents, with * when the
+and 12,345.67 year to date. A Group of one to three digits starts an amount,
+three-digit Groups follow, and a two-digit Group (the cents, with * when the
 deduction is excluded from federal taxable wages) ends it. The cents are set
 at a fixed column per amount column, which says whether an amount is this
 period's or the year's.
@@ -17,7 +17,7 @@ it is written as an income line with a matching post-tax line, so gross
 includes it and net pay does not change, as other stubs print it.
 
 Checks before anything is written: earnings add to Gross Pay for the period
-and the year; gross less taxes and deductions is net pay; gross plus group term
+and the year; gross less taxes and deductions is net pay; gross plus Group term
 life less pre-tax deductions is the printed federal taxable wages; and for the
 year, gross less taxes and deductions is what was deposited ("Checking" lines).
 """
@@ -53,7 +53,7 @@ def _is_number(word):
 
 
 def _amounts(words, what):
-    """[(cents column, value, starred)] from number groups, left to right."""
+    """[(cents column, value, starred)] from number Groups, left to right."""
     out, i = [], 0
     while i < len(words):
         m = GROUP.match(words[i][1])
@@ -160,7 +160,7 @@ def parse(text: str) -> Result:
         raise ParseError(f"{NAME}: missing Gross Pay, Net Pay or federal taxable wages")
     fed_taxable = taxable[0][1]
 
-    df = pd.DataFrame(items, columns=["line_item", "kind", "amount", "ytd_amount"])
+    df = pd.DataFrame(items, columns=["stub_line", "kind", "amount", "ytd_amount"])
     by = {col: df.groupby("kind")[col].sum() for col in ("amount", "ytd_amount")}
     taxes = tuple(round(by[c].get("tax", 0.0), 2) for c in by)
     deductions = tuple(round(by[c].get("pre_tax", 0.0) + by[c].get("post_tax", 0.0), 2) for c in by)

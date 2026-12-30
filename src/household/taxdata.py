@@ -11,7 +11,7 @@ Form W-4 subtracts a fixed amount on line 1g (12,900 for married filing jointly
 when the Step 2 box is not checked) and then applies a table that is the year's
 rate schedule shifted up by `withholding_mfj_table_floor`. Equivalently, the
 tentative annual withholding is tax(annual wages - 1g amount - table floor)
-under that year's brackets. Payroll excludes imputed group-term life insurance
+under that year's brackets. Payroll excludes imputed Group-term life insurance
 from income tax withholding (it is still taxable wages).
 """
 

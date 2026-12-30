@@ -40,7 +40,7 @@ const RUN_LOG: unknown[][] = [
         {
           file: "changes_2026-01-30T090000Z.json",
           status: "failed",
-          reason: "changes: refused, nothing written: edit 1 (line t9): no such transaction",
+          reason: "changes: refused, nothing written: edit 1 (Transaction t9): no such Transaction",
         },
         { file: "receipts.txt", status: "ingested" },
       ],
@@ -66,8 +66,8 @@ test("a change set names the latest compute run its edits were made on", () => {
 test("editorData gathers the editor tabs and only the stubs still unexplained", () => {
   const data = edits.editorData({
     run_log: RUN_LOG,
-    editor_categories: [
-      ["category", "group", "priority", "run_id"],
+    editor_line_items: [
+      ["line_item", "group", "priority", "run_id"],
       ["kids", "family", "high", "r3"],
       ["food", "living", "high", "r3"],
     ],
@@ -83,10 +83,10 @@ test("editorData gathers the editor tabs and only the stubs still unexplained", 
   });
   assert.equal(data.baseRun, "r3");
   assert.deepEqual(
-    data.categories.map((c) => c.category),
+    data.line_items.map((c) => c.line_item),
     ["food", "kids"],
   );
-  assert.equal("run_id" in data.categories[0], false);
+  assert.equal("run_id" in data.line_items[0], false);
   assert.deepEqual(
     data.withholding.map((w) => [w.stub_id, w.jurisdiction]),
     [
@@ -99,7 +99,7 @@ test("editorData gathers the editor tabs and only the stubs still unexplained", 
 });
 
 test("an edit's shape is checked as the engine checks it", () => {
-  assert.deepEqual(edits.editProblems({ kind: "payee", key: "ACME GROCER", category: "food" }), []);
+  assert.deepEqual(edits.editProblems({ kind: "payee", key: "ACME GROCER", line_item: "food" }), []);
   // where the emails reach a person is one address, kept on the person; blank takes it away
   const recipient = (email: string) => ({ kind: "person", person_id: "sam", name: "Sam", role: "adult", email, was: null });
   assert.deepEqual(edits.editProblems(recipient("sam@example.com")), []);
@@ -126,7 +126,7 @@ test("an edit's shape is checked as the engine checks it", () => {
   assert.deepEqual(edits.editProblems(split("2027-01", "")), []); // a step taken back
   const full = {
     effective: "2026-01-01",
-    category: "kids",
+    line_item: "kids",
     account: "",
     priority: "",
     rule: "fixed",
@@ -140,15 +140,15 @@ test("an edit's shape is checked as the engine checks it", () => {
   );
   assert.deepEqual(
     edits.editProblems({ kind: "budget_line", line: "camp", effective: "2026-06-01", rule: "end", was: { amount: "90" } }),
-    ["was must give every field the edit replaces; missing effective, category, account, priority, rule, per, note"],
+    ["was must give every field the edit replaces; missing effective, line_item, account, priority, rule, per, note"],
   );
-  assert.deepEqual(edits.editProblems({ kind: "payee", key: "ACME", extra: "x" }), ["missing category", "unknown field extra"]);
+  assert.deepEqual(edits.editProblems({ kind: "payee", key: "ACME", extra: "x" }), ["missing line_item", "unknown field extra"]);
   assert.deepEqual(edits.editProblems({ kind: "line", txn_id: "t1", field: "note", value: " padded" }), [
     "value has spaces at its ends",
   ]);
   assert.deepEqual(edits.editProblems({ kind: "explode" }), ['unknown kind "explode"']);
   assert.deepEqual(
-    edits.editProblems({ kind: "category", category: "gifts", was: { group: 3, priority: "" } as unknown as Row }),
+    edits.editProblems({ kind: "line_item", line_item: "gifts", was: { group: 3, priority: "" } as unknown as Row }),
     ["was must be null or an object of strings"],
   );
 });
@@ -156,7 +156,7 @@ test("an edit's shape is checked as the engine checks it", () => {
 test("an edit's target says which setting it changes", () => {
   assert.equal(
     edits.editTarget({ kind: "line", txn_id: "t1", field: "split", value: "" }),
-    edits.editTarget({ kind: "line", txn_id: "t1", field: "category", value: "food" }),
+    edits.editTarget({ kind: "line", txn_id: "t1", field: "line_item", value: "food" }),
   );
   assert.notEqual(
     edits.editTarget({ kind: "budget_line", line: "camp", rule: "scheduled", effective: "2026-06-01" }),
@@ -168,14 +168,14 @@ test("an edit's target says which setting it changes", () => {
   );
 });
 
-test("an item's category is its own edit", () => {
-  assert.deepEqual(edits.editProblems({ kind: "item", item_id: "i1", category: "kids" }), []);
-  assert.equal(edits.editTarget({ kind: "item", item_id: "i1", category: "kids" }), "item|i1");
+test("an item's Line Item is its own edit", () => {
+  assert.deepEqual(edits.editProblems({ kind: "item", item_id: "i1", line_item: "kids" }), []);
+  assert.equal(edits.editTarget({ kind: "item", item_id: "i1", line_item: "kids" }), "item|i1");
 });
 
 test("changeSet writes the engine's format, named by when it was saved", () => {
   const out = edits.changeSet(
-    [{ kind: "payee", key: "ACME GROCER", category: "food" }],
+    [{ kind: "payee", key: "ACME GROCER", line_item: "food" }],
     "2026-01-31T12:00:00.123Z",
     "r3",
     "a1b2",
@@ -186,7 +186,7 @@ test("changeSet writes the engine's format, named by when it was saved", () => {
     version: 1,
     created_at: "2026-01-31T12:00:00.123Z",
     base_run: "r3",
-    edits: [{ kind: "payee", key: "ACME GROCER", category: "food" }],
+    edits: [{ kind: "payee", key: "ACME GROCER", line_item: "food" }],
   });
 });
 
@@ -194,19 +194,19 @@ test("changeSet refuses nothing to save, a bad edit, or one setting edited twice
   assert.throws(() => edits.changeSet([], "2026-01-31T12:00:00Z", "r3"), /nothing to save/);
   assert.throws(
     () => edits.changeSet([{ kind: "payee", key: "ACME" }], "2026-01-31T12:00:00Z", "r3"),
-    /edit 1 \(payee\): missing category/,
+    /edit 1 \(payee\): missing line_item/,
   );
   assert.throws(
     () =>
       edits.changeSet(
         [
-          { kind: "category", category: "gifts", group: "family", was: null },
-          { kind: "category", category: "gifts", group: "fun", was: null },
+          { kind: "line_item", line_item: "gifts", group: "family", was: null },
+          { kind: "line_item", line_item: "gifts", group: "fun", was: null },
         ],
         "2026-01-31T12:00:00Z",
         "r3",
       ),
-    /edit 2 \(category\): edits the same thing as edit 1/,
+    /edit 2 \(line_item\): edits the same thing as edit 1/,
   );
 });
 
@@ -221,7 +221,7 @@ test("waiting change sets carry what they held and why the last ingest refused o
     out.map((w) => w.id),
     ["f1", "f2"],
   );
-  assert.match(out[0].refused, /no such transaction/);
+  assert.match(out[0].refused, /no such Transaction/);
   assert.deepEqual(out[1].edits, ["payee ACME GROCER: food"]);
   assert.equal(out[1].refused, "");
 });
@@ -234,7 +234,7 @@ test("a save in the same millisecond as the last moves just after it", () => {
 });
 
 test("a saved record stays under the size it is given, and counts what it left out", () => {
-  const many = Array.from({ length: 1000 }, (_, n) => `budget line line_${n}: fixed 100 monthly for food from 2026-11-01`);
+  const many = Array.from({ length: 1000 }, (_, n) => `budget line_${n}: fixed 100 monthly for food from 2026-11-01`);
   const text = edits.savedRecord("f1", "changes_x.json", "2026-01-31T12:00:00.123Z", many);
   assert.ok(Buffer.byteLength(text, "utf8") <= 8000);
   const record = JSON.parse(text) as Saved;
@@ -378,11 +378,11 @@ test("an owner and an event are edits of their own: one per merchant, one per ev
   const owner = edits.editTarget({ kind: "line", txn_id: "t1", field: "owner", value: "kids" });
   const event = edits.editTarget({ kind: "line", txn_id: "t1", field: "event", value: "2026-07-04_lake" });
   assert.notEqual(owner, event);
-  assert.notEqual(owner, edits.editTarget({ kind: "line", txn_id: "t1", field: "category", value: "hobby" }));
+  assert.notEqual(owner, edits.editTarget({ kind: "line", txn_id: "t1", field: "line_item", value: "hobby" }));
 });
 
 test("a merchant edit is checked as ingest checks it, and a merchant holds one answer and one merge", () => {
-  const every = { kind: "merchant", key: "ACME GROCER", answer: "every", category: "food", sweep: "TRUE" };
+  const every = { kind: "merchant", key: "ACME GROCER", answer: "every", line_item: "food", sweep: "TRUE" };
   assert.deepEqual(edits.editProblems(every), []);
   assert.deepEqual(edits.editProblems({ kind: "merchant", key: "ACME GROCER", answer: "ask" }), []);
   assert.deepEqual(edits.editProblems({ kind: "merchant", key: "ACME GROCER", answer: "none" }), []);
@@ -391,13 +391,13 @@ test("a merchant edit is checked as ingest checks it, and a merchant holds one a
     'answer "sometimes" is not every, ask or none',
   ]);
   assert.deepEqual(edits.editProblems({ kind: "merchant", key: "ACME GROCER", answer: "every" }), [
-    "an answer for every line needs a category",
+    "an answer for every Transaction needs a Line Item",
   ]);
-  assert.deepEqual(edits.editProblems({ kind: "merchant", key: "ACME GROCER", answer: "none", category: "food" }), [
-    "no standing answer has no category",
+  assert.deepEqual(edits.editProblems({ kind: "merchant", key: "ACME GROCER", answer: "none", line_item: "food" }), [
+    "no standing answer has no Line Item",
   ]);
   assert.deepEqual(edits.editProblems({ kind: "merchant", key: "ACME GROCER", answer: "ask", sweep: "TRUE" }), [
-    "sweep is TRUE with an answer for every line, or left out",
+    "sweep is TRUE with an answer for every Transaction, or left out",
   ]);
   assert.deepEqual(edits.editProblems({ kind: "merchant_merge", key: "ACME GROCER", same_as: "acme grocer" }), [
     "same_as must be another key",
@@ -411,8 +411,8 @@ test("a merchant edit is checked as ingest checks it, and a merchant holds one a
 });
 
 test("a type edit is checked as ingest checks it, and each thing holds one", () => {
-  assert.deepEqual(edits.editProblems({ kind: "category_type", category: "food", type: "media" }), []);
-  assert.deepEqual(edits.editProblems({ kind: "category_type", category: "food", type: "" }), []);
+  assert.deepEqual(edits.editProblems({ kind: "line_item_type", line_item: "food", type: "media" }), []);
+  assert.deepEqual(edits.editProblems({ kind: "line_item_type", line_item: "food", type: "" }), []);
   assert.deepEqual(edits.editProblems({ kind: "merchant_type", key: "ACME GROCER", type: "Books" }), [
     'type "Books": use lower case letters, digits and _',
   ]);
@@ -424,7 +424,7 @@ test("a type edit is checked as ingest checks it, and each thing holds one", () 
     edits.editTarget({ kind: "merchant_type", key: "acme grocer", type: "media" }),
     edits.editTarget({ kind: "merchant_type", key: "ACME GROCER", type: "" }),
   );
-  assert.equal(edits.editTarget({ kind: "category_type", category: "food", type: "media" }), "category_type|food");
+  assert.equal(edits.editTarget({ kind: "line_item_type", line_item: "food", type: "media" }), "line_item_type|food");
   assert.equal(edits.editTarget({ kind: "type_merge", type: "films", same_as: "media" }), "type_merge|films");
 });
 

@@ -147,7 +147,7 @@ def test_a_share_award_with_no_owner_said_is_the_job_s_whose_stubs_most_lately_n
             "person": person,
             "employer": employer,
             "kind": kind,
-            "line_item": item,
+            "stub_line": item,
             "amount": amount,
         }
 

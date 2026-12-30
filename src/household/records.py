@@ -70,11 +70,11 @@ RECORDS = {
         ),
         Record("type", "types", {"type": "name"}, {"asks": "yes_no"}, "type"),
         Record(
-            "category_word",
-            "category_words",
+            "line_item_word",
+            "line_item_words",
             {"source": "name", "word": "name"},
-            {"category": "name"},
-            "word for a category",
+            {"line_item": "name"},
+            "word for a Line Item",
         ),
         Record(
             "home_test_kind",
@@ -112,7 +112,7 @@ def problems(record, edit):
             out.append(f"{f} {edit.get(f, '')!r} {why}")
     if edit.get("remove", "") not in ("", "yes"):
         out.append("remove must be yes")
-    if record.kind == "category_word" and edit.get("source", "") not in WORD_SOURCES:
+    if record.kind == "line_item_word" and edit.get("source", "") not in WORD_SOURCES:
         out.append(f"source must be one of {', '.join(WORD_SOURCES)}")
     return out
 

@@ -1,12 +1,12 @@
 """The budget: effective-dated rules turned into a monthly target per line, set against actual spending.
 
 Each budget line (budget_rules, one row per line per change) carries the old
-budget's fields: the category it pays for, the account that funds it, a
+budget's fields: the Line Item it pays for, the account that funds it, a
 priority, and a rule:
 
   fixed         amount per `per` (monthly, biweekly, weekly, semi_monthly,
                 quarterly, semi_annually, annually), normalized to a month
-  seasonal      mean plus LOOKBACK_SIGMA standard deviations of the category's
+  seasonal      mean plus LOOKBACK_SIGMA standard deviations of the Line Item's
                 spending in the three calendar months centered on the same
                 month a year earlier (for October 2026: September to November
                 2025), the old budget-reports formula; amount per `per` is the
@@ -21,17 +21,17 @@ priority, and a rule:
                 is the fallback while there is no recent history
   billed        amount per `per` (quarterly, semi_annually, annually) in the months a bill comes, nothing
                 between, so a quarterly bill's month, quarter and year all compare with what was paid; the
-                months follow the category's own spending (the last month it spent in, and every period
+                months follow the Line Item's own spending (the last month it spent in, and every period
                 after), or `effective` until there is any
   sinking_fund  amount per `per` (usually annually) set aside each month, with a
-                balance: what was set aside this year less what the category
+                balance: what was set aside this year less what the Line Item
                 spent this year; each year starts from zero
   scheduled     an explicit amount in the month of `effective`; a line can have
                 any number of these rows (tuition installments), and a later
                 row on the same date replaces the amount (0 cancels it)
-  recurring     the recurring charges linked to the line, else those you track in its category (recurring.py),
+  recurring     the recurring charges linked to the line, else those you track in its Line Item (recurring.py),
                 each at its latest price on a monthly footing, plus an allowance
-                for the rest of the category's spending: amount per `per`
+                for the rest of the Line Item's spending: amount per `per`
                 (blank for none); a price change moves the target with it
   end           the line stops from the month of `effective` on
 
@@ -60,11 +60,11 @@ LOOKBACK_SIGMA = 0.25
 SEASONAL_WINDOW = (-13, -12, -11)  # months from the budget month: the same month a year earlier, centered
 TRAILING_WINDOW = (-4, -3, -2, -1)  # the four months before the budget month
 LOOKBACK_WINDOW = tuple(range(-12, 0))  # the twelve months before the budget month
-TARGET_COLUMNS = ["month", "line", "category", "account", "priority", "rule", "target", "basis"]
-FLOATING = ("trailing", "lookback", "seasonal")  # the rules that average the category's own months
+TARGET_COLUMNS = ["month", "line", "line_item", "account", "priority", "rule", "target", "basis"]
+FLOATING = ("trailing", "lookback", "seasonal")  # the rules that average the Line Item's own months
 WINDOWS = {"trailing": TRAILING_WINDOW, "lookback": LOOKBACK_WINDOW, "seasonal": SEASONAL_WINDOW}
 # a floating target's working: per budget month and line, each month its average takes in
-INPUT_COLUMNS = ["month", "line", "category", "rule", "input", "spend", "left_out", "mean", "spread", "sigma", "value"]
+INPUT_COLUMNS = ["month", "line", "line_item", "rule", "input", "spend", "left_out", "mean", "spread", "sigma", "value"]
 PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2, "": 3}
 
 
@@ -97,7 +97,7 @@ def _spend_lookup(actuals):
         return {}
     a = actuals.copy()
     a["spend"] = pd.to_numeric(a["spend"])
-    return a.groupby(["category", "month"])["spend"].sum().to_dict()
+    return a.groupby(["line_item", "month"])["spend"].sum().to_dict()
 
 
 CARRIED = FLOATING[:2] + ("recurring",)  # rules whose month ahead is the month now's: nothing new to average
@@ -108,10 +108,10 @@ def targets(rules, actuals, through, recurring=None, by_line=None, loan=None, no
     With now (YYYY-MM) before through, the months after now are ahead: a trailing, lookback or recurring line
     keeps its target for now (its months to average, or its charges' prices, aren't known yet), while a
     fixed, billed, scheduled, annual, seasonal or loan line is worked out for the month as usual.
-    recurring: {(category, month): (expected, charges)} from recurring.monthly_expected, for `recurring` lines;
+    recurring: {(line_item, month): (expected, charges)} from recurring.monthly_expected, for `recurring` lines;
     by_line: {line: {month: (expected, charges)}} from recurring.line_expected, for the lines charges are
-    linked to, which count those charges alone; loan: {(category, month): (amount, part)} from loan_parts, for
-    `loan` lines, whose target is their category's part of that month's scheduled loan payment."""
+    linked to, which count those charges alone; loan: {(line_item, month): (amount, part)} from loan_parts, for
+    `loan` lines, whose target is their Line Item's part of that month's scheduled loan payment."""
     if rules is None or rules.empty:
         return pd.DataFrame(columns=TARGET_COLUMNS)
     r = rules.copy()
@@ -153,7 +153,7 @@ def targets(rules, actuals, through, recurring=None, by_line=None, loan=None, no
                 {
                     "month": month,
                     "line": line,
-                    "category": str(src["category"]).strip(),
+                    "line_item": str(src["line_item"]).strip(),
                     "account": str(src.get("account", "")).strip(),
                     "priority": str(src.get("priority", "")).strip(),
                     "rule": state["rule"] if active else "scheduled",
@@ -161,7 +161,7 @@ def targets(rules, actuals, through, recurring=None, by_line=None, loan=None, no
                     "basis": "; ".join(basis),
                 }
             )
-    return pd.DataFrame(out, columns=TARGET_COLUMNS).sort_values(["month", "category", "line"]).reset_index(drop=True)
+    return pd.DataFrame(out, columns=TARGET_COLUMNS).sort_values(["month", "line_item", "line"]).reset_index(drop=True)
 
 
 BILL_MONTHS = {"monthly": 1, "quarterly": 3, "semi_annually": 6, "annually": 12}
@@ -172,12 +172,12 @@ BILLS_AVERAGED = 3  # a billed_average line's bills, when it names no number
 
 def _billed_average(state, month, spend=None):
     """A bill whose amount is the average of its last N bills (amount is N, BILLS_AVERAGED when blank): the
-    category's months with spending before this one, the latest N. It comes in the months a billed line's
+    Line Item's months with spending before this one, the latest N. It comes in the months a billed line's
     would; with no bill yet it budgets nothing."""
     n = _amount(state)
     n = BILLS_AVERAGED if np.isnan(n) or n < 1 else int(n)
-    category = str(state["category"]).strip()
-    paid = sorted((m, v) for (c, m), v in (spend or {}).items() if c == category and m < month and (v or 0) > 0)
+    line_item = str(state["line_item"]).strip()
+    paid = sorted((m, v) for (c, m), v in (spend or {}).items() if c == line_item and m < month and (v or 0) > 0)
     last = [v for _, v in paid[-n:]]
     if not last:
         return 0.0, f"billed average: no bill before {month} to average"
@@ -189,7 +189,7 @@ def _billed_average(state, month, spend=None):
 
 def _billed(state, month, spend=None, amount=None):
     """A billed line's target in month: the whole amount in a bill's month, else nothing. The bills' months
-    follow the category's own spending: the latest month on or before this one that the category spent in is
+    follow the Line Item's own spending: the latest month on or before this one that the Line Item spent in is
     a bill's month, and so is every period after it. With no spending yet, `effective` is the first bill's.
     amount, when given, is the bill's amount instead of the line's own (a billed_average line's)."""
     per = str(state.get("per", "")).strip()
@@ -199,8 +199,8 @@ def _billed(state, month, spend=None, amount=None):
     if per not in BILL_MONTHS:
         value, why = _per_month(state)
         return value, f"billed: {why} (a {per or 'blank'} bill has no month of its own, so it is spread)"
-    category = str(state["category"]).strip()
-    paid = sorted(m for (c, m), v in (spend or {}).items() if c == category and m <= month and (v or 0) > 0)
+    line_item = str(state["line_item"]).strip()
+    paid = sorted(m for (c, m), v in (spend or {}).items() if c == line_item and m <= month and (v or 0) > 0)
     anchor, seen = (paid[-1], "the last bill") if paid else (str(state.get("effective", ""))[:7], "the line's start")
     gap = (pd.Period(month, freq="M") - pd.Period(anchor, freq="M")).n
     if gap % BILL_MONTHS[per] == 0:
@@ -209,30 +209,30 @@ def _billed(state, month, spend=None, amount=None):
 
 
 def loan_parts(sched, splits):
-    """{(category, month): (amount, part)}: each month's scheduled interest and principal (extra principal
-    with it), under the categories a loan's parts name for them (mortgage.split_settings)."""
+    """{(line_item, month): (amount, part)}: each month's scheduled interest and principal (extra principal
+    with it), under the Line Items a loan's parts name for them (mortgage.split_settings)."""
     out = {}
     if sched is None or sched.empty or not splits:
         return out
     for row in sched.to_dict("records"):
-        for category, part in splits.get(str(row["loan_id"]), []):
+        for line_item, part in splits.get(str(row["loan_id"]), []):
             if part == "interest":
                 amount = float(row["interest"])
             elif part == "principal":
                 amount = float(row["principal"]) + float(row["extra_principal"] or 0)
             else:
                 continue
-            had, _ = out.get((category, row["month"]), (0.0, part))
-            out[(category, row["month"])] = (round(had + amount, 2), part)
+            had, _ = out.get((line_item, row["month"]), (0.0, part))
+            out[(line_item, row["month"])] = (round(had + amount, 2), part)
     return out
 
 
 def _rule_target(state, month, spend, recurring=None, by_line=None, loan=None):
     rule = state["rule"]
     if rule == "loan":
-        amount, part = (loan or {}).get((str(state["category"]).strip(), month), (None, ""))
+        amount, part = (loan or {}).get((str(state["line_item"]).strip(), month), (None, ""))
         if amount is None:
-            return 0.0, "loan: no scheduled part for this category (set loan_split for the loan)"
+            return 0.0, "loan: no scheduled part for this Line Item (set loan_split for the loan)"
         return amount, f"loan: scheduled {part} {amount:.2f}"
     if rule == "billed":
         return _billed(state, month, spend)
@@ -244,7 +244,7 @@ def _rule_target(state, month, spend, recurring=None, by_line=None, loan=None):
             expected, n = by_line[line].get(month, (0.0, 0))
             whose = "linked "
         else:
-            expected, n = (recurring or {}).get((str(state["category"]).strip(), month), (0.0, 0))
+            expected, n = (recurring or {}).get((str(state["line_item"]).strip(), month), (0.0, 0))
             whose = ""
         allowance, _ = _per_month(state) if str(state.get("amount", "")).strip() else (0.0, "")
         allowance = allowance or 0.0
@@ -264,11 +264,11 @@ def window_months(rule, month):
     return [shift_month(month, n) for n in WINDOWS[rule]]
 
 
-def history(category, window, spend):
+def history(line_item, window, spend):
     """A floating target's working over the window's months: (values, mean, spread, value), each month's
     spending (a month with no spending counts as zero) and mean plus LOOKBACK_SIGMA standard deviations;
     None while none of the months has any spending. The one place the formula lives (targets, target_inputs)."""
-    seen = [spend.get((category, m)) for m in window]
+    seen = [spend.get((line_item, m)) for m in window]
     if all(h is None for h in seen):
         return None
     values = np.array([h or 0.0 for h in seen])
@@ -278,8 +278,8 @@ def history(category, window, spend):
 
 def _from_history(state, month, spend, rule, window):
     """The working's value, or the line's amount while none of the window's months has any spending."""
-    category = str(state["category"]).strip()
-    worked = history(category, window, spend)
+    line_item = str(state["line_item"]).strip()
+    worked = history(line_item, window, spend)
     if worked is None:
         value, why = _per_month(state)
         if value is None:
@@ -291,7 +291,7 @@ def _from_history(state, month, spend, rule, window):
 
 def target_inputs(planned, usual, actuals, since):
     """How each floating target from `since` (YYYY-MM) on was worked out, for the views to show its work: per
-    budget month and line, a row for each month its average takes in, with what the category spent there
+    budget month and line, a row for each month its average takes in, with what the Line Item spent there
     (`usual`, the actuals the targets learn from), what lines marked one-off left out (`actuals` less `usual`),
     and the working's mean, spread, sigma and value. A target that fell back to the line's amount has none."""
     if planned is None or planned.empty:
@@ -300,9 +300,9 @@ def target_inputs(planned, usual, actuals, since):
     out = []
     rows = planned[planned["rule"].isin(FLOATING) & (planned["month"] >= since)]
     for r in rows.to_dict("records"):
-        category = str(r["category"]).strip()
+        line_item = str(r["line_item"]).strip()
         window = window_months(r["rule"], r["month"])
-        worked = history(category, window, spend)
+        worked = history(line_item, window, spend)
         if worked is None:
             continue
         values, mean, spread, value = worked
@@ -311,11 +311,11 @@ def target_inputs(planned, usual, actuals, since):
                 {
                     "month": r["month"],
                     "line": r["line"],
-                    "category": category,
+                    "line_item": line_item,
                     "rule": r["rule"],
                     "input": m,
                     "spend": round(float(v), 2),
-                    "left_out": round(float(every.get((category, m), v)) - float(v), 2),  # none known: none
+                    "left_out": round(float(every.get((line_item, m), v)) - float(v), 2),  # none known: none
                     "mean": round(mean, 2),
                     "spread": round(spread, 2),
                     "sigma": LOOKBACK_SIGMA,
@@ -325,56 +325,56 @@ def target_inputs(planned, usual, actuals, since):
     return pd.DataFrame(out, columns=INPUT_COLUMNS)
 
 
-def _not_spending(categories):
-    """Categories that are not spending: transfers, uncategorized, and the income group (pay, refunds...)."""
+def _not_spending(line_items):
+    """Line Items that are not spending: transfers, uncategorized, and the income Group (pay, refunds...)."""
     out = {"", "transfer"}
-    if categories is not None and not categories.empty:
-        out |= set(categories.loc[categories["group"].astype(str).str.strip() == "income", "category"].astype(str))
+    if line_items is not None and not line_items.empty:
+        out |= set(line_items.loc[line_items["group"].astype(str).str.strip() == "income", "line_item"].astype(str))
     return out
 
 
-def versus(targets_df, actuals, categories=None):
-    """Budget against actuals per month and category: target, actual, remaining, and the highest priority.
+def versus(targets_df, actuals, line_items=None):
+    """Budget against actuals per month and Line Item: target, actual, remaining, and the highest priority.
 
-    Transfers and income are not spending, so they are left out, and so is money coming in to a category
-    with no budget (a savings category's shares sold, say).
+    Transfers and income are not spending, so they are left out, and so is money coming in to a Line Item
+    with no budget (a savings Line Item's shares sold, say).
     """
     t = targets_df.copy()
     if t.empty:
-        return pd.DataFrame(columns=["month", "category", "group", "priority", "target", "actual", "remaining"])
+        return pd.DataFrame(columns=["month", "line_item", "group", "priority", "target", "actual", "remaining"])
     t["rank"] = t["priority"].map(lambda p: PRIORITY_ORDER.get(p, 3))
-    by = t.groupby(["month", "category"], as_index=False).agg(target=("target", "sum"), rank=("rank", "min"))
+    by = t.groupby(["month", "line_item"], as_index=False).agg(target=("target", "sum"), rank=("rank", "min"))
     a = actuals.copy()
     a["spend"] = pd.to_numeric(a["spend"])
-    a = a[~a["category"].astype(str).str.strip().isin(_not_spending(categories))]
-    a = a.groupby(["month", "category"], as_index=False)["spend"].sum().rename(columns={"spend": "actual"})
+    a = a[~a["line_item"].astype(str).str.strip().isin(_not_spending(line_items))]
+    a = a.groupby(["month", "line_item"], as_index=False)["spend"].sum().rename(columns={"spend": "actual"})
     months = set(by["month"])
     a = a[a["month"].isin(months)]
-    out = by.merge(a, on=["month", "category"], how="outer").fillna({"target": 0.0, "actual": 0.0, "rank": 3})
+    out = by.merge(a, on=["month", "line_item"], how="outer").fillna({"target": 0.0, "actual": 0.0, "rank": 3})
     names = {v: k for k, v in PRIORITY_ORDER.items()}
     out["priority"] = out["rank"].astype(int).map(names)
-    groups = {} if categories is None or categories.empty else dict(zip(categories["category"], categories["group"]))
-    out["group"] = out["category"].map(lambda c: groups.get(c, ""))
+    groups = {} if line_items is None or line_items.empty else dict(zip(line_items["line_item"], line_items["group"]))
+    out["group"] = out["line_item"].map(lambda c: groups.get(c, ""))
     out["target"], out["actual"] = out["target"].round(2), out["actual"].round(2)
     out["remaining"] = (out["target"] - out["actual"]).round(2)
-    out = out[~((out["target"] == 0) & (out["actual"] < 0))]  # money in to an unbudgeted category (shares sold)
+    out = out[~((out["target"] == 0) & (out["actual"] < 0))]  # money in to an unbudgeted Line Item (shares sold)
     return (
-        out[["month", "category", "group", "priority", "target", "actual", "remaining"]]
-        .sort_values(["month", "category"])
+        out[["month", "line_item", "group", "priority", "target", "actual", "remaining"]]
+        .sort_values(["month", "line_item"])
         .reset_index(drop=True)
     )
 
 
 def sinking_funds(targets_df, actuals):
     """Each sinking-fund line's running balance within its year: set aside since January (or since the line
-    began, that year), less what its category spent. Each year starts from zero: nothing is carried over, so
+    began, that year), less what its Line Item spent. Each year starts from zero: nothing is carried over, so
     a year's fund is that year's budget against that year's spending.
 
-    The category's whole spending counts against the line, so a category should have one sinking fund.
+    The Line Item's whole spending counts against the line, so a Line Item should have one sinking fund.
     """
     t = targets_df[targets_df["rule"] == "sinking_fund"]
     if t.empty:
-        return pd.DataFrame(columns=["month", "line", "category", "set_aside", "spent", "balance"])
+        return pd.DataFrame(columns=["month", "line", "line_item", "set_aside", "spent", "balance"])
     spend = _spend_lookup(actuals)
     out = []
     for line, g in t.sort_values("month").groupby("line"):
@@ -382,13 +382,13 @@ def sinking_funds(targets_df, actuals):
         for row in g.to_dict("records"):
             if row["month"][:4] != year:  # a new year starts from zero
                 balance, year = 0.0, row["month"][:4]
-            spent = float(spend.get((row["category"], row["month"]), 0.0))
+            spent = float(spend.get((row["line_item"], row["month"]), 0.0))
             balance += row["target"] - spent
             out.append(
                 {
                     "month": row["month"],
                     "line": line,
-                    "category": row["category"],
+                    "line_item": row["line_item"],
                     "set_aside": row["target"],
                     "spent": round(spent, 2),
                     "balance": round(balance, 2),

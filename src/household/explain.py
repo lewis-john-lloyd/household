@@ -24,10 +24,10 @@ ledger, matched by amount and date.
            (the items shipped together, summed) or, failing that, a whole
            order or, failing both, one item of a shipment that held several (a
            store that charges each part as it ships); a credit is one refund, of the item that cost exactly that
-           much if there is one. The line takes its category from the items:
-           Whole Foods orders are food, departments map through the household's store words (category_words),
+           much if there is one. The line takes its Line Item from the items:
+           Whole Foods orders are food, departments map through the household's store words (line_item_words),
            anything else is household, and a charge whose items fall in several
-           categories is split by item amount. The items themselves go along
+           Line Items is split by item amount. The items themselves go along
            (contents), so a view can show what a charge bought.
 
 Each match is one to one, closest dates first. Orders paid with a card that is
@@ -69,9 +69,9 @@ def coverage(details=None, items=None):
 
 
 def _greedy(lines, candidates, key, exclusive=None):
-    """One-to-one matches between lines and candidate groups with the same amount, closest dates first.
+    """One-to-one matches between lines and candidate Groups with the same amount, closest dates first.
 
-    exclusive(group_row) -> ids that become unusable once that group is used.
+    exclusive(group_row) -> ids that become unusable once that Group is used.
     """
     if lines.empty or candidates.empty:
         return []
@@ -132,8 +132,8 @@ def match_venmo(lines, details):
     return out
 
 
-def _category(item, departments=None):
-    chosen = str(item.get("category", "") or "").strip()  # a person's category for this item (item_categories)
+def _line_item(item, departments=None):
+    chosen = str(item.get("line_item", "") or "").strip()  # a person's Line Item for this item (item_categories)
     if chosen and chosen != "nan":
         return chosen
     if str(item["website"]).strip().lower() == WHOLE_FOODS:
@@ -210,10 +210,10 @@ def order_groups(items, cards, service="amazon"):
 
 
 def match_orders(lines, items, cards, contents=None, service="amazon", services=None, departments=None):
-    """{txn_id: [(category, amount), ...]} for a service's lines matched to its order history.
+    """{txn_id: [(line_item, amount), ...]} for a service's lines matched to its order history.
 
     The split amounts carry the line's sign and sum to the line's amount. contents,
-    when a dict, is filled with {txn_id: [(category, item, amount), ...]}: the
+    when a dict, is filled with {txn_id: [(line_item, item, amount), ...]}: the
     items each matched line paid for (or the one refunded), as the order history
     prices them.
     """
@@ -257,7 +257,7 @@ def match_orders(lines, items, cards, contents=None, service="amazon", services=
         if contents is not None:
             contents[r["txn_id"]] = [
                 (
-                    _category(i, departments),
+                    _line_item(i, departments),
                     " ".join(str(i["item"]).split())[:ITEM_CHARS],
                     round(float(i["amount"]), 2),
                     str(i.get("item_id", "")),
@@ -265,8 +265,8 @@ def match_orders(lines, items, cards, contents=None, service="amazon", services=
                 for i in order.to_dict("records")
             ]
         weights = (
-            order.assign(category=order.apply(_category, axis=1, departments=departments))
-            .groupby("category")["amount"]
+            order.assign(line_item=order.apply(_line_item, axis=1, departments=departments))
+            .groupby("line_item")["amount"]
             .sum()
         )
         # rewards rows weigh against the items they paid for, so the rewards earned are a part of the split

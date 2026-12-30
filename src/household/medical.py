@@ -5,7 +5,7 @@ was incurred after the HSA was established, was not paid or reimbursed from anot
 as an itemized deduction, and the records can show all of that (IRS Notice 2004-50, Q&A 39). The books hold
 the payments. This module holds what else it takes: each line's papers and where it stands.
 
-A medical line is spending in one of the medical categories (the categories whose record counts as medical; a split's part
+A medical line is spending in one of the medical Line Items (the Line Items whose record counts as medical; a split's part
 as its own line). Where it stands is a row of the ledger's medical_lines (the latest per transaction): open
 (the start: kept for the HSA), fsa (claimed from an FSA), hsa (paid back from the HSA, on reimbursed_on) or
 other (paid back or deducted some other way). Its papers are rows of medical_documents, each a link: the
@@ -18,7 +18,7 @@ the HSA was established (hsa_established; its date of service when one is given)
 return deducted no medical expenses (return_facts key medical_deduction).
 
 What could be withdrawn is every such line, less money that came back and is not accounted for: refunds in
-the medical categories, and FSA reimbursements (deposits from fsa_payee_pattern there) beyond the lines
+the medical Line Items, and FSA reimbursements (deposits from fsa_payee_pattern there) beyond the lines
 marked fsa in their year. HSA withdrawals in the books (the HSA accounts' withdrawals) are set beside the
 lines marked hsa, by year, so one no line accounts for shows.
 """
@@ -31,7 +31,7 @@ import pandas as pd
 from . import categorize, settings
 
 SOURCE = "IRS Notice 2004-50, Q&A 39 (https://www.irs.gov/pub/irs-drop/n-04-50.pdf)"
-CATEGORIES = "medical, dental, vision"  # medical_categories, unless set
+LINE_ITEMS = "medical, dental, vision"  # medical_categories, unless set
 STATUSES = ("open", "fsa", "hsa", "other")
 DOCUMENTS = ("bill", "eob", "receipt", "other", "removed")
 INSURANCE = ("", "billed", "none")
@@ -44,7 +44,7 @@ LINE_COLUMNS = [
     "year",
     "account_id",
     "payee",
-    "category",
+    "line_item",
     "paid",
     "status",
     "stands",
@@ -86,10 +86,10 @@ YEAR_COLUMNS = [
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
-def categories(params):
-    """The medical categories: the ones whose record counts as medical (read as medical_categories), else
-    CATEGORIES."""
-    return settings.names(params, "medical_categories") or {c.strip() for c in CATEGORIES.split(",")}
+def line_items(params):
+    """The medical Line Items: the ones whose record counts as medical (read as medical_categories), else
+    LINE_ITEMS."""
+    return settings.names(params, "medical_categories") or {c.strip() for c in LINE_ITEMS.split(",")}
 
 
 def documents(rows):
@@ -128,12 +128,12 @@ def stand(status, when, documented, established, deducted):
 
 
 def _medical_rows(categorized, params):
-    """The books' rows in the medical categories, a split's part as its own row, amounts as numbers."""
+    """The books' rows in the medical Line Items, a split's part as its own row, amounts as numbers."""
     if categorized is None or categorized.empty:
         return None
-    wanted = categories(params)
+    wanted = line_items(params)
     rows = categorize.actual_rows(categorized)
-    rows = rows[rows["category"].astype(str).str.strip().str.lower().isin(wanted)].copy()
+    rows = rows[rows["line_item"].astype(str).str.strip().str.lower().isin(wanted)].copy()
     if rows.empty:
         return None
     rows["amount"] = pd.to_numeric(rows["amount"], errors="coerce").fillna(0.0)
@@ -145,7 +145,7 @@ def _from_fsa(r, pattern):
 
 
 def money_back(categorized, params):
-    """BACK_COLUMNS: the money that came back in the medical categories, which what could be paid back is
+    """BACK_COLUMNS: the money that came back in the medical Line Items, which what could be paid back is
     less: each refund, and each FSA reimbursement (a deposit from fsa_payee_pattern)."""
     rows = _medical_rows(categorized, params)
     if rows is None:
@@ -204,7 +204,7 @@ def page_facts(params, facts, today):
     rows = {
         "established": established if DAY.fullmatch(established) else "",
         "deducted_years": ", ".join(sorted(_deducted_years(facts))),
-        "categories": ", ".join(sorted(categories(params))),
+        "line_items": ", ".join(sorted(line_items(params))),
         "out_of_pocket_categories": ", ".join(
             sorted(settings.names(params, "out_of_pocket_categories") or {"medical"})
         ),
@@ -261,11 +261,11 @@ def build(categorized, line_rows, document_rows, params, today, facts=None, acti
     out = {}
     for r in rows.to_dict("records"):
         txn, amount, day = str(r["txn_id"]), float(r["amount"]), str(r["date"])[:10]
-        category = str(r["category"]).strip().lower()
+        line_item = str(r["line_item"]).strip().lower()
         if amount > 0:  # money back: an FSA reimbursement, or a refund
             from_fsa = _from_fsa(r, pattern)
             year_of(day[:4])["fsa_reimbursed" if from_fsa else "refunds"] += amount
-            if not from_fsa and category in oop and day[:4] == this_year:
+            if not from_fsa and line_item in oop and day[:4] == this_year:
                 year_of(this_year)["oop_paid"] -= amount
             continue
         if amount == 0:
@@ -277,7 +277,7 @@ def build(categorized, line_rows, document_rows, params, today, facts=None, acti
         when = service if DAY.fullmatch(service) else day
         year = year_of(when[:4])
         year["paid"] += paid
-        if category in oop and day[:4] == this_year:
+        if line_item in oop and day[:4] == this_year:
             year_of(this_year)["oop_paid"] += paid
         have = sorted(set(kinds.get(txn, [])))
         insurance = str(mine.get("insurance", "") or "").strip()
@@ -295,8 +295,8 @@ def build(categorized, line_rows, document_rows, params, today, facts=None, acti
             year[sums_key] += paid
         if txn in out:  # a split with two medical parts is one payment, with one set of papers
             out[txn]["paid"] = round(out[txn]["paid"] + paid, 2)
-            if category not in out[txn]["category"].split(", "):
-                out[txn]["category"] += ", " + category
+            if line_item not in out[txn]["line_item"].split(", "):
+                out[txn]["line_item"] += ", " + line_item
             continue
         out[txn] = {
             "txn_id": txn,
@@ -305,7 +305,7 @@ def build(categorized, line_rows, document_rows, params, today, facts=None, acti
             "year": when[:4],
             "account_id": r.get("account_id", ""),
             "payee": r.get("payee_text", "") or r.get("payee_raw", ""),
-            "category": category,
+            "line_item": line_item,
             "paid": round(paid, 2),
             "status": status,
             "stands": said,

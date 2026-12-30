@@ -101,8 +101,8 @@ interface Assumption {
   setting: string;
 }
 
-/** One line of the spending the plan uses: a group, a category in it, a line a setting adds, or a loan's end.
- * firstYear and atRetirement are null for a category its group's setting covers. */
+/** One line of the spending the plan uses: a Group, a Line Item in it, a line a setting adds, or a loan's end.
+ * firstYear and atRetirement are null for a Line Item its Group's setting covers. */
 interface BudgetLine {
   line: string;
   group: string;

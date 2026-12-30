@@ -5,12 +5,12 @@ import json
 import pandas as pd
 
 from household import categorize, compute, owners
-from test_categorize import decisions as category_decisions
+from test_categorize import decisions as line_item_decisions
 from test_categorize import frame, history, txn
 
 # hobby and gifts say what was bought; kids and family are who it can be for
 HOUSEHOLD = {"owned_types": "hobby, gifts", "owned_from": "2026-01-01"}
-CATEGORIES = ["food", "household", "hobby", "gifts", "kids", "family", "misc", "transfer"]
+LINE_ITEMS = ["food", "household", "hobby", "gifts", "kids", "family", "misc", "transfer"]
 
 
 def owner_decisions(*pairs):
@@ -42,7 +42,7 @@ def corrections(*rows):
 def lines(rows, corrected=None, decided=None, household=HOUSEHOLD):
     """The rows categorized and owned, by txn_id."""
     effective = compute.effective_transactions(frame(history() + rows), corrected)
-    out = categorize.categorize(effective, decisions=decided, categories=CATEGORIES)
+    out = categorize.categorize(effective, decisions=decided, line_items=LINE_ITEMS)
     return owners.apply(out, decided, household).set_index("txn_id")
 
 
@@ -50,8 +50,8 @@ def test_a_line_of_an_owned_type_keeps_its_type_and_asks_who_it_was_for():
     out = lines(
         [txn(1, "2026-03-01", "QUILL & INK", -30.0, "hobby"), txn(2, "2026-03-02", "ACME GROCER", -50.0, "food")]
     )
-    assert (out.at["t1", "type"], out.at["t1", "category"], out.at["t1", "owner_by"]) == ("hobby", "hobby", "ask")
-    assert (out.at["t2", "type"], out.at["t2", "category"], out.at["t2", "owner_by"]) == ("food", "food", "")
+    assert (out.at["t1", "type"], out.at["t1", "line_item"], out.at["t1", "owner_by"]) == ("hobby", "hobby", "ask")
+    assert (out.at["t2", "type"], out.at["t2", "line_item"], out.at["t2", "owner_by"]) == ("food", "food", "")
 
 
 def test_the_line_s_own_answer_beats_the_merchant_s_and_the_default():
@@ -66,7 +66,7 @@ def test_the_line_s_own_answer_beats_the_merchant_s_and_the_default():
         owner_decisions(("QUILL & INK", "kids")),
         HOUSEHOLD | {"default_owner": "misc"},
     )
-    assert list(out.loc[["t1", "t2", "t3"], "category"]) == ["family", "kids", "misc"]
+    assert list(out.loc[["t1", "t2", "t3"], "line_item"]) == ["family", "kids", "misc"]
     assert list(out.loc[["t1", "t2", "t3"], "owner_by"]) == ["you", "merchant", "default"]
     assert list(out.loc[["t1", "t2", "t3"], "type"]) == ["hobby", "hobby", "gifts"]
 
@@ -76,23 +76,23 @@ def test_an_answer_taken_back_asks_again():
     out = lines(rows, decided=owner_decisions(("QUILL & INK", "kids"), ("QUILL & INK", "")))
     assert out.at["t1", "owner_by"] == "ask"
     out = lines(rows, corrections(("t1", "owner", "kids"), ("t1", "owner", "")))
-    assert (out.at["t1", "category"], out.at["t1", "owner_by"]) == ("hobby", "ask")
+    assert (out.at["t1", "line_item"], out.at["t1", "owner_by"]) == ("hobby", "ask")
 
 
 def test_lines_before_the_day_and_with_no_setting_are_left_alone():
     rows = [txn(1, "2025-12-31", "QUILL & INK", -30.0, "hobby"), txn(2, "2026-01-01", "QUILL & INK", -30.0, "hobby")]
     out = lines(rows, decided=owner_decisions(("QUILL & INK", "kids")))
-    assert list(out.loc[["t1", "t2"], "category"]) == ["hobby", "kids"]
+    assert list(out.loc[["t1", "t2"], "line_item"]) == ["hobby", "kids"]
     assert out.at["t1", "owner_by"] == ""
     out = lines(rows, decided=owner_decisions(("QUILL & INK", "kids")), household={})
-    assert list(out.loc[["t1", "t2"], "category"]) == ["hobby", "hobby"]
+    assert list(out.loc[["t1", "t2"], "line_item"]) == ["hobby", "hobby"]
     assert list(out.loc[["t1", "t2"], "type"]) == ["hobby", "hobby"]
 
 
 def test_a_person_can_give_any_line_an_owner_whatever_its_type_or_date():
     rows = [txn(1, "2025-06-01", "ACME GROCER", -50.0, "food")]
     out = lines(rows, corrections(("t1", "owner", "family")))
-    assert (out.at["t1", "type"], out.at["t1", "category"], out.at["t1", "owner_by"]) == ("food", "family", "you")
+    assert (out.at["t1", "type"], out.at["t1", "line_item"], out.at["t1", "owner_by"]) == ("food", "family", "you")
 
 
 def test_a_split_line_s_owned_parts_take_the_owner_and_the_rest_stay():
@@ -103,10 +103,10 @@ def test_a_split_line_s_owned_parts_take_the_owner_and_the_rest_stay():
     out = lines(rows, corrections(split, ("t1", "owner", "kids")))
     assert out.at["t1", "splits"] == "kids -30.00; household -20.00"
     assert out.at["t1", "type_splits"] == "hobby -30.00; household -20.00"
-    assert (out.at["t1", "category"], out.at["t1", "type"]) == ("kids", "hobby")
+    assert (out.at["t1", "line_item"], out.at["t1", "type"]) == ("kids", "hobby")
     parts = categorize.actual_rows(out.reset_index())
     parts = parts[parts["txn_id"] == "t1"]
-    assert sorted(zip(parts["category"], parts["type"], parts["amount"])) == [
+    assert sorted(zip(parts["line_item"], parts["type"], parts["amount"])) == [
         ("household", "household", -20.0),
         ("kids", "hobby", -30.0),
     ]
@@ -123,7 +123,7 @@ def test_a_split_part_can_name_its_own_owner():
     assert (out.at["t1", "owner_by"], out.at["t1", "splits"]) == ("ask", "kids -30.00; gifts -10.00; household -20.00")
 
 
-def test_a_category_no_longer_used_is_asked_about_again_from_the_day():
+def test_a_line_item_no_longer_used_is_asked_about_again_from_the_day():
     rows = [
         txn(1, "2025-12-01", "WILLOW ST", -30.0, "misc"),
         txn(2, "2026-02-01", "WILLOW ST", -30.0, "misc"),
@@ -144,7 +144,7 @@ def test_a_category_no_longer_used_is_asked_about_again_from_the_day():
     assert split.at["t4", "splits"] == "misc -10.00; food -20.00"
 
 
-def test_a_category_ends_on_its_own_day_when_it_gives_one():
+def test_a_line_item_ends_on_its_own_day_when_it_gives_one():
     rows = [
         txn(1, "2026-02-01", "WILLOW ST", -30.0, "misc"),
         txn(2, "2026-06-01", "WILLOW ST", -30.0, "misc"),
@@ -167,13 +167,13 @@ def test_a_category_ends_on_its_own_day_when_it_gives_one():
     # with neither its own day nor a cutover day it has not ended, and Status says so
     none = lines(rows, household={"retired_categories": "misc"})
     assert list(none.loc[["t1", "t2"], "status"]) == ["decided", "decided"]
-    said = owners.problems(None, None, {"retired_categories": "misc"}, CATEGORIES, None)
+    said = owners.problems(None, None, {"retired_categories": "misc"}, LINE_ITEMS, None)
     assert "retired_categories names misc with no day, and owned_from is not set" in " ".join(said)
     assert owners.rules_into_retired(
         pd.DataFrame(
             [
-                {"pattern": "WILLOW", "category": "misc", "precedence": "", "effective": "2025-01-01", "ask": ""},
-                {"pattern": "QUILL", "category": "hobby", "precedence": "", "effective": "2025-01-01", "ask": ""},
+                {"pattern": "WILLOW", "line_item": "misc", "precedence": "", "effective": "2025-01-01", "ask": ""},
+                {"pattern": "QUILL", "line_item": "hobby", "precedence": "", "effective": "2025-01-01", "ask": ""},
             ]
         ),
         {"retired_categories": "misc"},
@@ -196,16 +196,16 @@ def test_review_asks_once_per_merchant_then_per_line_and_reads_the_answers():
     assert list(asked["guessed_by"]) == ["hobby", "gifts", "gifts"]
 
     asked["answer"] = ["kids", "hobby", "family"]  # an owned type is not who something was for
-    may = owners.may_own(CATEGORIES, HOUSEHOLD)
+    may = owners.may_own(LINE_ITEMS, HOUSEHOLD)
     decided, corrected, left = owners.harvest(asked, may, "2026-03-05T00:00:00+00:00")
     assert list(decided["proposal_key"]) == ["owner:QUILL & INK"] and list(decided["note"]) == ["kids"]
     assert corrected[["txn_id", "field", "value"]].values.tolist() == [["t4", "owner", "family"]]
-    assert list(left["note"]) == ["not a line item to give it to: hobby"]
+    assert list(left["note"]) == ["not a Line Item to give it to: hobby"]
     kept = owners.questions(out, carry=left)
     assert kept.set_index("key").at["who:WILLOW ST", "answer"] == "hobby"
 
     after = lines(rows, corrected, decided)
-    assert list(after.loc[["t1", "t2", "t3", "t4"], "category"]) == ["kids", "kids", "gifts", "family"]
+    assert list(after.loc[["t1", "t2", "t3", "t4"], "line_item"]) == ["kids", "kids", "gifts", "family"]
     assert list(owners.questions(after.reset_index())["key"]) == ["who:WILLOW ST"]
 
 
@@ -214,7 +214,7 @@ def test_a_tag_changes_nothing_but_the_event():
     plain = lines(rows, corrections(("t1", "owner", "kids")))
     tagged = lines(rows, corrections(("t1", "owner", "kids"), ("t1", "event", "lake"), ("t2", "event", "lake")))
     assert list(tagged.loc[["t1", "t2"], "event"]) == ["lake", "lake"]
-    same = ["date", "amount", "category", "type", "owner_by", "status"]
+    same = ["date", "amount", "line_item", "type", "owner_by", "status"]
     assert tagged[same].equals(plain[same])
 
 
@@ -299,9 +299,9 @@ def test_spending_by_type_moves_only_what_was_filed_under_an_owner():
 
 def test_merchant_answers_are_separate_from_what_the_merchant_is():
     rows = [txn(1, "2026-03-01", "QUILL & INK", -30.0)]
-    decided = pd.concat([category_decisions(("QUILL & INK", "hobby")), owner_decisions(("QUILL & INK", "kids"))])
+    decided = pd.concat([line_item_decisions(("QUILL & INK", "hobby")), owner_decisions(("QUILL & INK", "kids"))])
     out = lines(rows, decided=decided)
-    assert (out.at["t1", "type"], out.at["t1", "category"], out.at["t1", "owner_by"]) == ("hobby", "kids", "merchant")
+    assert (out.at["t1", "type"], out.at["t1", "line_item"], out.at["t1", "owner_by"]) == ("hobby", "kids", "merchant")
 
 
 def test_an_answer_that_can_no_longer_be_used_is_passed_over_and_said():
@@ -323,25 +323,25 @@ def test_an_answer_that_can_no_longer_be_used_is_passed_over_and_said():
         "owners": "kids, gifts, family",
     }
     effective = compute.effective_transactions(frame(history() + rows), corrected)
-    out = categorize.categorize(effective, decisions=decided, categories=CATEGORIES + ["petrol"])
-    out = owners.apply(out, decided, household, CATEGORIES).set_index("txn_id")
+    out = categorize.categorize(effective, decisions=decided, line_items=LINE_ITEMS + ["petrol"])
+    out = owners.apply(out, decided, household, LINE_ITEMS).set_index("txn_id")
     # each falls through to being asked about, under what it is
     assert list(out.loc[["t1", "t2", "t3"], "owner_by"]) == ["ask", "ask", "ask"]
-    assert list(out.loc[["t1", "t2"], "category"]) == ["hobby", "hobby"]
+    assert list(out.loc[["t1", "t2"], "line_item"]) == ["hobby", "hobby"]
     assert out.at["t3", "splits"] == "hobby -30.00; household -10.00"
-    said = owners.problems(effective, decided, household, CATEGORIES, None)
+    said = owners.problems(effective, decided, household, LINE_ITEMS, None)
     assert said == [
-        "retired_categories names trips, not a category in the ledger: it does nothing until it is one",
-        "default_owner is hobby, which a line can't be given to: lines with no owner are asked about",
-        "owners names gifts, which a line can't be given to",
-        "1 merchants' standing owners are no longer line items a line can be given to, so their lines are asked "
+        "retired_categories names trips, not a Line Item in the ledger: it does nothing until it is one",
+        "default_owner is hobby, which a Transaction can't be given to: Transactions with no owner are asked about",
+        "owners names gifts, which a Transaction can't be given to",
+        "1 merchants' standing owners are no longer Line Items a Transaction can be given to, so their Transactions are asked "
         "about again: WILLOW ST",
-        "1 lines and 1 splits name an owner that is no longer a line item a line can be given to: each is treated "
+        "1 Transactions and 1 splits name an owner that is no longer a Line Item a Transaction can be given to: each is treated "
         "as having none",
-        "1 lines are tagged with an event that is not in the list (gone): the tag counts toward nothing until the "
+        "1 Transactions are tagged with an event that is not in the list (gone): the tag counts toward nothing until the "
         "event is added again",
     ]
-    assert owners.problems(effective.iloc[0:0], None, {"owned_types": "hobby"}, CATEGORIES, None) == [
-        "owned_types is set and owned_from is not: no line is filed under who it was for until it is"
+    assert owners.problems(effective.iloc[0:0], None, {"owned_types": "hobby"}, LINE_ITEMS, None) == [
+        "owned_types is set and owned_from is not: no Transaction is filed under who it was for until it is"
     ]
-    assert owners.problems(effective.iloc[0:0], None, HOUSEHOLD, CATEGORIES, None) == []
+    assert owners.problems(effective.iloc[0:0], None, HOUSEHOLD, LINE_ITEMS, None) == []

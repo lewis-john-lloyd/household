@@ -127,7 +127,7 @@ function setView(next: string) {
 
 function setLevel(next: string) {
   level = next;
-  press(["group", "category", "type"], level);
+  press(["group", "line_item", "type"], level);
   load();
 }
 
@@ -209,8 +209,8 @@ google.charts.setOnLoadCallback(function () {
   byId("group").addEventListener("click", function () {
     setLevel("group");
   });
-  byId("category").addEventListener("click", function () {
-    setLevel("category");
+  byId("line_item").addEventListener("click", function () {
+    setLevel("line_item");
   });
   byId("type").addEventListener("click", function () {
     setLevel("type");
@@ -237,7 +237,12 @@ function linkPicks(find: string): [string, string][] {
     .split(/,(?=[A-Za-z_]+:)/)
     .map(function (pair): [string, string] {
       var at = pair.indexOf(":");
-      return [pair.slice(0, Math.max(at, 0)), pair.slice(at + 1)];
+      var field = pair.slice(0, Math.max(at, 0));
+      var value = pair.slice(at + 1);
+      // a link written before a Line Item had that name still finds what it meant
+      if (field === "category") field = "line_item";
+      if (field === "asks" && value === "category") value = "line_item";
+      return [field, value];
     })
     .filter(function (pick) {
       return !!pick[0];
@@ -249,6 +254,7 @@ function linkPicks(find: string): [string, string][] {
 function openFrom(location: PageLocation | null) {
   var p = (location && location.parameter) || {};
   if (p.view === "cashflow") p.view = "flows";
+  if (p.tab === "categories") p.tab = "line_items"; // the Line Items page under the name older links know
   var moved: Record<string, string> = { budget: "budget", jobs: "jobs", subscriptions: "recurring", recurring: "recurring" };
   if (p.view === "edit" && moved[p.tab]) {
     setView(moved[p.tab]);
@@ -271,7 +277,7 @@ function openFrom(location: PageLocation | null) {
   }
   // an editor part opens where it lives now: ?view=edit&tab=settings opens Setup's Settings
   if (p.tab && EDIT_HOME[p.tab] && p.tab !== "transaction" && (!p.view || p.view === "edit" || p.view === EDIT_HOME[p.tab])) {
-    // and on what the link says to find, as a card's button does: &find=waiting:yes, or kind:line,asks:category
+    // and on what the link says to find, as a card's button does: &find=waiting:yes, or kind:line,asks:Line Item
     if (p.find) findIn(p.tab, linkPicks(p.find));
     if (p.open) chooseIn(p.tab, p.open); // and on one thing in it: &open=<its key> (a setting, a merchant, a question)
     editTab = p.tab;

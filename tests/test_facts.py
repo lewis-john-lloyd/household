@@ -34,13 +34,13 @@ ACCOUNTS = table(
     {"account_id": "a_plan_old", "type": "workplace_plan", "shown_as": "a_plan", "legacy_ids": "old_plan, older_plan"},
     {"account_id": "card", "type": "credit_card", "transfer_payee": "ACME CARD PMT"},
 )
-CATEGORIES = table(
-    "categories",
-    {"category": "food", "group": "living", "priority": "high"},
-    {"category": "kids", "group": "family", "counts_as": "dcfsa, care", "offered": "yes"},
-    {"category": "hobby", "group": "family", "offered": "yes"},
-    {"category": "misc", "group": "living", "retired": "2026-01-01"},
-    {"category": "kids", "group": "family", "counts_as": "care", "offered": "yes"},  # the later row stands
+LINE_ITEMS = table(
+    "line_items",
+    {"line_item": "food", "group": "living", "priority": "high"},
+    {"line_item": "kids", "group": "family", "counts_as": "dcfsa, care", "offered": "yes"},
+    {"line_item": "hobby", "group": "family", "offered": "yes"},
+    {"line_item": "misc", "group": "living", "retired": "2026-01-01"},
+    {"line_item": "kids", "group": "family", "counts_as": "care", "offered": "yes"},  # the later row stands
 )
 
 
@@ -77,8 +77,8 @@ def test_a_records_values_are_held_to_their_kinds():
         "match_rate 'half' is not a share (0.5, or 50%)",
         "remove must be yes",
     ]
-    word = records.RECORDS["category_word"]
-    assert records.problems(word, {"source": "shop", "word": "toys", "category": "kids"}) == [
+    word = records.RECORDS["line_item_word"]
+    assert records.problems(word, {"source": "shop", "word": "toys", "line_item": "kids"}) == [
         "source must be one of bank, store"
     ]
 
@@ -86,12 +86,12 @@ def test_a_records_values_are_held_to_their_kinds():
 def test_facts_on_records_are_read_under_the_names_the_engine_asks_by():
     read = reader(
         accounts=ACCOUNTS,
-        categories=CATEGORIES,
+        line_items=LINE_ITEMS,
         types=table("types", record("type", type="hobby", asks="yes"), record("type", type="petrol", asks="no")),
-        category_words=table(
-            "category_words",
-            record("category_word", source="bank", word="groceries", category="food"),
-            record("category_word", source="store", word="toys_games", category="kids"),
+        line_item_words=table(
+            "line_item_words",
+            record("line_item_word", source="bank", word="groceries", line_item="food"),
+            record("line_item_word", source="store", word="toys_games", line_item="kids"),
         ),
         people=table(
             "people",
@@ -105,13 +105,13 @@ def test_facts_on_records_are_read_under_the_names_the_engine_asks_by():
         ),
         loan_parts=table(
             "loan_parts",
-            {"loan_id": "home_loan", "category": "misc", "kind": "interest", "recorded_at": "1"},
-            {"loan_id": "home_loan", "category": "household", "kind": "principal", "recorded_at": "1"},
-            {"loan_id": "home_loan", "category": "gifts", "kind": "escrow", "amount": "50", "recorded_at": "1"},
+            {"loan_id": "home_loan", "line_item": "misc", "kind": "interest", "recorded_at": "1"},
+            {"loan_id": "home_loan", "line_item": "household", "kind": "principal", "recorded_at": "1"},
+            {"loan_id": "home_loan", "line_item": "gifts", "kind": "escrow", "amount": "50", "recorded_at": "1"},
             {
                 "loan_id": "home_loan",
                 "from_month": "2027-01",
-                "category": "gifts",
+                "line_item": "gifts",
                 "kind": "escrow",
                 "amount": "60",
                 "recorded_at": "1",
@@ -119,7 +119,7 @@ def test_facts_on_records_are_read_under_the_names_the_engine_asks_by():
             {
                 "loan_id": "home_loan",
                 "from_month": "2027-01",
-                "category": "gifts",
+                "line_item": "gifts",
                 "kind": "escrow",
                 "amount": "70",
                 "recorded_at": "2",
@@ -194,12 +194,12 @@ def test_a_ledger_that_kept_a_fact_as_a_setting_has_it_carried_to_the_record_and
     ledger = dict(
         parameters=params,
         accounts=ACCOUNTS.assign(shown_as="", transfer_payee="", legacy_ids=""),
-        categories=table(
-            "categories",
-            {"category": "food", "group": "living", "priority": "high"},
-            {"category": "kids", "group": "family"},
-            {"category": "hobby", "group": "family"},
-            {"category": "misc", "group": "living"},
+        line_items=table(
+            "line_items",
+            {"line_item": "food", "group": "living", "priority": "high"},
+            {"line_item": "kids", "group": "family"},
+            {"line_item": "hobby", "group": "family"},
+            {"line_item": "misc", "group": "living"},
         ),
         people=table("people", {"person_id": "alex", "name": "Alex", "role": "adult", "recorded_at": "1"}),
         holdings=table("holdings", {"as_of": "2026-01-01", "account_id": "a_plan_old", "symbol": "Acme 500 Index"}),
@@ -214,7 +214,7 @@ def test_a_ledger_that_kept_a_fact_as_a_setting_has_it_carried_to_the_record_and
     rows, moved, left = facts.move(reader(**ledger), AT, today="2026-12-28")
     assert left == [
         "account_renamed:nowhere = somewhere: nowhere is not an account",
-        "tax_care_categories named hobbies, which is no category: not carried over",
+        "tax_care_categories named hobbies, which is no Line Item: not carried over",
         "alert_recipient:partner: partner is not in the household's people; add them, then their address",
         "payplan_max_deferral:sam: sam has no pay stub to say which job this is",
     ]
@@ -321,7 +321,7 @@ def test_a_loans_parts_are_kept_as_rows_a_step_replaced_whole():
     }
     first = changes.parse(doc(opening))
     first.check(reader(loans=loans))
-    assert first.tables["loan_parts"][["category", "kind", "amount"]].values.tolist() == [
+    assert first.tables["loan_parts"][["line_item", "kind", "amount"]].values.tolist() == [
         ["misc", "interest", ""],
         ["household", "principal", ""],
         ["gifts", "escrow", "50"],
@@ -331,7 +331,7 @@ def test_a_loans_parts_are_kept_as_rows_a_step_replaced_whole():
     back = (
         changes.parse(doc(later | {"parts": ""})).tables["loan_parts"].assign(recorded_at="2026-12-02T00:00:00+00:00")
     )
-    assert back[["kind", "category"]].values.tolist() == [["removed", ""]]
+    assert back[["kind", "line_item"]].values.tolist() == [["removed", ""]]
     both = pd.concat([first.tables["loan_parts"], step], ignore_index=True)
     text = lambda rows: facts.split_text(facts.loan_parts(rows)["home_loan"])  # noqa: E731
     assert text(both) == "misc=interest, household=principal, gifts=50; from 2027-01: gifts=70"
@@ -341,7 +341,7 @@ def test_a_loans_parts_are_kept_as_rows_a_step_replaced_whole():
         (later | {"parts": "misc=interest, gifts=70"}, "a later step gives the escrow parts alone"),
         (opening | {"parts": ""}, "the opening split can be changed, not taken back"),
         (later | {"from_month": "January"}, "from_month 'January' is not a month"),
-        (later | {"parts": "gifts"}, "parts must be category=interest"),
+        (later | {"parts": "gifts"}, "parts must be line_item=interest"),
     ):
         with pytest.raises(ParseError, match=why):
             changes.parse(doc(wrong))
@@ -349,11 +349,11 @@ def test_a_loans_parts_are_kept_as_rows_a_step_replaced_whole():
         changes.parse(doc(later)).check(reader())
 
 
-def test_a_category_and_an_account_carry_their_own_facts_through_an_edit():
+def test_a_line_item_and_an_account_carry_their_own_facts_through_an_edit():
     was = {"group": "family", "priority": "", "counts_as": "care", "offered": "yes", "retired": ""}
-    edit = {"kind": "category", "category": "kids", "group": "family", "counts_as": "dcfsa, care", "was": was}
+    edit = {"kind": "line_item", "line_item": "kids", "group": "family", "counts_as": "dcfsa, care", "was": was}
     result = changes.parse(doc(edit))
-    assert result.tables["categories"].values.tolist() == [["kids", "family", "", "dcfsa, care", "yes", ""]]
+    assert result.tables["line_items"].values.tolist() == [["kids", "family", "", "dcfsa, care", "yes", ""]]
     assert result.notes[1].endswith("counts as dcfsa, care")
     for field, value, why in (
         ("counts_as", "lunch", "counts_as 'lunch' is not one of dcfsa"),
@@ -387,12 +387,12 @@ def test_the_views_are_given_every_record_a_row_a_field_and_only_true_settings_a
         jobs=table("jobs", record("job_terms", person="alex", employer="Acme Widgets", match_rate="50%")),
         loan_parts=table(
             "loan_parts",
-            {"loan_id": "home_loan", "category": "misc", "kind": "interest", "recorded_at": "1"},
-            {"loan_id": "home_loan", "category": "household", "kind": "principal", "recorded_at": "1"},
+            {"loan_id": "home_loan", "line_item": "misc", "kind": "interest", "recorded_at": "1"},
+            {"loan_id": "home_loan", "line_item": "household", "kind": "principal", "recorded_at": "1"},
             {
                 "loan_id": "home_loan",
                 "from_month": "2027-01",
-                "category": "gifts",
+                "line_item": "gifts",
                 "kind": "escrow",
                 "amount": "70",
                 "recorded_at": "1",
@@ -437,7 +437,7 @@ def test_a_setting_whose_value_is_not_of_its_fields_kind_stays_a_setting_and_is_
     ledger = dict(
         parameters=params,
         accounts=ACCOUNTS.assign(shown_as="", transfer_payee="", legacy_ids=""),
-        categories=table("categories", {"category": "food", "group": "living"}),
+        line_items=table("line_items", {"line_item": "food", "group": "living"}),
         people=table("people", {"person_id": "alex", "name": "Alex", "role": "adult", "recorded_at": "1"}),
         holdings=table("holdings", {"as_of": "2026-01-01", "account_id": "checking", "symbol": "Acme 500 Index"}),
         vest_schedule=table("vest_schedule", {"grant_id": "G-1", "vest_date": "2027-01-01", "shares": "10"}),
@@ -485,7 +485,7 @@ def test_a_records_field_that_has_held_more_than_one_value_has_a_history_and_one
 
 
 def test_a_plan_that_converts_after_tax_money_is_said_on_the_job_that_makes_such_contributions():
-    stub = {"person": "alex", "kind": "post_tax", "line_item": "401k After-Tax", "amount": "50"}
+    stub = {"person": "alex", "kind": "post_tax", "stub_line": "401k After-Tax", "amount": "50"}
     stubs = table(
         "paystubs",
         {**stub, "pay_date": "2026-03-01", "employer": "Blue Pump Fuel", "stub_id": "s1"},

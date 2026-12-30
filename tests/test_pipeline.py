@@ -41,7 +41,7 @@ def test_parse_money():
 
 def test_parse_data_rows_strips_and_skips_blanks(legacy_df):
     assert len(legacy_df) == 6
-    assert legacy_df.loc[0, "category"] == "food"
+    assert legacy_df.loc[0, "line_item"] == "food"
     assert legacy_df.loc[0, "payee_raw"] == "GROCER ONE"
     assert legacy_df["cost"].sum() == pytest.approx(1151.49)
 
@@ -78,15 +78,15 @@ def test_compare_reports_a_mismatch(legacy_df):
         compute.monthly_actuals(txns), legacy.parse_rollup_rows(rows("legacy_rollup.csv"))
     )
     bad = check[~check["match"]]
-    assert list(bad["category"]) == ["TOTAL", "food"]
+    assert list(bad["line_item"]) == ["TOTAL", "food"]
     assert list(bad["diff"]) == [pytest.approx(-42.10)] * 2
 
 
 def test_legacy_check_reads_legacy_rows_as_ingested(legacy_df):
     txns = ingest.legacy_to_transactions(legacy_df, recorded_at="t")
     month = txns["date"].iloc[0][:7]
-    bank = txns.iloc[:1].assign(txn_id="bank1", era="ledger", account_id="checking", category="")
-    blank = txns.iloc[:1].assign(txn_id="blank1", category="", payee_raw="NEVER CATEGORIZED")
+    bank = txns.iloc[:1].assign(txn_id="bank1", era="ledger", account_id="checking", line_item="")
+    blank = txns.iloc[:1].assign(txn_id="blank1", line_item="", payee_raw="NEVER CATEGORIZED")
     checked, left_out = compute.legacy_rows(pd.concat([txns, bank, blank], ignore_index=True))
     assert list(left_out["txn_id"]) == ["blank1"]
     check = compute.compare_to_legacy(
@@ -101,13 +101,13 @@ def test_corrections_supersede_latest_wins(legacy_df):
     first = txns["txn_id"].iloc[0]
     corrections = pd.DataFrame(
         [
-            {"txn_id": first, "field": "category", "value": "dining", "recorded_at": "2026-01-01"},
-            {"txn_id": first, "field": "category", "value": "groceries", "recorded_at": "2026-02-01"},
+            {"txn_id": first, "field": "line_item", "value": "dining", "recorded_at": "2026-01-01"},
+            {"txn_id": first, "field": "line_item", "value": "groceries", "recorded_at": "2026-02-01"},
         ]
     )
     effective = compute.effective_transactions(txns, corrections)
-    assert effective.loc[effective["txn_id"] == first, "category"].item() == "groceries"
-    assert txns.loc[txns["txn_id"] == first, "category"].item() == "food"  # input untouched
+    assert effective.loc[effective["txn_id"] == first, "line_item"].item() == "groceries"
+    assert txns.loc[txns["txn_id"] == first, "line_item"].item() == "food"  # input untouched
 
 
 def test_schema_tables_are_well_formed():

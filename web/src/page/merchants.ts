@@ -1,12 +1,12 @@
 // Books's Merchants: every merchant seen since review began (merchants.py), how its lines are decided and what
 // was said of it. Here a merchant's answer is changed or taken back, the merchant is switched between one
-// category for every line and a question for each line, and keys that are one merchant are merged or split.
+// Line Item for every line and a question for each line, and keys that are one merchant are merged or split.
 
 var merchantRows: Row[] | null = null; // the Reports rows, loaded when the part is first opened
 
 var MERCHANT_ANSWERS: Record<string, string> = {
-  every: "One category for every line",
-  ask: "Asked line by line",
+  every: "One Line Item for every Transaction",
+  ask: "Asked Transaction by Transaction",
   "": "No standing answer",
 };
 
@@ -32,17 +32,17 @@ var MERCHANT_FIELDS: ListField<MerchantAfter>[] = [
     kind: "text",
     group: true,
     of: function (m) {
-      return m.category || m.filed;
+      return m.line_item || m.filed;
     },
   },
   {
     key: "answer",
     label: "Decided",
-    hint: "how its lines are decided",
+    hint: "how its Transactions are decided",
     kind: "choice",
     choices: [
-      ["every", "One category for every line"],
-      ["ask", "Asked line by line"],
+      ["every", "One Line Item for every Transaction"],
+      ["ask", "Asked Transaction by Transaction"],
       ["none", "No standing answer"],
     ],
     of: function (m) {
@@ -51,8 +51,8 @@ var MERCHANT_FIELDS: ListField<MerchantAfter>[] = [
   },
   {
     key: "owner",
-    label: "Line item",
-    hint: "the line item its lines belong to",
+    label: "Line Item",
+    hint: "the Line Item its Transactions belong to",
     kind: "text",
     group: true,
     of: function (m) {
@@ -62,7 +62,7 @@ var MERCHANT_FIELDS: ListField<MerchantAfter>[] = [
   {
     key: "tax",
     label: "Tax eligible",
-    hint: "for merchants whose lines are asked",
+    hint: "for merchants whose Transactions are asked",
     kind: "choice",
     choices: [
       ["yes", "Yes"],
@@ -75,8 +75,8 @@ var MERCHANT_FIELDS: ListField<MerchantAfter>[] = [
   },
   {
     key: "waiting",
-    label: "Lines waiting",
-    hint: "this tax year's lines not yet marked tax eligible or not",
+    label: "Transactions waiting",
+    hint: "this tax year's Transactions not yet marked tax eligible or not",
     kind: "choice",
     choices: [["yes", "To mark for taxes"]],
     of: function (m) {
@@ -101,7 +101,7 @@ function merchantWaiting(m: MerchantAfter): number {
 }
 
 function merchantLines(m: MerchantAfter) {
-  return (m.lines === 1 ? "1 line" : m.lines.toLocaleString("en-US") + " lines") + ", " + cents.format(m.total);
+  return (m.lines === 1 ? "1 Transaction" : m.lines.toLocaleString("en-US") + " Transactions") + ", " + cents.format(m.total);
 }
 
 function drawMerchants(body: HTMLElement) {
@@ -132,14 +132,14 @@ function drawMerchants(body: HTMLElement) {
     sub: function (m) {
       var how =
         m.answer === "every"
-          ? "Every line: " + pretty(m.category)
+          ? "Every Transaction: " + pretty(m.line_item)
           : m.answer === "ask"
-            ? "Asked line by line"
+            ? "Asked Transaction by Transaction"
             : m.filed
               ? "Mostly " + pretty(m.filed)
               : "";
       var waits = merchantWaiting(m);
-      return [how, merchantLines(m), waits ? waits + (waits === 1 ? " line" : " lines") + " to mark for taxes" : ""]
+      return [how, merchantLines(m), waits ? waits + (waits === 1 ? " Transaction" : " Transactions") + " to mark for taxes" : ""]
         .filter(Boolean)
         .join(" · ");
     },
@@ -155,33 +155,36 @@ function drawMerchants(body: HTMLElement) {
         .join(" ");
     },
     empty:
-      "Choose a merchant to change how its lines are decided, or to say it is the same merchant as another. " +
-      "The list is every merchant with a line since review began.",
+      "Choose a merchant to change how its Transactions are decided, or to say it is the same merchant as another. " +
+      "The list is every merchant with a Transaction since review began.",
     none: "No merchants yet: the list is written by the engine's next run.",
     detail: function (m, panel, done) {
-      var how = el("span", MERCHANT_ANSWERS[m.answer] + (m.answer === "every" ? ": " + pretty(m.category) : ""));
+      var how = el("span", MERCHANT_ANSWERS[m.answer] + (m.answer === "every" ? ": " + pretty(m.line_item) : ""));
       facts(panel, [
         ["Decided", unrunMark(how, m.unrun)],
-        ["Lines", m.lines ? merchantLines(m) + (m.open ? ", " + m.open + " waiting in review" : "") : "None since review began"],
+        [
+          "Transactions",
+          m.lines ? merchantLines(m) + (m.open ? ", " + m.open + " waiting in review" : "") : "None since review began",
+        ],
         [
           "Its answer decides",
           m.answer && m.byAnswer < m.lines
-            ? m.byAnswer + " of them: a line's own answer, a payee rule or an order history decides the rest"
+            ? m.byAnswer + " of them: a Transaction's own answer, a payee rule or an order history decides the rest"
             : "",
         ],
         ["Seen", m.first ? (m.first === m.last ? m.first : m.first + " to " + m.last) : ""],
         ["Mostly filed as", m.filed ? pretty(m.filed) + " (" + m.decided + ")" : ""],
-        ["Line item", m.owner ? pretty(m.owner) : ""],
+        ["Line Item", m.owner ? pretty(m.owner) : ""],
         ["Seen as", m.example],
         ["Type", m.type ? pretty(m.type) : ""],
         ["Tax eligible", m.taxUse ? TAX_ELIGIBLE[m.taxEligible] || TAX_ELIGIBLE[""] : ""],
         ["Also counts", m.merged.join(", ")],
-        ["Given over its lines' own answers", m.swept],
+        ["Given over its Transactions' own answers", m.swept],
       ]);
       if (m.lines)
         panel.appendChild(
           button(
-            "Find its lines in Search",
+            "Find its Transactions in Search",
             function () {
               searchState.query = { text: {}, direction: "any", recurring: "any", oneOff: "any", split: "any", status: "any" };
               searchState.query.text.key = "^" + searchEscape(m.key);
@@ -195,26 +198,26 @@ function drawMerchants(body: HTMLElement) {
         );
       section(
         panel,
-        "How its lines are decided",
-        "One category for every line, past and to come, or a question in Review for each line.",
+        "How its Transactions are decided",
+        "One Line Item for every Transaction, past and to come, or a question in Review for each Transaction.",
       ).appendChild(merchantAnswerForm(m, done));
       if (ownedTypes().length)
         section(
           panel,
-          "Which line item its lines belong to",
-          "For its lines of a type that asks, until a line says otherwise.",
+          "Which Line Item its Transactions belong to",
+          "For its Transactions of a type that asks, until a Transaction says otherwise.",
         ).appendChild(merchantOwnerForm(m, done));
       if (typeNames().length)
         section(
           panel,
-          "What its lines are",
-          "A type describes the thing bought, whatever line item paid. A line can say otherwise.",
+          "What its Transactions are",
+          "A type describes the thing bought, whatever Line Item paid. A Transaction can say otherwise.",
         ).appendChild(merchantTypeForm(m, done));
       if (m.taxUse)
         section(
           panel,
           "Tax eligible",
-          "Whether what this merchant is paid counts as care for taxes: paid so the adults could work, and not an overnight camp. A line can say otherwise on its own page.",
+          "Whether what this merchant is paid counts as care for taxes: paid so the adults could work, and not an overnight camp. A Transaction can say otherwise on its own page.",
         ).appendChild(merchantTaxForm(m, done));
       merchantSame(panel, m, done);
       foldSections(panel, "merchant|" + m.key);
@@ -222,45 +225,45 @@ function drawMerchants(body: HTMLElement) {
   });
 }
 
-// How a merchant's lines are decided: every line one category, each line asked about, or nothing standing.
-// Going to line by line reopens the lines the one answer decided; going to one category can be given over the
+// How a merchant's lines are decided: every line one Line Item, each line asked about, or nothing standing.
+// Going to line by line reopens the lines the one answer decided; going to one Line Item can be given over the
 // lines answered one by one, so the whole history is filed the one way.
 function merchantAnswerForm(m: MerchantAfter, done: () => void) {
   var form = el("form", null, "edit");
   var answer = field(
     form,
-    "Its lines",
+    "Its Transactions",
     choice(["every", "ask", "none"], m.answer || "none", {
-      every: "Are all one category",
+      every: "Are all one Line Item",
       ask: "Are asked about one by one",
       none: "Have no standing answer",
     }),
   );
-  var category = field(form, "Category", categoryChoice(m.category, "(choose)"));
+  var line_item = field(form, "Line Item", lineItemChoice(m.line_item, "(choose)"));
   var over = document.createElement("input");
   over.type = "checkbox";
   over.checked = m.answer === "ask";
   var overLabel = field(
     form,
-    "Also the " + (m.byHand === 1 ? "1 line" : m.byHand + " lines") + " answered one by one",
+    "Also the " + (m.byHand === 1 ? "1 Transaction" : m.byHand + " Transactions") + " answered one by one",
     over,
   ).closest("label");
   var note = el("p", "", "support");
   form.appendChild(note);
   var show = function () {
     var a = answer.value;
-    (category.closest("label") as HTMLElement).hidden = a === "none";
+    (line_item.closest("label") as HTMLElement).hidden = a === "none";
     if (overLabel) (overLabel as HTMLElement).hidden = !(a === "every" && m.byHand > 0);
     note.textContent =
       a === "ask" && m.answer !== "ask"
-        ? (m.byAnswer === 1 ? "The 1 line" : "The " + m.byAnswer + " lines") +
-          " its answer decides will each be asked about in Review after the next run. The category stays as the guess."
+        ? (m.byAnswer === 1 ? "The 1 Transaction" : "The " + m.byAnswer + " Transactions") +
+          " its answer decides will each be asked about in Review after the next run. The Line Item stays as the guess."
         : a === "every" && m.byHand > 0
           ? over.checked
-            ? "Every line is filed under the category, the ones answered one by one too. An answer given to a line later still stands."
-            : "Lines answered one by one keep their answers."
+            ? "Every Transaction is filed under the Line Item, the ones answered one by one too. An answer given to a Transaction later still stands."
+            : "Transactions answered one by one keep their answers."
           : a === "none" && m.answer
-            ? "Its lines go back to the engine's own guess, and Review asks about the merchant when the guess is unsure."
+            ? "Its Transactions go back to the engine's own guess, and Review asks about the merchant when the guess is unsure."
             : "";
   };
   answer.addEventListener("change", show);
@@ -287,16 +290,16 @@ function merchantAnswerForm(m: MerchantAfter, done: () => void) {
     ev.preventDefault();
     var a = answer.value;
     var sweep = a === "every" && m.byHand > 0 && over.checked;
-    if (a === "every" && !category.value) {
-      error.textContent = "Pick the category.";
+    if (a === "every" && !line_item.value) {
+      error.textContent = "Pick the Line Item.";
       return;
     }
-    if (a === (m.answer || "none") && (a === "none" || category.value === m.category) && !sweep) {
+    if (a === (m.answer || "none") && (a === "none" || line_item.value === m.line_item) && !sweep) {
       error.textContent = "Nothing changed.";
       return;
     }
     var edit: Edit = { kind: "merchant", key: m.key, answer: a };
-    if (a !== "none" && category.value) edit.category = category.value;
+    if (a !== "none" && line_item.value) edit.line_item = line_item.value;
     if (sweep) edit.sweep = "TRUE";
     stage(
       edit,
@@ -304,9 +307,9 @@ function merchantAnswerForm(m: MerchantAfter, done: () => void) {
         m.key +
         ": " +
         (a === "every"
-          ? "every line " + pretty(category.value) + (sweep ? ", the lines answered one by one too" : "")
+          ? "every Transaction " + pretty(line_item.value) + (sweep ? ", the Transactions answered one by one too" : "")
           : a === "ask"
-            ? "asked line by line"
+            ? "asked Transaction by Transaction"
             : "no standing answer"),
     );
     done();
@@ -319,7 +322,7 @@ function merchantAnswerForm(m: MerchantAfter, done: () => void) {
 // What a merchant's lines are (linetypes.py): one of the household's types, or none of its own.
 function merchantTypeForm(m: MerchantAfter, done: () => void) {
   var form = el("form", null, "edit");
-  var pick = field(form, "Its lines are", typeChoice(m.type, "(no type of its own)"));
+  var pick = field(form, "Its Transactions are", typeChoice(m.type, "(no type of its own)"));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
   var keep = el("button", "Keep", "filled");
@@ -333,7 +336,7 @@ function merchantTypeForm(m: MerchantAfter, done: () => void) {
     }
     stage(
       { kind: "merchant_type", key: m.key, type: pick.value },
-      "merchant " + m.key + ": " + (pick.value ? "its lines are " + pretty(pick.value) : "no type of its own"),
+      "merchant " + m.key + ": " + (pick.value ? "its Transactions are " + pretty(pick.value) : "no type of its own"),
     );
     done();
   };
@@ -376,7 +379,7 @@ function merchantTaxForm(m: MerchantAfter, done: () => void) {
 // Who a merchant's lines of an owned type are for (the owner edit Review makes); blank asks again.
 function merchantOwnerForm(m: MerchantAfter, done: () => void) {
   var form = el("form", null, "edit");
-  var who = field(form, "Line item", ownerChoice(m.owner, "(ask in Review)"));
+  var who = field(form, "Line Item", ownerChoice(m.owner, "(ask in Review)"));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
   var keep = el("button", "Keep", "filled");
@@ -390,7 +393,7 @@ function merchantOwnerForm(m: MerchantAfter, done: () => void) {
     }
     stage(
       { kind: "owner", key: m.key, owner: who.value },
-      "every " + m.key + " line: " + (who.value ? "for " + pretty(who.value) : "its line item is asked again"),
+      "every " + m.key + " Transaction: " + (who.value ? "for " + pretty(who.value) : "its Line Item is asked again"),
     );
     done();
   };

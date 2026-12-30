@@ -269,7 +269,7 @@ var CARD_ICON: Record<string, string> = {
 };
 var ACTION_LABEL: Record<string, string> = {
   review: "Answer in Review",
-  "review?asks=category": "Answer these in Review",
+  "review?asks=line_item": "Answer these in Review",
   "review?asks=owner": "Answer these in Review",
   "merchants?waiting=yes": "Mark these merchants",
   alerts: "Choose who gets them",
@@ -288,7 +288,7 @@ var ACTION_LABEL: Record<string, string> = {
 var CARD_NOTE: Record<string, string> = {
   downloads_due: "Download each one into the inbox, then run ingest.",
   stubs_missing:
-    "Download each stub from payroll into the inbox, then run. A deposit that isn't pay: open it and change its category.",
+    "Download each stub from payroll into the inbox, then run. A deposit that isn't pay: open it and change its Line Item.",
   funds_unclassified:
     "The allocation and the rebalance leave a fund out until it has a class. Set it under Accounts, in the list of funds.",
   alerts_unassigned:
@@ -342,7 +342,7 @@ function attentionCard(a: Attention, waiting?: boolean) {
       if (i.link && /^(budget|charge|txn|merchant):/.test(i.link)) {
         // a line item's check opens its drawer on the Budget page, where what it rests on is one click away; a
         // recurring charge opens its own drawer on the Recurring tab, its lines there to mark; a line of the
-        // ledger opens its own page, where its category is changed; a merchant opens in Books, Merchants, beside
+        // ledger opens its own page, where its Line Item is changed; a merchant opens in Books, Merchants, beside
         // the others the card counts
         var link = i.link;
         var go = button(
@@ -362,7 +362,7 @@ function attentionCard(a: Attention, waiting?: boolean) {
               budget.open = { charge: link.slice(at + 1) };
             } else {
               budget.tab = "lines";
-              budget.open = { category: link.slice(at + 1) };
+              budget.open = { line_item: link.slice(at + 1) };
             }
             setView("budget");
           },
@@ -526,11 +526,13 @@ function drawStatus(status: Status) {
     var badge = el("div", null, "badge-icon");
     badge.appendChild(icon("check"));
     clear.appendChild(badge);
-    clear.appendChild(el("div", "Every line has a category, every download is current, and every check agrees.", "headline"));
+    clear.appendChild(
+      el("div", "Every Transaction has a Line Item, every download is current, and every check agrees.", "headline"),
+    );
     cards.appendChild(clear);
   }
   if (warned) cards.appendChild(warningsCard(status.warnings));
-  drawBreakdown(status.categories);
+  drawBreakdown(status.line_items);
   drawProjection(status.projection, status.projectionYear, status.wiProjection);
   status.stages.forEach(function (s) {
     var panel = el("details", null, "panel");
@@ -548,10 +550,11 @@ function drawStatus(status: Status) {
     var warns = s.lines.filter(function (l, i) {
       return levelOf(i) === "WARN";
     }).length;
-    head.appendChild(el("span", when(s.at) + ", run " + s.runId + ", " + s.lines.length + " lines", "support"));
+    head.appendChild(el("span", when(s.at) + ", run " + s.runId + ", " + s.lines.length + " Transactions", "support"));
     if (errors) head.appendChild(el("span", errors + (errors === 1 ? " error" : " errors"), "tag error"));
     if (warns) head.appendChild(el("span", warns + (warns === 1 ? " warning" : " warnings"), "tag warn"));
-    if (flags) head.appendChild(el("span", flags === 1 ? "1 line needs you" : flags + " lines need you", "tag warn"));
+    if (flags)
+      head.appendChild(el("span", flags === 1 ? "1 Transaction needs you" : flags + " Transactions need you", "tag warn"));
     panel.appendChild(head);
     logTopics(s.lines).forEach(function (t) {
       var topic = el("details", null, "topic");
@@ -620,8 +623,8 @@ function setStatusTab(tab: string) {
 
 var SEGMENT_COLOR: Record<string, string> = { waiting: "var(--waiting)", open: "var(--error)" };
 
-function drawBreakdown(c: Status["categories"]) {
-  var box = byId("status-categories");
+function drawBreakdown(c: Status["line_items"]) {
+  var box = byId("status-line-items");
   var since = byId("status-since");
   box.textContent = "";
   if (!c || !c.total) {
@@ -631,7 +634,7 @@ function drawBreakdown(c: Status["categories"]) {
   }
   var d = new Date(c.since + "T00:00:00");
   since.textContent =
-    c.total.toLocaleString() + " lines since " + (/^\d{4}-\d\d-\d\d/.test(c.since) ? longDate(c.since) : c.since);
+    c.total.toLocaleString() + " Transactions since " + (/^\d{4}-\d\d-\d\d/.test(c.since) ? longDate(c.since) : c.since);
   var stack = el("div", null, "stack");
   stack.setAttribute("role", "img");
   stack.setAttribute(

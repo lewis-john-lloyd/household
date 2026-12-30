@@ -73,17 +73,28 @@ def bootstrap(session: Session, folder_id: str) -> tuple[Spreadsheet, Spreadshee
     key = ("books", id(session), folder_id)
     if run is not None and key in run:
         ledger, reports = run[key]
-        return ledger, reports, {"ledger": [], "reports": []}
+        return ledger, reports, {"renamed": [], "ledger": [], "reports": []}
     ledger, _ = sheets.open_or_create(session.sheets, sheets.LEDGER_TITLE, folder_id)
     reports, _ = sheets.open_or_create(session.sheets, sheets.REPORTS_TITLE, folder_id)
+    renamed = sheets.rename_to_schema(ledger)  # a ledger from before the tabs and columns took their names of now
     created = {
+        "renamed": renamed,
         "ledger": sheets.ensure_tables(ledger, schema.LEDGER),
         "reports": sheets.ensure_tables(reports, schema.REPORTS),
     }
     ledger, reports = sheets.Book(ledger), sheets.Book(reports)
     if run is not None:
         run[key] = (ledger, reports)
+        run["renamed"] = created["renamed"]  # for the first stage that says such things (renamed)
     return ledger, reports, created
+
+
+def renamed(opened: dict[str, Any]) -> list[str]:
+    """What opening the ledger renamed in it (sheets.rename_to_schema), for the stage's log, said once a run:
+    the stage that opened the ledger may not be one that keeps a log."""
+    run = shared()
+    held = run.pop("renamed", None) if run is not None else None
+    return held if held is not None else ([] if run is not None else opened.get("renamed", []))
 
 
 ACCOUNT_COLUMNS = ("account_id", "account")

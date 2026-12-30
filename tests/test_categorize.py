@@ -4,17 +4,17 @@ import pytest
 from household import categorize, compute, schema, sheets
 from household.parsers import ParseError, seed
 
-COLUMNS = ["txn_id", "date", "account_id", "amount", "payee_raw", "category", "note", "era", "source"]
+COLUMNS = ["txn_id", "date", "account_id", "amount", "payee_raw", "line_item", "note", "era", "source"]
 
 
-def txn(i, date, payee, amount=-10.0, category="", era="ledger", account="card", note=""):
+def txn(i, date, payee, amount=-10.0, line_item="", era="ledger", account="card", note=""):
     return {
         "txn_id": f"t{i}",
         "date": date,
         "account_id": account,
         "amount": amount,
         "payee_raw": payee,
-        "category": category,
+        "line_item": line_item,
         "note": note,
         "era": era,
         "source": "ofx",
@@ -22,15 +22,17 @@ def txn(i, date, payee, amount=-10.0, category="", era="ledger", account="card",
 
 
 def history():
-    """Old-books rows the model learns from: three merchants, three categories."""
+    """Old-books rows the model learns from: three merchants, three Line Items."""
     rows, i = [], 0
-    for payee, category, amount in (
+    for payee, line_item, amount in (
         ("ACME GROCER", "food", -80.0),
         ("BLUE PUMP FUEL", "petrol", -40.0),
         ("PAGE TURNER BOOKS", "household", -25.0),
     ):
         for n in range(60):
-            rows.append(txn(f"h{i}", f"2023-{n % 12 + 1:02d}-10", f"{payee} {n}", amount, category, "legacy", "legacy"))
+            rows.append(
+                txn(f"h{i}", f"2023-{n % 12 + 1:02d}-10", f"{payee} {n}", amount, line_item, "legacy", "legacy")
+            )
             i += 1
     return rows
 
@@ -40,7 +42,7 @@ def frame(rows):
 
 
 def rules(*rows):
-    return pd.DataFrame(rows, columns=["pattern", "category", "precedence", "effective", "ask"])
+    return pd.DataFrame(rows, columns=["pattern", "line_item", "precedence", "effective", "ask"])
 
 
 def decisions(*pairs):
@@ -48,7 +50,7 @@ def decisions(*pairs):
         [
             {
                 "proposal_key": f"payee:{k}",
-                "kind": "category",
+                "kind": "line_item",
                 "decided_at": f"2026-01-0{n + 1}",
                 "decision": "approve",
                 "note": c,
@@ -89,9 +91,9 @@ def test_rules_follow_effective_dates_and_precedence():
             ["CARD", "misc", "50", "", "FALSE"],
         )
     )
-    assert categorize.rule_for("OLD CARD ONLINE PMT", "2025-10-31", r)["category"] == "subscriptions"
-    assert categorize.rule_for("OLD CARD ONLINE PMT", "2025-11-01", r)["category"] == "transfer"
-    assert categorize.rule_for("NEW CARD", "2026-01-01", r)["category"] == "misc"
+    assert categorize.rule_for("OLD CARD ONLINE PMT", "2025-10-31", r)["line_item"] == "subscriptions"
+    assert categorize.rule_for("OLD CARD ONLINE PMT", "2025-11-01", r)["line_item"] == "transfer"
+    assert categorize.rule_for("NEW CARD", "2026-01-01", r)["line_item"] == "misc"
     assert categorize.rule_for("GROCER", "2026-01-01", r) is None
 
 
@@ -103,7 +105,7 @@ def test_sources_in_order():
         txn(4, "2025-08-04", "AMAZON MKTPL*AB12", -20.0),  # waiting
         txn(5, "2025-08-05", "FUNDS TRANSFER DB", -400.0),  # unpaired
         txn(6, "2025-08-06", "ODD NEW PLACE", -15.0),  # open
-        txn(7, "2025-08-07", "LANTERN CAFE", -16.0, category="hobby"),  # a person set it
+        txn(7, "2025-08-07", "LANTERN CAFE", -16.0, line_item="hobby"),  # a person set it
     ]
     out = by_id(
         categorize.categorize(
@@ -114,14 +116,14 @@ def test_sources_in_order():
             unpaired_guess="partner",
         )
     )
-    assert out.loc["t1", ["category", "decided_by", "status"]].tolist() == ["media", "rule", "decided"]
+    assert out.loc["t1", ["line_item", "decided_by", "status"]].tolist() == ["media", "rule", "decided"]
     assert out.loc["t2", ["decided_by", "status", "ask"]].tolist() == ["rule, asks each time", "open", "line"]
-    assert out.loc["t3", ["category", "decided_by"]].tolist() == ["food", "your decision"]
+    assert out.loc["t3", ["line_item", "decided_by"]].tolist() == ["food", "your decision"]
     assert out.loc["t4", ["decided_by", "status"]].tolist() == ["waiting for amazon", "waiting"]
-    assert out.loc["t4", "category"] != ""  # provisional guess keeps totals whole
+    assert out.loc["t4", "line_item"] != ""  # provisional guess keeps totals whole
     assert out.loc["t5", ["guess", "ask", "status"]].tolist() == ["partner", "line", "open"]
     assert out.loc["t6", ["ask", "status"]].tolist() == ["payee", "open"]
-    assert out.loc["t7", ["category", "decided_by"]].tolist() == ["hobby", "you"]
+    assert out.loc["t7", ["line_item", "decided_by"]].tolist() == ["hobby", "you"]
 
 
 def test_unpaired_inflow_is_guessed_a_transfer():
@@ -144,8 +146,8 @@ def test_longest_answered_key_wins():
             decisions=decisions(("CITY OF", "household"), ("CITY OF ELMWOOD", "petrol")),
         )
     )
-    assert out.loc["t1", "category"] == "petrol"
-    assert out.loc["t2", "category"] == "household"
+    assert out.loc["t1", "line_item"] == "petrol"
+    assert out.loc["t2", "line_item"] == "household"
 
 
 def test_a_sure_model_decides_and_an_unsure_one_asks():
@@ -155,7 +157,7 @@ def test_a_sure_model_decides_and_an_unsure_one_asks():
         txn(3, "2025-09-03", "QUILL & INK", -12.0),
     ]
     out = by_id(categorize.categorize(frame(rows)))
-    assert out.loc["t1", ["category", "decided_by", "status"]].tolist() == ["food", "model", "decided"]
+    assert out.loc["t1", ["line_item", "decided_by", "status"]].tolist() == ["food", "model", "decided"]
     assert out.loc["t3", "status"] == "open"
 
 
@@ -165,7 +167,7 @@ def test_nothing_before_review_from_is_asked():
     assert out.loc["t1", "decided_by"].endswith("before review")
 
 
-def test_bank_category_fills_a_weak_guess():
+def test_bank_line_item_fills_a_weak_guess():
     out = by_id(
         categorize.categorize(
             frame(history() + [txn(1, "2025-09-01", "XQZ", -9.0, note="XQZ | Food & Dining")]),
@@ -203,8 +205,8 @@ def test_harvest_turns_answers_into_ledger_rows():
     )
     made, fixed, left = categorize.harvest(review, {"food", "household", "partner"}, now="2026-11-01T00:00:00")
     assert made[["proposal_key", "note"]].values.tolist() == [["payee:WILLOW ST", "food"], ["payee:QUILL", "household"]]
-    assert fixed[["txn_id", "field", "value"]].values.tolist() == [["t4", "category", "partner"]]
-    assert left[["key", "note"]].values.tolist() == [["ODD", "not a category: fod"]]
+    assert fixed[["txn_id", "field", "value"]].values.tolist() == [["t4", "line_item", "partner"]]
+    assert left[["key", "note"]].values.tolist() == [["ODD", "not a Line Item: fod"]]
 
 
 def test_answers_settle_the_queue_on_the_next_run():
@@ -213,7 +215,7 @@ def test_answers_settle_the_queue_on_the_next_run():
     first["answer"] = ["food", "y"]
     made, fixed, _ = categorize.harvest(first, {"food", "partner"})
     df = frame(rows)
-    df.loc[df["txn_id"] == "t2", "category"] = fixed["value"].iloc[0]  # what effective_transactions does
+    df.loc[df["txn_id"] == "t2", "line_item"] = fixed["value"].iloc[0]  # what effective_transactions does
     out = categorize.categorize(df, decisions=made, unpaired={"t2"}, unpaired_guess="partner")
     assert categorize.queue(out).empty
     assert by_id(out).loc["t1", "decided_by"] == "your decision"
@@ -221,14 +223,14 @@ def test_answers_settle_the_queue_on_the_next_run():
 
 def test_carried_answers_survive_a_rewrite():
     rows = history() + [txn(1, "2025-08-01", "QUILL & INK", -12.0)]
-    carry = pd.DataFrame([{"key": "QUILL & INK", "answer": "fod", "note": "not a category: fod"}])
+    carry = pd.DataFrame([{"key": "QUILL & INK", "answer": "fod", "note": "not a Line Item: fod"}])
     q = categorize.queue(categorize.categorize(frame(rows)), carry=carry)
-    assert q.iloc[0][["answer", "note"]].tolist() == ["fod", "not a category: fod"]
+    assert q.iloc[0][["answer", "note"]].tolist() == ["fod", "not a Line Item: fod"]
 
 
 def test_payee_rules_seed_keys_on_pattern_and_date():
     text = (
-        "pattern,category,precedence,effective,ask\n"
+        "pattern,line_item,precedence,effective,ask\n"
         "OLD CARD,subscriptions,10,,FALSE\nOLD CARD,transfer,10,2025-11-01,FALSE\n"
     )
     result = seed.parse(text)
@@ -236,7 +238,7 @@ def test_payee_rules_seed_keys_on_pattern_and_date():
     with pytest.raises(ParseError, match="duplicate"):
         seed.parse(text + "OLD CARD,misc,10,2025-11-01,FALSE\n")
     with pytest.raises(ParseError, match="pattern"):
-        seed.parse("pattern,category,precedence,effective,ask\n(unclosed,misc,10,,FALSE\n")
+        seed.parse("pattern,line_item,precedence,effective,ask\n(unclosed,misc,10,,FALSE\n")
 
 
 def test_only_the_review_tab_is_rewritten():
@@ -283,16 +285,16 @@ def test_one_row_per_merchant_whatever_the_card_calls_it():
     assert q.iloc[0]["example"].count(" | ") == 2  # the three spellings, so you can see what was joined
 
 
-def test_renamed_categories_follow_their_alias():
+def test_renamed_line_items_follow_their_alias():
     out = categorize.categorize(
         frame(history() + [txn(1, "2025-08-01", "STREAMER", -9.0)]),
         rules(["STREAMER", "subscriptions", "10", "", "FALSE"]),
     )
-    aliases = pd.DataFrame([{"alias": "subscriptions", "category": "media", "note": ""}])
-    assert by_id(categorize.rename(out, aliases)).loc["t1", "category"] == "media"
+    aliases = pd.DataFrame([{"alias": "subscriptions", "line_item": "media", "note": ""}])
+    assert by_id(categorize.rename(out, aliases)).loc["t1", "line_item"] == "media"
 
 
-def test_a_rule_can_match_the_banks_own_category():
+def test_a_rule_can_match_the_banks_own_line_item():
     out = by_id(
         categorize.categorize(
             frame(
@@ -305,7 +307,7 @@ def test_a_rule_can_match_the_banks_own_category():
             rules(["\\| Cash$", "cash", "10", "", "FALSE"]),
         )
     )
-    assert out.loc["t1", ["category", "decided_by"]].tolist() == ["cash", "rule"]
+    assert out.loc["t1", ["line_item", "decided_by"]].tolist() == ["cash", "rule"]
     assert out.loc["t2", "decided_by"] != "rule"
 
 
@@ -335,11 +337,11 @@ def test_a_split_takes_the_lines_sign_and_the_rest():
 @pytest.mark.parametrize(
     "text, reason",
     [
-        ("kids 20; hobby 15", "the parts come to 35.00, the line is 36.00"),
-        ("kids 40; family", "leaving nothing of the line's 36.00 for family"),
+        ("kids 20; hobby 15", "the parts come to 35.00, the Transaction is 36.00"),
+        ("kids 40; family", "leaving nothing of the Transaction's 36.00 for family"),
         ("kids; family", "only one part can leave its amount out"),
         ("kids 10; kids 26", "kids is named twice"),
-        ("davd 36", "not a category: davd"),
+        ("davd 36", "not a Line Item: davd"),
         ("20 kids", "can't read"),
         ("kids 0; family", "nothing for kids"),
     ],
@@ -365,13 +367,13 @@ def test_a_persons_split_decides_the_line_and_counts_each_part():
     df["split"] = ""
     df.loc[df["txn_id"] == "t1", "split"] = "kids 20; hobby 15.50; gifts 40; family"
     df.loc[df["txn_id"] == "t2", "split"] = "kids 5; family 5"
-    out = by_id(categorize.categorize(df, categories=KNOWN | {"food", "petrol", "household"}))
-    assert out.loc["t1", ["category", "decided_by", "status"]].tolist() == ["gifts", "you, split", "decided"]
+    out = by_id(categorize.categorize(df, line_items=KNOWN | {"food", "petrol", "household"}))
+    assert out.loc["t1", ["line_item", "decided_by", "status"]].tolist() == ["gifts", "you, split", "decided"]
     assert out.loc["t1", "splits"] == "kids -20.00; hobby -15.50; gifts -40.00; family -11.87"
     assert out.loc["t2", "status"] == "open"
-    assert out.loc["t2", "decided_by"] == "your split: the parts come to 10.00, the line is 9.00"
+    assert out.loc["t2", "decided_by"] == "your split: the parts come to 10.00, the Transaction is 9.00"
     parts = categorize.actual_rows(out.reset_index())
-    assert parts[parts["txn_id"] == "t1"].set_index("category")["amount"].to_dict() == {
+    assert parts[parts["txn_id"] == "t1"].set_index("line_item")["amount"].to_dict() == {
         "kids": -20.0,
         "hobby": -15.5,
         "gifts": -40.0,
@@ -379,19 +381,19 @@ def test_a_persons_split_decides_the_line_and_counts_each_part():
     }
 
 
-def test_the_later_of_a_category_and_a_split_stands():
+def test_the_later_of_a_line_item_and_a_split_stands():
     txns = frame([txn(1, "2025-08-01", "PAGE TURNER BOOKS", -30.0, "media")])
     corrections = pd.DataFrame(
         [
             {"txn_id": "t1", "field": "split", "value": "kids 10; family", "recorded_at": "2026-11-02T10:00:00"},
-            {"txn_id": "t1", "field": "category", "value": "family", "recorded_at": "2026-11-01T10:00:00"},
+            {"txn_id": "t1", "field": "line_item", "value": "family", "recorded_at": "2026-11-01T10:00:00"},
         ]
     )
     effective = compute.effective_transactions(txns, corrections)
-    assert effective.iloc[0][["category", "split"]].tolist() == ["media", "kids 10; family"]
+    assert effective.iloc[0][["line_item", "split"]].tolist() == ["media", "kids 10; family"]
     corrections.loc[1, "recorded_at"] = "2026-11-03T10:00:00"
     effective = compute.effective_transactions(txns, corrections)
-    assert effective.iloc[0][["category", "split"]].tolist() == ["family", ""]
+    assert effective.iloc[0][["line_item", "split"]].tolist() == ["family", ""]
 
 
 def test_harvest_reads_a_split_answer_for_a_line():
@@ -416,11 +418,11 @@ def test_harvest_reads_a_split_answer_for_a_line():
     assert fixed[["txn_id", "field", "value"]].values.tolist() == [
         ["t1", "split", "kids 20.00; hobby 15.50; gifts 40.00; family 11.87"],
         ["t3", "split", "kids 20.00; family"],
-        ["t4", "category", "misc"],
+        ["t4", "line_item", "misc"],
     ]
     assert left[["key", "note"]].values.tolist() == [
-        ["t2", "split: the parts come to 25.00, the line is 30.00"],
-        ["QUILL", "a split answers one line: answer a merchant with one category"],
+        ["t2", "split: the parts come to 25.00, the Transaction is 30.00"],
+        ["QUILL", "a split answers one Transaction: answer a merchant with one Line Item"],
     ]
 
 
@@ -436,10 +438,10 @@ def test_harvest_reads_the_split_column_before_the_answer():
     _, fixed, left = categorize.harvest(review, KNOWN, now="2026-11-02T00:00:00")
     assert fixed[["txn_id", "field", "value"]].values.tolist() == [
         ["t1", "split", "kids 20.00; family 10.00"],
-        ["t3", "category", "media"],
+        ["t3", "line_item", "media"],
     ]
     assert left[["key", "note"]].values.tolist() == [
-        ["t2", "split: the parts come to 40.00, leaving nothing of the line's 30.00 for family"]
+        ["t2", "split: the parts come to 40.00, leaving nothing of the Transaction's 30.00 for family"]
     ]
 
 
@@ -452,11 +454,11 @@ def test_a_line_typed_into_review_by_hand_stays_until_it_is_fixed():
                 "answer": "kids 20; family 5",
                 "kind": "line",
                 "total": "",
-                "note": "split: the parts come to 25.00, the line is 30.00",
+                "note": "split: the parts come to 25.00, the Transaction is 30.00",
             },
-            {"key": "GONE", "answer": "fod", "kind": "payee", "note": "not a category: fod"},
+            {"key": "GONE", "answer": "fod", "kind": "payee", "note": "not a Line Item: fod"},
         ]
     )
     q = categorize.queue(categorize.categorize(frame(rows)), carry=carry)
     assert q["key"].tolist() == ["QUILL & INK", "t9"]
-    assert q.iloc[1]["note"] == "split: the parts come to 25.00, the line is 30.00"
+    assert q.iloc[1]["note"] == "split: the parts come to 25.00, the Transaction is 30.00"

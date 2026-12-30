@@ -1,12 +1,12 @@
-"""Categorization: give every transaction a category and record what decided it.
+"""Categorization: give every transaction a Line Item and record what decided it.
 
 Sources, first that applies wins:
   you, split     a split a person set on the line (txn_corrections field split):
-                 categories and amounts that must come to the line's amount
-  you            a category a person set on the line (txn_corrections), or the old
+                 Line Items and amounts that must come to the line's amount
+  you            a Line Item a person set on the line (txn_corrections), or the old
                  books' label on a legacy row, or a transfer pair
   order history  a store whose order history lists items (explain.order_services:
-                 Amazon, Target and any the household adds): the line takes its category from what it bought,
+                 Amazon, Target and any the household adds): the line takes its Line Item from what it bought,
                  split by item amount when the items differ, ahead of any payee rule
   rule           payee_rules: a pattern on the payee (and the bank's note, so a rule can
                  match USAA's own category: "\\| Cash$"), effective-dated; a rule marked
@@ -29,7 +29,7 @@ Sources, first that applies wins:
                  every answer since, decided only when it is confident (THRESHOLD)
   bank           the bank's own category, mapped; used only as a guess
 
-A split that does not add up, or names something that is not a category, puts
+A split that does not add up, or names something that is not a Line Item, puts
 the line in review with the reason, like any open line.
 
 Lines dated before REVIEW_FROM are never asked about; they take the best guess.
@@ -58,7 +58,7 @@ THRESHOLD = 0.9
 ACCEPT = ("y", "yes", "ok")
 UNPAIRED_PARAMETER = "unpaired_transfer_guess"
 ONE_BY_ONE = tuple(explain.ORDER_SERVICES)  # an unmatched line from a store with order history is asked alone
-DECISION_KIND = "category"
+DECISION_KIND = "line_item"
 MERGE_KIND, ASK_KIND, SWEEP_KIND = "merchant_merge", "merchant_ask", "merchant_sweep"
 ASKS_EACH = "merchant, asks each time"
 
@@ -74,7 +74,7 @@ STATE = re.compile(
 NOISE = {"CO", "OP", "INC", "LLC", "COM", "WWW", "THE", "CORP", "LTD", "US", "USA"}
 KEY_WORDS = 3
 SPLIT_PART = re.compile(
-    r"^(?P<category>[a-z][a-z0-9_]*(?:@[a-z][a-z0-9_]*)?)\s*[:=]?\s*(?:-?\$?-?(?P<amount>\d+(?:\.\d{1,2})?))?$"
+    r"^(?P<line_item>[a-z][a-z0-9_]*(?:@[a-z][a-z0-9_]*)?)\s*[:=]?\s*(?:-?\$?-?(?P<amount>\d+(?:\.\d{1,2})?))?$"
 )
 
 # lines an explanation download names; until it arrives they wait
@@ -194,7 +194,7 @@ def _rules(payee_rules):
             {
                 "pattern": pattern,
                 "regex": re.compile(pattern, re.IGNORECASE),
-                "category": str(r.get("category", "")).strip(),
+                "line_item": str(r.get("line_item", "")).strip(),
                 "effective": str(r.get("effective", "")).strip()[:10] or "0000",
                 "precedence": float(prec) if prec else 100.0,
                 "ask": str(r.get("ask", "")).strip().upper() == "TRUE",
@@ -205,7 +205,7 @@ def _rules(payee_rules):
 
 def _rule_text(payee, named, note):
     """What a payee rule's pattern is matched against: the payee, the name an explanation gave it, and
-    the bank's note (USAA's ends with its own category, "... | Cash"), joined by " | "."""
+    the bank's note (USAA's ends with its own Line Item, "... | Cash"), joined by " | "."""
     parts = [payee] + ([named] if named != payee else []) + ([note] if str(note).strip() else [])
     return " | ".join(parts)
 
@@ -215,7 +215,7 @@ def rule_for(payee, date, rules):
 
     Rows sharing a pattern are one rule over time: the latest effective on or
     before the date is in force (of two rows on one date, the later in the
-    sheet), and a row with no category that does not ask stops the rule from
+    sheet), and a row with no Line Item that does not ask stops the rule from
     its date (a rule that asks may leave the guess blank: paper checks). Among
     patterns that match, the lowest precedence wins.
     """
@@ -224,14 +224,14 @@ def rule_for(payee, date, rules):
         if r["effective"] <= date and r["regex"].search(payee):
             if r["pattern"] not in live or r["effective"] >= live[r["pattern"]]["effective"]:
                 live[r["pattern"]] = r
-    live = {p: r for p, r in live.items() if r["category"] or r["ask"]}
+    live = {p: r for p, r in live.items() if r["line_item"] or r["ask"]}
     if not live:
         return None
     return min(live.values(), key=lambda r: (r["precedence"], r["pattern"]))
 
 
 def payee_decisions(decisions):
-    """{payee key: category} from review answers (proposal_decisions), latest answer per key; a later
+    """{payee key: line_item} from review answers (proposal_decisions), latest answer per key; a later
     answer that rejects, or names nothing, takes the key's answer back."""
     return approved_notes(decisions, DECISION_KIND, "payee")
 
@@ -287,7 +287,7 @@ class Model:
         from sklearn.linear_model import LogisticRegression
         from sklearn.pipeline import make_pipeline, make_union
 
-        self.classes = np.array(sorted(labeled["category"].unique()))
+        self.classes = np.array(sorted(labeled["line_item"].unique()))
         self.pipe = None
         if len(self.classes) < 2:
             return
@@ -305,7 +305,7 @@ class Model:
             warnings.simplefilter("ignore")
             self.pipe.fit(
                 _features(labeled),
-                labeled["category"],
+                labeled["line_item"],
                 logisticregression__sample_weight=np.asarray(weights, dtype=float),
             )
         self.classes = self.pipe.classes_
@@ -321,10 +321,10 @@ class Model:
 def training_set(df, exclude=()):
     """Labeled rows and their weights: the old books, heavier from 2023, and every answer since, heaviest."""
     labeled = df[
-        (df["category"].astype(str).str.strip() != "")
+        (df["line_item"].astype(str).str.strip() != "")
         & (df["decided_by"].isin(["old books", "you", "rule", "your decision"]))
         & ~df["txn_id"].isin(set(exclude))
-        & (df["category"] != "transfer")
+        & (df["line_item"] != "transfer")
     ]
     year = labeled["date"].astype(str).str[:4]
     weights = np.where(labeled["era"] != "legacy", 5.0, np.where(year >= "2023", 2.0, 1.0))
@@ -340,7 +340,7 @@ def settings_key(text):
 
 
 def _bank_hint(note, words):
-    """The category the household says the bank's own word for a line is a guess for (settings.words under
+    """The Line Item the household says the bank's own word for a line is a guess for (settings.words under
     bank_word:), from a note that ends in that word after a |; "" when it says none."""
     parts = str(note).split("|")
     return (words or {}).get(settings_key(parts[-1]), "") if len(parts) > 1 else ""
@@ -379,15 +379,15 @@ def household_parameter(parameters, key, default=""):
 
 
 def parse_split(text, amount=None, known=None):
-    """[(category, signed amount)] from a split such as "kids 20; hobby 15.50; gifts 40; family".
+    """[(Line Item, signed amount)] from a split such as "kids 20; hobby 15.50; gifts 40; family".
 
     Parts are separated by semicolons (or by commas when there is no semicolon);
-    each is a category and an amount; a sign is ignored, since every part takes the
+    each is a Line Item and an amount; a sign is ignored, since every part takes the
     line's own (a charge's parts are charges, a refund's are refunds). One part may
     leave its amount out and takes what the others leave of the line. With the
     line's amount given, the parts must come to it to the cent and take its sign;
     without it they are only read, and the part with no amount stays None.
-    known, when given, is the set of categories a part may name. Raises
+    known, when given, is the set of Line Items a part may name. Raises
     ValueError saying what is wrong.
     """
     text = str(text).strip().lower()
@@ -396,23 +396,23 @@ def parse_split(text, amount=None, known=None):
     for piece in filter(None, pieces):
         m = SPLIT_PART.match(piece.replace(",", "") if ";" in text else piece)
         if not m:
-            raise ValueError(f"can't read {piece!r}: write a category and an amount")
-        category, cents = m["category"], m["amount"]
-        for name in category.split("@"):  # type@owner: a part that names who it was for (owners.py)
+            raise ValueError(f"can't read {piece!r}: write a Line Item and an amount")
+        line_item, cents = m["line_item"], m["amount"]
+        for name in line_item.split("@"):  # type@owner: a part that names who it was for (owners.py)
             if known is not None and name not in known:
-                raise ValueError(f"not a category: {name}")
-        if category in [c for c, _ in parts] + [rest]:
-            raise ValueError(f"{category} is named twice")
+                raise ValueError(f"not a Line Item: {name}")
+        if line_item in [c for c, _ in parts] + [rest]:
+            raise ValueError(f"{line_item} is named twice")
         if cents is None:
             if rest is not None:
-                raise ValueError(f"only one part can leave its amount out ({rest} and {category} do)")
-            rest = category
-            parts.append((category, None))
+                raise ValueError(f"only one part can leave its amount out ({rest} and {line_item} do)")
+            rest = line_item
+            parts.append((line_item, None))
             continue
         value = round(float(cents) * 100)
         if value <= 0:
-            raise ValueError(f"nothing for {category}")
-        parts.append((category, value))
+            raise ValueError(f"nothing for {line_item}")
+        parts.append((line_item, value))
     if not parts:
         raise ValueError("no parts")
     given = sum(v for _, v in parts if v is not None)
@@ -423,11 +423,11 @@ def parse_split(text, amount=None, known=None):
     if rest is not None:
         if given >= line:
             raise ValueError(
-                f"the parts come to {given / 100:.2f}, leaving nothing of the line's {line / 100:.2f} for {rest}"
+                f"the parts come to {given / 100:.2f}, leaving nothing of the Transaction's {line / 100:.2f} for {rest}"
             )
         parts = [(c, line - given if v is None else v) for c, v in parts]
     elif given != line:
-        raise ValueError(f"the parts come to {given / 100:.2f}, the line is {line / 100:.2f}")
+        raise ValueError(f"the parts come to {given / 100:.2f}, the Transaction is {line / 100:.2f}")
     return [(c, sign * v / 100) for c, v in parts]
 
 
@@ -446,28 +446,28 @@ def categorize(
     unpaired_waiting=None,
     explanations=None,
     review_from=REVIEW_FROM,
-    categories=None,
+    line_items=None,
     bank_words=None,
 ):
-    """Every transaction with category, decided_by, confidence, status and, when open, how it is asked.
+    """Every transaction with Line Item, decided_by, confidence, status and, when open, how it is asked.
 
     transactions are effective (corrections applied), transfer pairs marked and
-    old category names aliased. unpaired: txn_ids of transfer lines with no
-    partner; unpaired_guess: the category guessed for one that sends money out; unpaired_waiting:
+    old Line Item names aliased. unpaired: txn_ids of transfer lines with no
+    partner; unpaired_guess: the Line Item guessed for one that sends money out; unpaired_waiting:
     {txn_id: account} for the ones whose other side isn't downloaded yet, which wait instead of being asked.
     explanations: what explain.explain matched (a payee named by PayPal, an
     Amazon split, each service's coverage). status is decided, open (asked in
-    review) or waiting (for an explanation download); category is the decision
+    review) or waiting (for an explanation download); Line Item is the decision
     or, failing one, the best guess, so totals are whole while the queue is
-    open; items, for a line an order history explains, is JSON [[category, item,
+    open; items, for a line an order history explains, is JSON [[line_item, item,
     amount], ...] of what it bought; splits lists a split line's parts ("household -20.00; food -5.50"), from
-    a person's split or an explanation. categories: the names a person's split
+    a person's split or an explanation. Line Items: the names a person's split
     may use (any, when not given).
     """
     df = transactions.copy().reset_index(drop=True)
-    df["category"] = df["category"].astype(str).str.strip()
+    df["line_item"] = df["line_item"].astype(str).str.strip()
     df["split"] = df["split"].astype(str).str.strip() if "split" in df else ""
-    known = None if categories is None else {str(c).strip() for c in categories}
+    known = None if line_items is None else {str(c).strip() for c in line_items}
     df["date"] = df["date"].astype(str).str[:10]
     explanations = explanations or {}
     named, split, covered = (
@@ -493,7 +493,7 @@ def categorize(
     answered_index = _by_first_word(set(answered) | asking)
     df["answered_at"] = df["answered_at"].astype(str) if "answered_at" in df else ""
 
-    out = []  # one dict per row: category, source, confidence, status, ask, guess, splits
+    out = []  # one dict per row: Line Item, source, confidence, status, ask, guess, splits
     df["note"] = df["note"].astype(str) if "note" in df else ""
     for r in df[
         [
@@ -504,17 +504,17 @@ def categorize(
             "note",
             "amount",
             "era",
-            "category",
+            "line_item",
             "key",
             "split",
             "answered_at",
         ]
     ].itertuples(index=False):
-        own_split, own_category = r.split, r.category
+        own_split, own_line_item = r.split, r.line_item
         if swept and r.answered_at:  # its merchant was answered for every line since: that answer stands
             over = swept.get(_longest_prefix(r.key, answered_index) or "", "")
             if _moment(r.answered_at) < over:
-                own_split, own_category = "", ""
+                own_split, own_line_item = "", ""
         if own_split and own_split != "nan":
             try:
                 parts = parse_split(own_split, r.amount, known)
@@ -524,16 +524,16 @@ def categorize(
             biggest = max(parts, key=lambda cv: abs(cv[1]))[0]
             out.append(
                 {
-                    "category": biggest,
+                    "line_item": biggest,
                     "decided_by": "you, split",
                     "status": "decided",
                     "splits": "; ".join(f"{c} {v:.2f}" for c, v in parts) if len(parts) > 1 else "",
                 }
             )
             continue
-        if own_category:
-            source = "old books" if r.era == "legacy" else "transfer pair" if own_category == "transfer" else "you"
-            out.append({"category": own_category, "decided_by": source, "status": "decided"})
+        if own_line_item:
+            source = "old books" if r.era == "legacy" else "transfer pair" if own_line_item == "transfer" else "you"
+            out.append({"line_item": own_line_item, "decided_by": source, "status": "decided"})
             continue
         payee = str(r.payee_raw)
         rule = rule_for(_rule_text(payee, r.payee_text, r.note), r.date, rules)
@@ -543,16 +543,16 @@ def categorize(
             biggest = max(parts, key=lambda cv: abs(cv[1]))[0]
             out.append(
                 {
-                    "category": biggest,
+                    "line_item": biggest,
                     "decided_by": explain.order_service(payee, explanations.get("services")) or service or "explained",
                     "status": "decided",
                     "splits": "; ".join(f"{c} {v:.2f}" for c, v in parts) if len(parts) > 1 else "",
                 }
             )
         elif rule and not rule["ask"]:
-            out.append({"category": rule["category"], "decided_by": "rule", "status": "decided"})
+            out.append({"line_item": rule["line_item"], "decided_by": "rule", "status": "decided"})
         elif rule:  # guess from the rule, ask about this line
-            out.append({"guess": rule["category"], "decided_by": "rule, asks each time", "ask": "line"})
+            out.append({"guess": rule["line_item"], "decided_by": "rule, asks each time", "ask": "line"})
         elif r.txn_id in (unpaired_waiting or {}):  # its other side isn't downloaded yet (transfers.waiting_for)
             out.append({"decided_by": f"waiting for {unpaired_waiting[r.txn_id]}", "status": "waiting", "ask": "wait"})
         elif r.txn_id in unpaired:
@@ -567,7 +567,7 @@ def categorize(
         elif (hit := _longest_prefix(r.key, answered_index)) is not None and hit in asking:
             out.append({"guess": answered.get(hit, ""), "decided_by": ASKS_EACH, "ask": "line"})
         elif hit is not None:
-            out.append({"category": answered[hit], "decided_by": "your decision", "status": "decided"})
+            out.append({"line_item": answered[hit], "decided_by": "your decision", "status": "decided"})
         elif service and r.txn_id not in named and _waits(covered.get(service), r.date):
             out.append({"decided_by": f"waiting for {service}", "status": "waiting", "ask": "wait"})
         elif service in BY_LINE and r.txn_id not in named and not (r.key and NAMES_MERCHANT.match(payee.upper())):
@@ -577,12 +577,12 @@ def categorize(
             out.append({"ask": "line"})
         else:
             out.append({"ask": "payee"})
-    columns = ["category", "decided_by", "confidence", "status", "ask", "guess", "splits"]
+    columns = ["line_item", "decided_by", "confidence", "status", "ask", "guess", "splits"]
     state = pd.DataFrame(out, index=df.index).reindex(columns=columns)
     text = [c for c in columns if c != "confidence"]
     state[text] = state[text].astype(object).where(state[text].notna(), "").astype(str)
     state["confidence"] = pd.to_numeric(state["confidence"])
-    df = df.drop(columns=["category"]).join(state)
+    df = df.drop(columns=["line_item"]).join(state)
 
     pending = df.index[df["ask"] != ""]
     if len(pending):
@@ -600,7 +600,7 @@ def _guess(df, pending, unpaired, bank_words=None):
     model = Model(labeled_rows, weights)
     rows = df.loc[pending]
     probs = pd.DataFrame(model.proba(rows), index=rows.index, columns=model.classes)
-    # one guess per payee group (the mean over its lines), one per line otherwise
+    # one guess per payee Group (the mean over its lines), one per line otherwise
     group = np.where(rows["ask"] == "payee", "k:" + rows["key"], "t:" + rows["txn_id"].astype(str))
     if probs.shape[1]:
         mean = probs.groupby(group).transform("mean")
@@ -614,7 +614,7 @@ def _guess(df, pending, unpaired, bank_words=None):
 
     sure = (kind == "payee") & (conf >= THRESHOLD) & ~use_hint
     idx = sure.index[sure]
-    df.loc[idx, "category"] = guess[sure]
+    df.loc[idx, "line_item"] = guess[sure]
     df.loc[idx, ["decided_by", "status"]] = ["model", "decided"]
 
     ask = (kind == "payee") & ~sure
@@ -633,8 +633,8 @@ def _guess(df, pending, unpaired, bank_words=None):
     df.loc[wait.index[wait], "guess"] = guess[wait]
 
     df.loc[pending, "confidence"] = conf
-    df.loc[pending, "category"] = df.loc[pending, "category"].where(
-        df.loc[pending, "category"] != "", df.loc[pending, "guess"]
+    df.loc[pending, "line_item"] = df.loc[pending, "line_item"].where(
+        df.loc[pending, "line_item"] != "", df.loc[pending, "guess"]
     )
 
 
@@ -645,7 +645,7 @@ REVIEW_COLUMNS = schema.table(schema.LEDGER, "review").columns
 
 def _merge_keys(keys):
     """Each key to the key its merchant is asked under: keys that are one merchant (same_merchant
-    either way round) form a group, named by its shortest key."""
+    either way round) form a Group, named by its shortest key."""
     ordered = sorted(set(keys), key=lambda k: (len(_compact(k)), k))
     parent = {k: k for k in ordered}
 
@@ -677,7 +677,7 @@ def _shown(lines):
 
 
 def queue(categorized, carry=None):
-    """The review tab: one row per open payee group, then one row per line asked about singly.
+    """The review tab: one row per open payee Group, then one row per line asked about singly.
 
     carry: rows of the previous review tab keyed by key; an answer that could not
     be used, or a note, is kept on the row with the same key.
@@ -746,7 +746,7 @@ def queue(categorized, carry=None):
     return out
 
 
-def harvest(review, categories, now=None):
+def harvest(review, line_items, now=None):
     """Answers in the review tab to ledger rows.
 
     Returns (decisions, corrections, left): a payee answer becomes a
@@ -757,11 +757,11 @@ def harvest(review, categories, now=None):
     too) is checked against the row's total when it has one and becomes a split
     correction; a split, when given, is the line's answer. A row typed in by
     hand with a txn_id as key and kind line answers that line, so any line can be
-    split, decided or not. Rows whose answer is not a category or a split that
+    split, decided or not. Rows whose answer is not a Line Item or a split that
     adds up stay, with the reason in note.
     """
     now = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
-    known = {str(c).strip() for c in categories}
+    known = {str(c).strip() for c in line_items}
     decisions, corrections, left = [], [], []
     for r in review.to_dict("records"):
         answer = str(r.get("answer", "")).strip()
@@ -771,13 +771,13 @@ def harvest(review, categories, now=None):
             answer = typed_split
         if not answer:
             continue
-        category = str(r.get("guess", "")).strip() if answer.lower() in ACCEPT else answer.lower()
+        line_item = str(r.get("guess", "")).strip() if answer.lower() in ACCEPT else answer.lower()
         key = str(r.get("key", "")).strip()
         if key and (
-            typed_split or (category not in known and (";" in answer or "," in answer or re.search(r"\d", answer)))
+            typed_split or (line_item not in known and (";" in answer or "," in answer or re.search(r"\d", answer)))
         ):
             if r.get("kind") != "line":
-                left.append({**r, "note": "a split answers one line: answer a merchant with one category"})
+                left.append({**r, "note": "a split answers one Transaction: answer a merchant with one Line Item"})
                 continue
             try:
                 parts = parse_split(answer, r.get("total"), known)
@@ -795,15 +795,15 @@ def harvest(review, categories, now=None):
                 }
             )
             continue
-        if category not in known or not key:
-            left.append({**r, "note": f"not a category: {answer}" if key else "no key"})
+        if line_item not in known or not key:
+            left.append({**r, "note": f"not a Line Item: {answer}" if key else "no key"})
             continue
         if r.get("kind") == "line":
             corrections.append(
                 {
                     "txn_id": key,
-                    "field": "category",
-                    "value": category,
+                    "field": "line_item",
+                    "value": line_item,
                     "recorded_at": now,
                     "reason": "review",
                     "source": "hand",
@@ -816,7 +816,7 @@ def harvest(review, categories, now=None):
                     "kind": DECISION_KIND,
                     "decided_at": now,
                     "decision": "approve",
-                    "note": category,
+                    "note": line_item,
                 }
             )
     return (
@@ -836,7 +836,7 @@ def summary(categorized, review_from=REVIEW_FROM):
 
 
 def actual_rows(categorized):
-    """One row per category per transaction: a split line becomes one row per part, each with its type where
+    """One row per Line Item per transaction: a split line becomes one row per part, each with its type where
     the lines carry one (owners.apply: type_splits lists the same parts by type)."""
     whole = categorized[categorized["splits"] == ""]
     typed = "type_splits" in categorized
@@ -844,8 +844,8 @@ def actual_rows(categorized):
     for r in categorized[categorized["splits"] != ""].to_dict("records"):
         kinds = str(r["type_splits"]).split("; ") if typed else []
         for n, piece in enumerate(r["splits"].split("; ")):
-            category, amount = piece.rsplit(" ", 1)
-            part = {**r, "category": category, "amount": float(amount)}
+            line_item, amount = piece.rsplit(" ", 1)
+            part = {**r, "line_item": line_item, "amount": float(amount)}
             if typed and n < len(kinds):
                 part["type"] = kinds[n].rsplit(" ", 1)[0]
             parts.append(part)
@@ -855,16 +855,16 @@ def actual_rows(categorized):
 
 
 def rename(categorized, aliases):
-    """Apply category_aliases to what categorization produced (rules and answers given under an old
-    name, such as a category since renamed)."""
+    """Apply line_item_aliases to what categorization produced (rules and answers given under an old
+    name, such as a Line Item since renamed)."""
     if aliases is None or aliases.empty:
         return categorized
-    names = dict(zip(aliases["alias"].astype(str).str.strip(), aliases["category"].astype(str).str.strip()))
+    names = dict(zip(aliases["alias"].astype(str).str.strip(), aliases["line_item"].astype(str).str.strip()))
     out = categorized.copy()
-    for column in ("category", "guess", "type"):
+    for column in ("line_item", "guess", "type"):
         if column in out:
             out[column] = out[column].map(lambda c: names.get(c, c))
-    for column in ("splits", "type_splits"):  # "category amount; category amount"
+    for column in ("splits", "type_splits"):  # "Line Item amount; Line Item amount"
 
         def parts(text):
             pieces = [p.split(" ", 1) for p in str(text).split("; ")] if text else []

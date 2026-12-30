@@ -156,7 +156,7 @@ def _parse_one(text):
     if set(summary) != {"Current", "YTD"} or any(len(v) != 5 for v in summary.values()):
         raise ParseError(f"{NAME}: unreadable pay summary")
 
-    df = pd.DataFrame(items, columns=["line_item", "kind", "amount", "ytd_amount"])
+    df = pd.DataFrame(items, columns=["stub_line", "kind", "amount", "ytd_amount"])
     notes = []
     for col, period in (("amount", "Current"), ("ytd_amount", "YTD")):
         gross, fit, taxes, deductions, net = summary[period]

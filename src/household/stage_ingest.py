@@ -27,7 +27,7 @@ from . import (
 from .books import BOOK_TABLES, key, read_and_categorize
 from .clock import Clock
 from .kinds import Log, Session, StageResult
-from .ledgerio import LedgerReading, LedgerView, bootstrap, new_run_id, read_ledger, versions
+from .ledgerio import LedgerReading, LedgerView, bootstrap, new_run_id, read_ledger, renamed, versions
 from .runlog import record_stage, recording, say
 
 
@@ -149,7 +149,9 @@ def ingest_inbox(session: Session, folder_id: str, run_id: str | None = None, lo
     log, said = recording(log)
     say(log, f"run {run_id}: opening the ledger")
     say(log, f"versions: {versions()}")
-    ledger, reports, _ = bootstrap(session, folder_id)
+    ledger, reports, opened = bootstrap(session, folder_id)
+    for line in renamed(opened):  # a ledger from before its tabs and columns took the names they have now
+        say(log, f"ledger renamed: {line}")
     asked = sheets.calls(ledger) + sheets.calls(reports)
     drive = session.drive()
     with sheets.batched(reports):  # what ingest writes to Reports goes together at the end
@@ -233,7 +235,7 @@ def review(session: Session, folder_id: str, log: Log = print, now: datetime | N
     Runs at the end of every ingest (ingest_inbox); call it alone to turn answers
     around without touching the inbox. A payee answer is stored as a
     proposal_decisions row, a single line's answer as a txn_corrections row; an
-    answer that is not a category stays on its row with the reason.
+    answer that is not a Line Item stays on its row with the reason.
     """
     ledger, reports, _ = bootstrap(session, folder_id)
     with sheets.batched(reports):
@@ -268,12 +270,12 @@ def _review(ledger, log=print, now=None, reports=None, run_id=""):
     clock = Clock()
     sheets.prefetch(ledger, list(BOOK_TABLES))
     typed = read_ledger(ledger, "review")
-    categories = compute.latest(read_ledger(ledger, "categories"), ["category"])["category"].astype(str).str.strip()
+    line_items = compute.latest(read_ledger(ledger, "line_items"), ["line_item"])["line_item"].astype(str).str.strip()
     asks_who = typed["kind"].map(owners.is_question) if len(typed) else pd.Series(False, index=typed.index)
-    decisions, corrections, left = categorize.harvest(typed[~asks_who], set(categories), now=now)
+    decisions, corrections, left = categorize.harvest(typed[~asks_who], set(line_items), now=now)
     stamp = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
     household = settings.household(read_ledger(ledger, "parameters"))
-    whose = owners.harvest(typed[asks_who], owners.may_own(categories, household), stamp)
+    whose = owners.harvest(typed[asks_who], owners.may_own(line_items, household), stamp)
     decisions, corrections = pd.concat([decisions, whose[0]]), pd.concat([corrections, whose[1]])
     left_who = whose[2]
     # an answer the ledger already holds as its latest is not written again: if the review tab's rewrite
@@ -292,7 +294,7 @@ def _review(ledger, log=print, now=None, reports=None, run_id=""):
         ],
     )
     if len(decisions) or len(corrections):
-        say(log, f"review: read {len(decisions)} payee answers and {len(corrections)} line answers")
+        say(log, f"review: read {len(decisions)} payee answers and {len(corrections)} Transaction answers")
     for row in pd.concat([left, left_who]).to_dict("records"):
         say(log, f"review: {row['key']}: {row['note']}")
 
@@ -305,7 +307,7 @@ def _review(ledger, log=print, now=None, reports=None, run_id=""):
         say(
             log,
             f"review: nothing its questions rest on has changed since run {last['run_id'] or 'the last one'}, so "
-            f"they stand: {questions} questions open ({open_lines} lines)"
+            f"they stand: {questions} questions open ({open_lines} Transactions)"
             + (f": {WHERE_TO_ANSWER}" if questions else ""),
         )
         return {
@@ -322,11 +324,15 @@ def _review(ledger, log=print, now=None, reports=None, run_id=""):
         [categorize.queue(categorized, carry=left), owners.questions(categorized, carry=left_who)], ignore_index=True
     )
     clock.lap("the questions")
-    answers = ["y"] + sorted(c for c in categories if c and c != "transfer") + ["transfer"]
+    answers = ["y"] + sorted(c for c in line_items if c and c != "transfer") + ["transfer"]
     sheets.rewrite_review(ledger, review_table, rows, answers=answers)
     clock.lap("writing the tab")
     open_lines = int(pd.to_numeric(rows["lines"]).sum()) if len(rows) else 0
-    say(log, f"review: {len(rows)} questions open ({open_lines} lines)" + (f": {WHERE_TO_ANSWER}" if len(rows) else ""))
+    say(
+        log,
+        f"review: {len(rows)} questions open ({open_lines} Transactions)"
+        + (f": {WHERE_TO_ANSWER}" if len(rows) else ""),
+    )
     say(log, "review: rebuilt; where the time went: " + clock.said())
     if rests_on:  # the tab as it reads back is what the next run will find, if no one touches it
         fingerprints.write(

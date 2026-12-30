@@ -1,9 +1,9 @@
 // Evidence and its fixes, the same on every page: the lines behind a number, each with the fixes a line can take
-// (move it to another category, mark it one-off, open its page), and a setting edited where a number uses it.
+// (move it to another Line Item, mark it one-off, open its page), and a setting edited where a number uses it.
 // Reads are kept while the page is open (kept.ts) and asked for in one call per thing a person does, since each
 // call to the server costs a round trip.
 
-// The editor's data (settings, categories) for a page that needs it only once someone edits: loaded on the
+// The editor's data (settings, line_items) for a page that needs it only once someone edits: loaded on the
 // first need, then kept.
 function withEditor(then: () => void, where: string) {
   if (editor) {
@@ -25,17 +25,17 @@ function withEditor(then: () => void, where: string) {
 
 var lineListSeq = 0;
 
-// The lines behind a number, each with its fixes: Move (to another category; not for a split line, whose parts
+// The lines behind a number, each with its fixes: Move (to another Line Item; not for a split line, whose parts
 // are changed on its page), One-off or Count it, and Open. A change is staged like any other, shown on the
 // line until the run applies it, and undone from the same button; `redraw` draws the list's owner again.
 function lineList(lines: Txn[], redraw: () => void): HTMLElement {
-  if (!lines.length) return empty(null, "No lines in this period.");
+  if (!lines.length) return empty(null, "No Transactions in this period.");
   var table = el("table", null, "txns line-list");
   lines.forEach(function (t) {
     var o = oneOffNow(t);
     // a line asks which line item moves by its owner: what it is (its type) stays (owners.py)
-    var owned = !!t.type && t.type !== t.category && !t.split;
-    var moveTo = "line|" + t.id + (owned ? "|owner" : "|category"),
+    var owned = !!t.type && t.type !== t.line_item && !t.split;
+    var moveTo = "line|" + t.id + (owned ? "|owner" : "|line_item"),
       flag = "line|" + t.id + "|one_off";
     var moving = edited(moveTo);
     var to = moving ? String((moving.edit as Record<string, string>).value) : "";
@@ -51,7 +51,7 @@ function lineList(lines: Txn[], redraw: () => void): HTMLElement {
     about.appendChild(el("div", t.payee));
     if (t.split) about.appendChild(el("div", "Split: " + t.split, "support"));
     if (owned) about.appendChild(el("div", pretty(t.type), "support")); // what was bought
-    if (t.ownerBy === "ask") about.appendChild(el("div", "No one has said which line item", "support"));
+    if (t.ownerBy === "ask") about.appendChild(el("div", "No one has said which Line Item", "support"));
     if (t.event) about.appendChild(el("div", "Part of " + t.eventName, "support"));
     if (to) about.appendChild(el("div", "Moves to " + pretty(to) + " after the next run", "support"));
     if (o.changed)
@@ -61,7 +61,7 @@ function lineList(lines: Txn[], redraw: () => void): HTMLElement {
     // the fixes keep their width on one line, and the payee wraps in what is left (a long one never runs under them)
     var act = el("div", null, "acts-row");
     cell(row, "", "text acts").appendChild(act);
-    var said = pretty(t.category) + ": the " + cents.format(-t.amount) + " line of " + t.date;
+    var said = pretty(t.line_item) + ": the " + cents.format(-t.amount) + " Transaction of " + t.date;
     if (!t.split)
       act.appendChild(
         button(
@@ -90,16 +90,16 @@ function lineList(lines: Txn[], redraw: () => void): HTMLElement {
               td.textContent = "";
               var label = el("label", null, "move-to");
               label.appendChild(el("span", "Move to"));
-              var pick = owned ? ownerChoice(t.category) : categoryChoice(t.category);
+              var pick = owned ? ownerChoice(t.line_item) : lineItemChoice(t.line_item);
               label.appendChild(pick);
               td.appendChild(label);
               td.appendChild(
                 button(
                   "Move it",
                   function () {
-                    if (pick.value && pick.value !== t.category)
+                    if (pick.value && pick.value !== t.line_item)
                       stage(
-                        { kind: "line", txn_id: t.id, field: owned ? "owner" : "category", value: pick.value },
+                        { kind: "line", txn_id: t.id, field: owned ? "owner" : "line_item", value: pick.value },
                         said + " moves to " + pretty(pick.value),
                       );
                     redraw();
@@ -146,7 +146,7 @@ function lineList(lines: Txn[], redraw: () => void): HTMLElement {
       },
       "text",
     );
-    open.title = "Its page: category, split, note and flags";
+    open.title = "Its page: Line Item, split, note and flags";
     act.appendChild(open);
     table.appendChild(row);
   });

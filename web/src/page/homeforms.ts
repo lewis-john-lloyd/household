@@ -448,7 +448,7 @@ function loanSplitText(id: string, inHand: boolean): string {
 // One step's parts as its edit carries them: the opening names interest and principal, a later one the escrow alone.
 function splitStepText(s: SplitStep, opening: boolean): string {
   var words = s.parts.map(function (p) {
-    return p.category + "=" + p.amount;
+    return p.line_item + "=" + p.amount;
   });
   return (opening ? [s.interest + "=interest", s.principal + "=principal"] : []).concat(words).join(", ");
 }
@@ -480,7 +480,7 @@ function stageSplit(id: string, next: SplitStep[], text: string) {
   });
 }
 
-// What a payment splits into (the loan's parts): interest and principal each to a category, and the escrow
+// What a payment splits into (the loan's parts): interest and principal each to a Line Item, and the escrow
 // shared across its parts by their monthly amounts, as they stood from each month the escrow changed.
 function loanSplitForm(box: HTMLElement, id: string) {
   var steps = splitSteps(loanSplitText(id, true));
@@ -506,7 +506,7 @@ function loanSplitForm(box: HTMLElement, id: string) {
     steps.forEach(function (s, i) {
       var words = s.parts
         .map(function (p) {
-          return pretty(p.category) + " " + cents.format(p.amount);
+          return pretty(p.line_item) + " " + cents.format(p.amount);
         })
         .join(", ");
       var li = el("li", (s.from ? "From " + monthName(s.from) : "At first") + ": " + (words || "no escrow parts"));
@@ -545,25 +545,25 @@ function loanSplitForm(box: HTMLElement, id: string) {
   }
   var form = el("form", null, "edit");
   form.id = "loan-split-form";
-  var interest = field(form, "Interest is", categoryChoice(first.interest, "Choose a category…"));
-  var principal = field(form, "Principal is", categoryChoice(first.principal, "Choose a category…"));
+  var interest = field(form, "Interest is", lineItemChoice(first.interest, "Choose a Line Item…"));
+  var principal = field(form, "Principal is", lineItemChoice(first.principal, "Choose a Line Item…"));
   var from = steps.length ? field(form, "Escrow from the month", monthInput(today().slice(0, 7))) : null;
   var latest = steps.length ? steps[steps.length - 1].parts : [];
   var rows = el("div", null, "split-rows");
-  var parts: { category: HTMLSelectElement; amount: HTMLInputElement }[] = [];
-  var addRow = function (category: string, amount: string) {
+  var parts: { line_item: HTMLSelectElement; amount: HTMLInputElement }[] = [];
+  var addRow = function (line_item: string, amount: string) {
     var row = el("div", null, "split-row");
-    var c = categoryChoice(category, "A part of the escrow…");
+    var c = lineItemChoice(line_item, "A part of the escrow…");
     c.setAttribute("aria-label", "A part of the escrow");
     var a = amountInput(amount, "a month");
     a.setAttribute("aria-label", "Its monthly amount");
     row.appendChild(c);
     row.appendChild(a);
     rows.appendChild(row);
-    parts.push({ category: c, amount: a });
+    parts.push({ line_item: c, amount: a });
   };
   latest.forEach(function (p) {
-    addRow(p.category, String(p.amount));
+    addRow(p.line_item, String(p.amount));
   });
   addRow("", "");
   form.appendChild(rows);
@@ -587,13 +587,13 @@ function loanSplitForm(box: HTMLElement, id: string) {
     var given: SplitPart[] = [];
     var bad = "";
     parts.forEach(function (p) {
-      if (!p.category.value && !p.amount.value.trim()) return;
+      if (!p.line_item.value && !p.amount.value.trim()) return;
       var n = Number(typedAmount(p.amount));
-      if (!p.category.value || typedAmount(p.amount) === "" || isNaN(n) || n < 0)
-        bad = "Give each escrow part a category and a monthly amount.";
-      else given.push({ category: p.category.value, amount: n });
+      if (!p.line_item.value || typedAmount(p.amount) === "" || isNaN(n) || n < 0)
+        bad = "Give each escrow part a Line Item and a monthly amount.";
+      else given.push({ line_item: p.line_item.value, amount: n });
     });
-    if (!interest.value || !principal.value) bad = "Say which category interest is and which principal is.";
+    if (!interest.value || !principal.value) bad = "Say which Line Item interest is and which principal is.";
     if (!bad && from && steps.length && from.value <= steps[steps.length - 1].from) bad = "Give a month after the last change.";
     if (bad) {
       error.textContent = bad;
@@ -624,7 +624,7 @@ function loanSplitForm(box: HTMLElement, id: string) {
 }
 
 interface SplitPart {
-  category: string;
+  line_item: string;
   amount: number;
 }
 interface SplitStep {
@@ -654,12 +654,12 @@ function splitSteps(value: string): SplitStep[] {
       if (!pieces[j].trim()) continue;
       var pair = pieces[j].split("=");
       if (pair.length !== 2) return [];
-      var category = pair[0].trim(),
+      var line_item = pair[0].trim(),
         part = pair[1].trim();
-      if (part === "interest" && i === 0) interest = category;
-      else if (part === "principal" && i === 0) principal = category;
+      if (part === "interest" && i === 0) interest = line_item;
+      else if (part === "principal" && i === 0) principal = line_item;
       else if (isNaN(Number(part)) || part === "") return [];
-      else parts.push({ category: category, amount: Number(part) });
+      else parts.push({ line_item: line_item, amount: Number(part) });
     }
     out.push({ from: m ? m[1] : "", interest: interest, principal: principal, parts: parts });
   }

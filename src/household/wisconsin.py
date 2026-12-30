@@ -207,7 +207,7 @@ def flat_rate(base, periods):
 
 def stub_withholding(rows):
     """Wisconsin tax withheld per stub_id."""
-    wi = rows[(rows["kind"] == "tax") & rows["line_item"].isin(WI_LINES)]
+    wi = rows[(rows["kind"] == "tax") & rows["stub_line"].isin(WI_LINES)]
     return pd.to_numeric(wi["amount"], errors="coerce").fillna(0.0).groupby(wi["stub_id"].astype(str)).sum()
 
 
@@ -220,7 +220,7 @@ def _other_state(name):
 def other_state_withholding(rows):
     """{stub_id: (state codes, amount)} of other states' income tax withheld on each stub."""
     taxes = rows[rows["kind"] == "tax"]
-    codes = taxes["line_item"].astype(str).map(_other_state)
+    codes = taxes["stub_line"].astype(str).map(_other_state)
     taxes = taxes[codes.notna()]
     amounts = pd.to_numeric(taxes["amount"], errors="coerce").fillna(0.0)
     out = {}

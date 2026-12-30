@@ -2,7 +2,7 @@
 // (budgetviews.ts swaps in a card per kind for the view by kind).
 
 // The period at a glance: what is budgeted, what is spent, and a gauge of how full the budget is against
-// how far through the period it is, then the same for each group.
+// how far through the period it is, then the same for each Group.
 // The period at the top, as the A2 design has it: what went out and what came in, the kinds a line item can
 // be, and four cards: take-home pay, the plan, what went out, and what the period drew from (or left in) cash.
 function budgetSummary(v: BudgetView) {
@@ -41,7 +41,7 @@ function budgetSummary(v: BudgetView) {
       ? "Both paychecks, after tax and payroll deductions; " + money.format(v.otherIncome) + " other income"
       : "No pay in this period's flows yet",
   );
-  card("Planned", money.format(v.target), "Every line item's budget, savings included");
+  card("Planned", money.format(v.target), "Every Line Item's budget, savings included");
   var d = v.actual - v.compared;
   var against = planWords(v) + "; " + (Math.abs(d) < 0.5 ? "the same as " : signedMoney(d) + " against ") + compareName(v);
   card("Went out", money.format(v.actual), against);
@@ -81,7 +81,7 @@ function planWords(v: BudgetView) {
   var over = actual - target;
   var words =
     Math.abs(over) < 0.5 ? "As planned" : money.format(Math.abs(over)) + (over > 0 ? " more than planned" : " under plan");
-  if (yearly > 0.5) words += ", besides " + money.format(yearly) + " on lines judged on their year";
+  if (yearly > 0.5) words += ", besides " + money.format(yearly) + " on budgets judged on their year";
   if (past.length) words += " (" + past.join(" and ") + (past.length > 1 ? " are past their year)" : " is past its year)");
   return words;
 }

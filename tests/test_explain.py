@@ -73,7 +73,7 @@ def line(i, date, payee, amount, account="card"):
         "account_id": account,
         "amount": amount,
         "payee_raw": payee,
-        "category": "",
+        "line_item": "",
         "note": "",
         "era": "ledger",
         "source": "ofx",
@@ -180,8 +180,8 @@ def test_coverage_spans_each_service():
 
 def test_categorization_uses_what_was_matched():
     history = [
-        dict(line(f"h{n}", "2023-05-01", f"GROCER {n}", -50.0), category="food", era="legacy") for n in range(5)
-    ] + [dict(line(f"k{n}", "2023-05-01", f"PUMP {n}", -30.0), category="petrol", era="legacy") for n in range(5)]
+        dict(line(f"h{n}", "2023-05-01", f"GROCER {n}", -50.0), line_item="food", era="legacy") for n in range(5)
+    ] + [dict(line(f"k{n}", "2023-05-01", f"PUMP {n}", -30.0), line_item="petrol", era="legacy") for n in range(5)]
     lines = pd.DataFrame(
         history
         + [
@@ -202,7 +202,7 @@ def test_categorization_uses_what_was_matched():
         [
             {
                 "proposal_key": "payee:LANTERN CAFE DINNER",
-                "kind": "category",
+                "kind": "line_item",
                 "decided_at": "2026-01-01",
                 "decision": "approve",
                 "note": "hobby",
@@ -210,12 +210,12 @@ def test_categorization_uses_what_was_matched():
         ]
     )
     out = categorize.categorize(lines, decisions=decisions, explanations=explained).set_index("txn_id")
-    assert out.loc["t1", ["category", "decided_by", "splits"]].tolist() == [
+    assert out.loc["t1", ["line_item", "decided_by", "splits"]].tolist() == [
         "household",
         "amazon",
         "gifts -10.00; household -20.00",
     ]
-    assert out.loc["t2", ["category", "decided_by", "key"]].tolist() == [
+    assert out.loc["t2", ["line_item", "decided_by", "key"]].tolist() == [
         "hobby",
         "your decision",
         "LANTERN CAFE DINNER",
@@ -227,8 +227,8 @@ def test_categorization_uses_what_was_matched():
     assert out.loc["t2", "items"] == ""
 
     actual = categorize.actual_rows(out.reset_index())
-    t1 = actual[actual["txn_id"] == "t1"].sort_values("category")
-    assert t1[["category", "amount"]].values.tolist() == [["gifts", -10.0], ["household", -20.0]]
+    t1 = actual[actual["txn_id"] == "t1"].sort_values("line_item")
+    assert t1[["line_item", "amount"]].values.tolist() == [["gifts", -10.0], ["household", -20.0]]
 
 
 def export_zip():
@@ -422,7 +422,9 @@ def test_any_store_with_an_order_history_is_itemized_like_amazon(monkeypatch):
 @pytest.mark.parametrize("ask", ["TRUE", "FALSE"])
 def test_an_order_history_decides_ahead_of_any_payee_rule(ask):
     lines = pd.DataFrame([line(1, "2025-08-03", "QUILL & INK", -12.00), line(2, "2025-08-04", "QUILL & INK", -5.00)])
-    rules = pd.DataFrame([{"pattern": "QUILL", "category": "household", "precedence": 10, "effective": "", "ask": ask}])
+    rules = pd.DataFrame(
+        [{"pattern": "QUILL", "line_item": "household", "precedence": 10, "effective": "", "ask": ask}]
+    )
     explained = {"split": {"t1": [("food", -4.0), ("household", -8.0)]}}
     out = categorize.categorize(lines, rules, explanations=explained).set_index("txn_id")
     assert out.loc["t1", ["status", "splits"]].tolist() == ["decided", "food -4.00; household -8.00"]
@@ -458,13 +460,13 @@ def test_a_target_charge_is_itemized_ahead_of_its_payee_rule():
     orders = pd.concat([items(), target.parse(TARGET).tables["order_items"]], ignore_index=True)
     lines = pd.DataFrame([line(1, "2025-08-03", "TARGET 0042", -21.80), line(2, "2025-08-20", "TARGET 0042", -7.00)])
     rules = pd.DataFrame(
-        [{"pattern": r"\bTARGET\b", "category": "household", "precedence": 10, "effective": "", "ask": "FALSE"}]
+        [{"pattern": r"\bTARGET\b", "line_item": "household", "precedence": 10, "effective": "", "ask": "FALSE"}]
     )
     explained = explain.explain(lines, items=orders, cards={"1111"}, departments=WORDS)
     out = categorize.categorize(lines, rules, explanations=explained).set_index("txn_id")
-    assert out.loc["t1", ["decided_by", "category"]].tolist() == ["target", "gifts"]
+    assert out.loc["t1", ["decided_by", "line_item"]].tolist() == ["target", "gifts"]
     assert out.loc["t1", "splits"] == "gifts -17.44; household -4.36"  # 12 + 4 of 20, scaled to 21.80
-    assert out.loc["t2", ["decided_by", "category"]].tolist() == ["rule", "household"]
+    assert out.loc["t2", ["decided_by", "line_item"]].tolist() == ["rule", "household"]
 
 
 def test_a_free_target_order_is_left_out():
@@ -474,7 +476,7 @@ def test_a_free_target_order_is_left_out():
     assert set(target.parse(text).tables["order_items"]["order_id"]) == {"A-1", "B-2"}
 
 
-def test_a_person_s_category_for_an_item_decides_its_share_of_the_split():
+def test_a_person_s_line_item_for_an_item_decides_its_share_of_the_split():
     from household import engine
 
     lines = pd.DataFrame([line(1, "2025-08-03", "AMAZON MKTPL*AB12", -30.00)])
@@ -483,9 +485,9 @@ def test_a_person_s_category_for_an_item_decides_its_share_of_the_split():
     explain.match_amazon(lines, bought, cards={"1111"}, contents=contents, departments=WORDS)
     socks = next(i for c, _, _, i in contents["t1"] if c == "gifts")
     chosen = pd.DataFrame(
-        [{"item_id": socks, "category": "hobby", "recorded_at": "2025-09-01T00:00:00+00:00", "source": "web"}]
+        [{"item_id": socks, "line_item": "hobby", "recorded_at": "2025-09-01T00:00:00+00:00", "source": "web"}]
     )
-    split = explain.match_amazon(lines, engine.with_item_categories(bought, chosen), cards={"1111"}, departments=WORDS)[
+    split = explain.match_amazon(lines, engine.with_item_line_items(bought, chosen), cards={"1111"}, departments=WORDS)[
         "t1"
     ]
     assert sorted(c for c, _ in split) == ["hobby", "household"]

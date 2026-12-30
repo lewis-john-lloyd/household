@@ -976,7 +976,7 @@ function drawRetireBudget(body: HTMLElement, d: RetirementPage) {
   }
   var counted = function (k: "firstYear" | "atRetirement") {
     return lines.reduce(function (s, b) {
-      return s + (b.kind !== "category" && b[k] != null ? (b[k] as number) : 0);
+      return s + (b.kind !== "line_item" && b[k] != null ? (b[k] as number) : 0);
     }, 0);
   };
   var now = lines.reduce(function (s, b) {
@@ -1019,7 +1019,7 @@ function drawRetireBudget(body: HTMLElement, d: RetirementPage) {
   var cols = 6;
   lines.forEach(function (b) {
     var pending = edited(editTarget({ kind: "parameter", key: "retirement_spending:" + b.line }));
-    var name = el("span", b.kind === "category" ? b.line : b.line);
+    var name = el("span", b.kind === "line_item" ? b.line : b.line);
     var cellName = el("span");
     cellName.appendChild(name);
     if (b.kind === "added") cellName.appendChild(el("span", "added", "tag plain"));
@@ -1042,7 +1042,7 @@ function drawRetireBudget(body: HTMLElement, d: RetirementPage) {
             "small",
           );
     var amount = function (v: number | null) {
-      return v == null ? "in group" : money.format(v);
+      return v == null ? "in Group" : money.format(v);
     };
     var row = t.row(
       [
@@ -1053,7 +1053,7 @@ function drawRetireBudget(body: HTMLElement, d: RetirementPage) {
         pending ? (pending.edit.value as string) || "(where it starts)" : b.setting || b.note,
         change,
       ],
-      b.kind === "group" ? "budget-group" : b.kind === "category" ? "budget-member" : "",
+      b.kind === "group" ? "budget-group" : b.kind === "line_item" ? "budget-member" : "",
     );
     if (budgetOpen === b.line) {
       var tr = document.createElement("tr");
@@ -1084,7 +1084,7 @@ function drawRetireAssumptions(body: HTMLElement, d: RetirementPage) {
     el(
       "p",
       "Every number the plan starts from and where it comes from. The setting named beside one changes it: " +
-        "retirement_spending:<category or group> takes an amount a year, or amounts from years " +
+        "retirement_spending:<line_item or Group> takes an amount a year, or amounts from years " +
         "(0 from 2032; 9000 from 2040), for spending that stops or changes once you retire.",
       "support",
     ),

@@ -91,9 +91,9 @@ def test_missing_loan_data_is_a_note_not_an_error():
 def test_the_household_payments_sit_beside_the_schedule():
     categorized = pd.DataFrame(
         [
-            {"date": "2020-02-03", "amount": -1199.10, "category": "mortgage", "era": "ledger"},
-            {"date": "2020-02-20", "amount": -50.00, "category": "food", "era": "ledger"},
-            {"date": "2020-02-03", "amount": -900.00, "category": "mortgage", "era": "legacy"},
+            {"date": "2020-02-03", "amount": -1199.10, "line_item": "mortgage", "era": "ledger"},
+            {"date": "2020-02-20", "amount": -50.00, "line_item": "food", "era": "ledger"},
+            {"date": "2020-02-03", "amount": -900.00, "line_item": "mortgage", "era": "legacy"},
         ]
     )
     s, _ = mortgage.schedule(pd.DataFrame([LOAN]), None, categorized, "2020-03")
@@ -132,7 +132,7 @@ def test_a_loan_split_reads_its_parts_and_refuses_what_it_cannot_use():
 def payment_lines(*rows):
     return pd.DataFrame(
         [
-            {"txn_id": t, "date": d, "amount": a, "category": c, "era": "ledger", "splits": "", "decided_by": "rule"}
+            {"txn_id": t, "date": d, "amount": a, "line_item": c, "era": "ledger", "splits": "", "decided_by": "rule"}
             for t, d, a, c in rows
         ]
     )
@@ -148,7 +148,7 @@ def test_a_payment_splits_by_the_schedule_and_the_escrow_parts_share_what_is_lef
     )
     out = mortgage.split_payments(lines, sched, mortgage.split_settings(_params(SPLIT))).set_index("txn_id")
     assert out.loc["t1", "splits"] == ("hobby -1000.00; misc -199.10; gifts -50.00; kids -200.00; media -50.00")
-    assert out.loc["t1", "category"] == "hobby"
+    assert out.loc["t1", "line_item"] == "hobby"
     assert out.loc["t1", "decided_by"] == "rule, split by the loan schedule"
     march = dict(piece.rsplit(" ", 1) for piece in out.loc["t2", "splits"].split("; "))
     assert [march["gifts"], march["kids"], march["media"]] == ["-49.00", "-196.00", "-49.00"]
@@ -162,7 +162,7 @@ def test_a_payment_short_of_principal_and_interest_is_left_whole():
     sched, _ = mortgage.schedule(pd.DataFrame([dict(LOAN, escrow="300")]), None, None, "2020-02")
     lines = payment_lines(("t1", "2020-02-03", -900.00, "mortgage"))
     out = mortgage.split_payments(lines, sched, mortgage.split_settings(_params(SPLIT)))
-    assert out["splits"].tolist() == [""] and out["category"].tolist() == ["mortgage"]
+    assert out["splits"].tolist() == [""] and out["line_item"].tolist() == ["mortgage"]
 
 
 def _params(value):

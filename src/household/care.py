@@ -1,6 +1,6 @@
 """Dependent care: which care lines count for taxes, and the federal and Wisconsin credits they earn.
 
-A care line is a line whose type is one of the household's care categories (the categories whose record counts
+A care line is a line whose type is one of the household's care Line Items (the Line Items whose record counts
 as care, else the ones the dependent care FSA pays back). It counts when three things hold:
 
   1. it is marked tax eligible   a person's answer for its merchant or for the line (taxuse.py). Care counts
@@ -49,16 +49,16 @@ def rate(agi, year):
     return round(max(first - over(150_000, 4_000), 0.20), 2)
 
 
-def lines(categorized, folks, care_categories, fsa_pattern=""):
+def lines(categorized, folks, care_line_items, fsa_pattern=""):
     """LINE_COLUMNS for every care line (see the module's text): amount is what was paid (a refund negative),
     person the one it was for when its line item is someone's own, age theirs that day, eligible the answer
     in force ("yes", "no" or ""), counts whether it counts, and why says why not."""
     rows = categorize.actual_rows(categorized) if categorized is not None and len(categorized) else None
-    if rows is None or not care_categories:
+    if rows is None or not care_line_items:
         return pd.DataFrame(columns=LINE_COLUMNS)
-    what = rows["type"] if "type" in rows else rows["category"]
-    care = set(care_categories)
-    rows = rows[(what.isin(care) | rows["category"].isin(care)) & (rows["era"] != "legacy")]
+    what = rows["type"] if "type" in rows else rows["line_item"]
+    care = set(care_line_items)
+    rows = rows[(what.isin(care) | rows["line_item"].isin(care)) & (rows["era"] != "legacy")]
     fsa = re.compile(fsa_pattern, re.IGNORECASE) if fsa_pattern else None
     whose = people.whose(folks)
     names = dict(zip(folks["person_id"], folks["name"]))
@@ -69,7 +69,7 @@ def lines(categorized, folks, care_categories, fsa_pattern=""):
         amount, day = float(r["amount"]), pd.Timestamp(str(r["date"])[:10]).date()
         if amount > 0 and fsa is not None and fsa.search(str(r["payee_raw"])):
             continue  # the FSA paying back, not care bought or refunded
-        person = whose.get(str(r["category"]), "")
+        person = whose.get(str(r["line_item"]), "")
         age = people.age(born.get(person, ""), day) if person else None
         if person:
             young = age is not None and age < UNDER
@@ -96,7 +96,7 @@ def lines(categorized, folks, care_categories, fsa_pattern=""):
                 "payee": r["payee_raw"],
                 "key": str(r.get("key", "") or ""),  # its merchant, as Books, Merchants knows it
                 "amount": round(-amount, 2),
-                "line_item": r["category"],
+                "line_item": r["line_item"],
                 "person": person,
                 "age": "" if age is None else age,
                 "eligible": eligible,

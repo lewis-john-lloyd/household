@@ -1,10 +1,10 @@
-// Books's Categories: the three things a line is filed by, each in its own view. A category is a budget line. A
-// group is a set of categories. A type describes the thing bought, whatever line item paid (linetypes.py).
-// Here a category is renamed, regrouped, counted under another or ended, and told what its lines usually are;
-// a type is added, made to ask which budget line, counted as another or removed; and a group is renamed or
+// Books's Line Items: the three things a line is filed by, each in its own view. A Line Item is a budget line. A
+// Group is a set of Line Items. A type describes the thing bought, whatever line item paid (linetypes.py).
+// Here a Line Item is renamed, regrouped, counted under another or ended, and told what its lines usually are;
+// a type is added, made to ask which budget line, counted as another or removed; and a Group is renamed or
 // folded into another.
 
-var categoriesView = "categories";
+var lineItemsView = "line_items";
 
 // ---- what stands now, with the edits in hand ----
 
@@ -44,48 +44,48 @@ function listSetting(key: string): string[] {
   return editor ? orderKeys(settingNow(key)) : [];
 }
 
-// What a category's record says of it beyond its group: what it counts as, whether it is offered first, the
-// day it ended. An edit of a category carries all of it, so a change to one fact leaves the others standing.
-var CATEGORY_FACTS = ["counts_as", "offered", "retired"];
+// What a Line Item's record says of it beyond its Group: what it counts as, whether it is offered first, the
+// day it ended. An edit of a Line Item carries all of it, so a change to one fact leaves the others standing.
+var LINE_ITEM_FACTS = ["counts_as", "offered", "retired"];
 
-/** The category as the page read it from the ledger, which a save holds against the ledger as it stands. */
-function categoryWas(c: Row): Row {
+/** The Line Item as the page read it from the ledger, which a save holds against the ledger as it stands. */
+function lineItemWas(c: Row): Row {
   var was: Row = { group: c.group || "", priority: c.priority || "" };
-  CATEGORY_FACTS.forEach(function (f) {
+  LINE_ITEM_FACTS.forEach(function (f) {
     was[f] = c[f] || "";
   });
   return was;
 }
 
-/** A category's whole record as the edits in hand leave it. */
-function categoryRecord(c: Row): Row {
-  var e = edited(editTarget({ kind: "category", category: c.category }));
+/** A Line Item's whole record as the edits in hand leave it. */
+function lineItemRecord(c: Row): Row {
+  var e = edited(editTarget({ kind: "line_item", line_item: c.line_item }));
   var row = e ? (e.edit as Row) : c;
   var out: Row = { group: row.group || "", priority: row.priority || "" };
-  CATEGORY_FACTS.forEach(function (f) {
+  LINE_ITEM_FACTS.forEach(function (f) {
     out[f] = row[f] !== undefined ? row[f] || "" : c[f] || "";
   });
   return out;
 }
 
-/** Stage a category with some of its record changed: the whole record goes, as it will stand. */
-function stageCategory(c: Row, changes: Row, text: string) {
-  var next = categoryRecord(c);
+/** Stage a Line Item with some of its record changed: the whole record goes, as it will stand. */
+function stageLineItem(c: Row, changes: Row, text: string) {
+  var next = lineItemRecord(c);
   Object.keys(changes).forEach(function (f) {
     next[f] = changes[f];
   });
-  var was = categoryWas(c);
+  var was = lineItemWas(c);
   var same = Object.keys(next).every(function (f) {
     return next[f] === was[f];
   });
-  var edit: Edit = Object.assign({ kind: "category", category: c.category }, next, { was: was });
+  var edit: Edit = Object.assign({ kind: "line_item", line_item: c.line_item }, next, { was: was });
   if (same && !savedEdits[editTarget(edit)]) unstage(editTarget(edit));
   else stage(edit, text);
 }
 
-/** What a category counts as (its record's counts_as), as the edits in hand leave it. */
+/** What a Line Item counts as (its record's counts_as), as the edits in hand leave it. */
 function countsAs(c: Row): string[] {
-  return categoryRecord(c)
+  return lineItemRecord(c)
     .counts_as.split(",")
     .map(function (t) {
       return t.trim().toLowerCase();
@@ -115,124 +115,125 @@ function typeChoice(value: string, blank: string) {
   return choice([""].concat(names), value, labels);
 }
 
-// A category's group, priority and usual type as the edits in hand leave them.
-function categoryNow(c: Row) {
-  var e = edited(editTarget({ kind: "category", category: c.category }));
-  var t = edited(editTarget({ kind: "category_type", category: c.category }));
+// A Line Item's Group, priority and usual type as the edits in hand leave them.
+function lineItemNow(c: Row) {
+  var e = edited(editTarget({ kind: "line_item", line_item: c.line_item }));
+  var t = edited(editTarget({ kind: "line_item_type", line_item: c.line_item }));
   var row = e ? (e.edit as Row) : c;
   return { group: row.group || "", priority: row.priority || "", type: t ? String((t.edit as Row).type) : c.type || "" };
 }
 
-// The categories that are budget lines now: one counted under another (renamed or merged) is not listed.
-function categoriesNow(): Row[] {
+// The Line Items that are budget lines now: one counted under another (renamed or merged) is not listed.
+function lineItemsNow(): Row[] {
   var merged: Record<string, boolean> = {};
   Object.keys(staged)
     .concat(Object.keys(savedEdits))
     .forEach(function (t) {
       if (t.indexOf("alias|") === 0) merged[t.slice(6)] = true;
     });
-  var rows = editor!.categories.filter(function (c) {
-    return !c.same_as && !merged[c.category];
+  var rows = editor!.line_items.filter(function (c) {
+    return !c.same_as && !merged[c.line_item];
   });
   // one added by an edit in hand shows at once
   Object.keys(staged).forEach(function (t) {
     var e = staged[t].edit as Row;
     if (
-      e.kind === "category" &&
-      !merged[e.category] &&
+      e.kind === "line_item" &&
+      !merged[e.line_item] &&
       !rows.some(function (c) {
-        return c.category === e.category;
+        return c.line_item === e.line_item;
       })
     )
-      rows.push({ category: e.category, group: e.group || "", priority: e.priority || "", use: "", type: "", same_as: "" });
+      rows.push({ line_item: e.line_item, group: e.group || "", priority: e.priority || "", use: "", type: "", same_as: "" });
   });
   return rows;
 }
 
-function drawCategories(body: HTMLElement) {
+function drawLineItems(body: HTMLElement) {
   var seg = el("span", null, "segmented");
   seg.setAttribute("role", "group");
   seg.setAttribute("aria-label", "Show");
   [
-    ["categories", "Categories"],
+    ["line_items", "Line Items"],
     ["types", "Types"],
     ["groups", "Groups"],
   ].forEach(function (v) {
     var b = button(v[1], function () {
-      categoriesView = v[0];
+      lineItemsView = v[0];
       selected[editTab] = null;
       redrawEditor();
     });
     b.dataset.view = v[0];
-    b.setAttribute("aria-pressed", String(categoriesView === v[0]));
+    b.setAttribute("aria-pressed", String(lineItemsView === v[0]));
     seg.appendChild(b);
   });
   body.appendChild(seg);
   var box = el("div");
   body.appendChild(box);
-  if (categoriesView === "types") drawTypes(box);
-  else if (categoriesView === "groups") drawGroups(box);
-  else drawCategoryList(box);
+  if (lineItemsView === "types") drawTypes(box);
+  else if (lineItemsView === "groups") drawGroups(box);
+  else drawLineItemList(box);
 }
 
-// ---- categories ----
+// ---- Line Items ----
 
-var CATEGORY_USE: Record<string, string> = { owned: "asks which line item", owner: "offered first", retired: "ended" };
+var LINE_ITEM_USE: Record<string, string> = { owned: "asks which Line Item", owner: "offered first", retired: "ended" };
 
-function drawCategoryList(body: HTMLElement) {
-  // by group in the household's order, the ungrouped last, then by name
+function drawLineItemList(body: HTMLElement) {
+  // by Group in the household's order, the ungrouped last, then by name
   var order = groupsNow().map(function (g) {
     return g.name;
   });
   var rank = function (c: Row) {
-    var g = categoryNow(c).group;
-    return [g ? order.indexOf(g) : order.length, c.category] as [number, string];
+    var g = lineItemNow(c).group;
+    return [g ? order.indexOf(g) : order.length, c.line_item] as [number, string];
   };
   masterDetail(body, {
-    items: categoriesNow().sort(function (a, b) {
+    items: lineItemsNow().sort(function (a, b) {
       var x = rank(a),
         y = rank(b);
       return x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0);
     }),
-    noun: "categories",
-    unit: ["category", "categories"],
+    noun: "Line Items",
+    unit: ["Line Item", "Line Items"],
     key: function (c) {
-      return c.category;
+      return c.line_item;
     },
     title: function (c) {
-      return c.category;
+      return c.line_item;
     },
     sub: function (c) {
-      var now = categoryNow(c);
-      var ended = c.category in endedDays();
+      var now = lineItemNow(c);
+      var ended = c.line_item in endedDays();
       return [
         now.priority,
         now.type ? "usually " + pretty(now.type) : "",
-        ended ? "ended" : CATEGORY_USE[c.use || ""] === "ended" ? "" : CATEGORY_USE[c.use || ""],
+        ended ? "ended" : LINE_ITEM_USE[c.use || ""] === "ended" ? "" : LINE_ITEM_USE[c.use || ""],
       ]
         .filter(Boolean)
         .join(", ");
     },
     section: function (c) {
-      return categoryNow(c).group || "No group";
+      return lineItemNow(c).group || "No Group";
     },
     staged: function (c) {
-      return [changeNote("category|" + c.category), changeNote("category_type|" + c.category)].filter(Boolean).join(" ");
+      return [changeNote("line_item|" + c.line_item), changeNote("line_item_type|" + c.line_item)].filter(Boolean).join(" ");
     },
-    empty: "Choose a category to rename it, regroup it, say what its lines usually are, count it under another or end it.",
+    empty:
+      "Choose a Line Item to rename it, regroup it, say what its Transactions usually are, count it under another or end it.",
     add: [
       {
-        label: "New category",
+        label: "New Line Item",
         form: function (panel, done) {
-          panel.appendChild(categoryForm(null, done));
+          panel.appendChild(lineItemForm(null, done));
         },
       },
     ],
     detail: function (c, panel, done) {
-      var now = categoryNow(c);
+      var now = lineItemNow(c);
       var old = editor!.aliases
         .filter(function (a) {
-          return a.category === c.category;
+          return a.line_item === c.line_item;
         })
         .map(function (a) {
           return a.alias;
@@ -240,38 +241,40 @@ function drawCategoryList(body: HTMLElement) {
       facts(panel, [
         ["Group", now.group],
         ["Priority", now.priority],
-        ["Its lines are usually", now.type ? pretty(now.type) : "Many kinds of thing"],
+        ["Its Transactions are usually", now.type ? pretty(now.type) : "Many kinds of thing"],
         ["Old names", old.join(", ")],
       ]);
-      section(panel, "The category", "Renaming keeps every line, rule and budget: the old name stays understood.").appendChild(
-        categoryEditForm(c, done),
-      );
+      section(
+        panel,
+        "The Line Item",
+        "Renaming keeps every Transaction, rule and budget: the old name stays understood.",
+      ).appendChild(lineItemEditForm(c, done));
       section(
         panel,
         "Count it under another",
-        "Its lines, rules and budget lines follow. Nothing is deleted: its name becomes an old name of the other.",
-      ).appendChild(categoryMergeForm(c, done));
-      categoryEnd(panel, c, done);
-      categoryRoles(panel, c, done);
-      categoryWords(panel, c, done);
-      section(panel, "Old names", "A name the old books used, and the category it counts as now.").appendChild(
+        "Its Transactions, rules and budgets follow. Nothing is deleted: its name becomes an old name of the other.",
+      ).appendChild(lineItemMergeForm(c, done));
+      lineItemEnd(panel, c, done);
+      lineItemRoles(panel, c, done);
+      lineItemWords(panel, c, done);
+      section(panel, "Old names", "A name the old books used, and the Line Item it counts as now.").appendChild(
         aliasForm(null, done),
       );
       // the card is opened for its facts far more often than to change it: each change behind its heading
-      foldSections(panel, "category|" + c.category);
+      foldSections(panel, "line_item|" + c.line_item);
     },
   });
 }
 
-// Name, group, priority and what its lines usually are. A new name adds the category under it and makes the old
+// Name, Group, priority and what its lines usually are. A new name adds the Line Item under it and makes the old
 // one an old name of it, so everything said under the old name still lands here.
-function categoryEditForm(c: Row, done: () => void) {
+function lineItemEditForm(c: Row, done: () => void) {
   var form = el("form", null, "edit");
-  var now = categoryNow(c);
-  var name = field(form, "Name", textInput(c.category, "", "lower_case"));
+  var now = lineItemNow(c);
+  var name = field(form, "Name", textInput(c.line_item, "", "lower_case"));
   var group = field(form, "Group", textInput(now.group));
   var groups = el("datalist");
-  groups.id = "category-groups";
+  groups.id = "line-item-groups";
   groupsNow().forEach(function (g) {
     var o = document.createElement("option");
     o.value = g.name;
@@ -280,12 +283,14 @@ function categoryEditForm(c: Row, done: () => void) {
   form.appendChild(groups);
   group.setAttribute("list", groups.id);
   var priority = field(form, "Priority", choice(PRIORITIES, now.priority));
-  var kind = typeNames().length ? field(form, "Its lines are usually", typeChoice(now.type, "(many kinds of thing)")) : null;
+  var kind = typeNames().length
+    ? field(form, "Its Transactions are usually", typeChoice(now.type, "(many kinds of thing)"))
+    : null;
   if (kind)
     form.appendChild(
       el(
         "p",
-        "Set a type only when everything filed here is one kind of thing. A line or its merchant can still say otherwise.",
+        "Set a type only when everything filed here is one kind of thing. A Transaction or its merchant can still say otherwise.",
         "support",
       ),
     );
@@ -303,14 +308,14 @@ function categoryEditForm(c: Row, done: () => void) {
       error.textContent = "Use lower case letters, digits and _ for the name.";
       return;
     }
-    var renamed = to !== c.category;
+    var renamed = to !== c.line_item;
     if (
       renamed &&
-      editor!.categories.some(function (x) {
-        return x.category === to;
+      editor!.line_items.some(function (x) {
+        return x.line_item === to;
       })
     ) {
-      error.textContent = "That category exists. To fold this one into it, count it under it below.";
+      error.textContent = "That Line Item exists. To fold this one into it, count it under it below.";
       return;
     }
     if (!renamed && g === now.group && priority.value === now.priority && t === now.type) {
@@ -319,26 +324,30 @@ function categoryEditForm(c: Row, done: () => void) {
     }
     if (renamed) {
       stage(
-        { kind: "category", category: to, group: g, priority: priority.value, was: null },
-        "category " + to + ": new, in " + (g || "no group"),
+        { kind: "line_item", line_item: to, group: g, priority: priority.value, was: null },
+        "Line Item " + to + ": new, in " + (g || "no Group"),
       );
       stage(
-        { kind: "alias", alias: c.category, category: to, note: "renamed", was: null },
-        "category " + c.category + ": renamed " + to,
+        { kind: "alias", alias: c.line_item, line_item: to, note: "renamed", was: null },
+        "Line Item " + c.line_item + ": renamed " + to,
       );
-      if (t) stage({ kind: "category_type", category: to, type: t }, "category " + to + ": its lines are usually " + pretty(t));
+      if (t)
+        stage(
+          { kind: "line_item_type", line_item: to, type: t },
+          "Line Item " + to + ": its Transactions are usually " + pretty(t),
+        );
       selected[editTab] = to;
     } else {
       if (g !== now.group || priority.value !== now.priority)
-        stageCategory(
+        stageLineItem(
           c,
           { group: g, priority: priority.value },
-          "category " + c.category + ": group " + (g || "(none)") + ", priority " + (priority.value || "(none)"),
+          "Line Item " + c.line_item + ": Group " + (g || "(none)") + ", priority " + (priority.value || "(none)"),
         );
       if (t !== now.type)
         stage(
-          { kind: "category_type", category: c.category, type: t },
-          "category " + c.category + ": " + (t ? "its lines are usually " + pretty(t) : "no usual type"),
+          { kind: "line_item_type", line_item: c.line_item, type: t },
+          "Line Item " + c.line_item + ": " + (t ? "its Transactions are usually " + pretty(t) : "no usual type"),
         );
     }
     done();
@@ -348,11 +357,11 @@ function categoryEditForm(c: Row, done: () => void) {
   return form;
 }
 
-function categoryMergeForm(c: Row, done: () => void) {
+function lineItemMergeForm(c: Row, done: () => void) {
   var form = el("form", null, "edit");
-  var into = field(form, "Count " + c.category + " under", categoryChoice("", "(choose a category)"));
+  var into = field(form, "Count " + c.line_item + " under", lineItemChoice("", "(choose a Line Item)"));
   Array.prototype.slice.call(into.options).forEach(function (o: HTMLOptionElement) {
-    if (o.value === c.category) into.removeChild(o);
+    if (o.value === c.line_item) into.removeChild(o);
   });
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
@@ -362,12 +371,12 @@ function categoryMergeForm(c: Row, done: () => void) {
   form.onsubmit = function (ev) {
     ev.preventDefault();
     if (!into.value) {
-      error.textContent = "Choose the category it counts under.";
+      error.textContent = "Choose the Line Item it counts under.";
       return;
     }
     stage(
-      { kind: "alias", alias: c.category, category: into.value, note: "merged", was: null },
-      "category " + c.category + ": counted under " + into.value,
+      { kind: "alias", alias: c.line_item, line_item: into.value, note: "merged", was: null },
+      "Line Item " + c.line_item + ": counted under " + into.value,
     );
     selected[editTab] = into.value;
     done();
@@ -377,28 +386,28 @@ function categoryMergeForm(c: Row, done: () => void) {
   return form;
 }
 
-// The categories no longer used, each with the day it ended, from each category's own record.
+// The Line Items no longer used, each with the day it ended, from each Line Item's own record.
 function endedDays(): Record<string, string> {
   var out: Record<string, string> = {};
-  ((editor && editor.categories) || []).forEach(function (c) {
-    var day = categoryRecord(c).retired;
-    if (day) out[c.category] = day.slice(0, 10);
+  ((editor && editor.line_items) || []).forEach(function (c) {
+    var day = lineItemRecord(c).retired;
+    if (day) out[c.line_item] = day.slice(0, 10);
   });
   return out;
 }
 
-// Ending a category: from its own day its lines are asked about again (owners.retire); earlier lines stay.
-function categoryEnd(panel: HTMLElement, c: Row, done: () => void) {
+// Ending a Line Item: from its own day its lines are asked about again (owners.retire); earlier lines stay.
+function lineItemEnd(panel: HTMLElement, c: Row, done: () => void) {
   var days = endedDays();
-  var is = c.category in days;
+  var is = c.line_item in days;
   var box = section(
     panel,
     is ? "Ended" : "End it",
     is
-      ? "No longer a line item from " +
-          (days[c.category] || "a day not yet given") +
-          ": its lines from that day are asked about again in Review."
-      : "Stop using it as a line item from a day. Lines from that day filed under it are asked about again in Review; earlier lines stay where they are.",
+      ? "No longer a Line Item from " +
+          (days[c.line_item] || "a day not yet given") +
+          ": its Transactions from that day are asked about again in Review."
+      : "Stop using it as a Line Item from a day. Transactions from that day filed under it are asked about again in Review; earlier Transactions stay where they are.",
   );
   var form = el("form", null, "edit");
   var day = is ? null : field(form, "Its last day was the day before", dateInput(settingNow("owned_from")));
@@ -412,10 +421,10 @@ function categoryEnd(panel: HTMLElement, c: Row, done: () => void) {
           error.textContent = "Give the day it ends.";
           return;
         }
-        stageCategory(
+        stageLineItem(
           c,
           { retired: is ? "" : day!.value },
-          "category " + c.category + ": " + (is ? "a line item again" : "ended from " + day!.value),
+          "Line Item " + c.line_item + ": " + (is ? "a Line Item again" : "ended from " + day!.value),
         );
         done();
       },
@@ -434,7 +443,7 @@ interface TypeRow {
   asks: boolean;
   lines: number;
   total: number;
-  categories: number;
+  line_items: number;
   merchants: number;
 }
 
@@ -451,7 +460,7 @@ function typesNow(): TypeRow[] {
       asks: asking.indexOf(name) >= 0,
       lines: Number(r.lines) || 0,
       total: Number(r.total) || 0,
-      categories: Number(r.categories) || 0,
+      line_items: Number(r.line_items) || 0,
       merchants: Number(r.merchants) || 0,
     };
   });
@@ -483,7 +492,7 @@ function drawTypes(body: HTMLElement) {
   body.appendChild(
     el(
       "p",
-      "A type describes the thing bought, whatever line item paid. A line gets one from itself, its merchant or its category. A line nothing gives a type is untyped, and no one is asked.",
+      "A type describes the thing bought, whatever Line Item paid. A Transaction gets one from itself, its merchant or its Line Item. A Transaction nothing gives a type is untyped, and no one is asked.",
       "support",
     ),
   );
@@ -501,15 +510,15 @@ function drawTypes(body: HTMLElement) {
     },
     sub: function (t) {
       return [
-        t.asks ? "asks which line item" : "",
-        t.lines ? (t.lines === 1 ? "1 line" : t.lines + " lines") + ", " + cents.format(t.total) : "",
+        t.asks ? "asks which Line Item" : "",
+        t.lines ? (t.lines === 1 ? "1 Transaction" : t.lines + " Transactions") + ", " + cents.format(t.total) : "",
       ]
         .filter(Boolean)
         .join(" · ");
     },
     empty:
-      "Choose a type to change it, or add one. Keep the list short: a type is worth having when you would compare it across line items.",
-    none: "No types yet. Add the first: a kind of thing you would like to see across line items, like petrol.",
+      "Choose a type to change it, or add one. Keep the list short: a type is worth having when you would compare it across Line Items.",
+    none: "No types yet. Add the first: a kind of thing you would like to see across Line Items, like petrol.",
     add: [
       {
         label: "New type",
@@ -520,21 +529,21 @@ function drawTypes(body: HTMLElement) {
     ],
     detail: function (t, panel, done) {
       facts(panel, [
-        ["Lines since review began", t.lines ? t.lines + ", " + cents.format(t.total) : "None yet"],
-        ["Categories whose lines are usually it", t.categories ? String(t.categories) : ""],
+        ["Transactions since review began", t.lines ? t.lines + ", " + cents.format(t.total) : "None yet"],
+        ["Line Items whose Transactions are usually it", t.line_items ? String(t.line_items) : ""],
         ["Merchants said to be it", t.merchants ? String(t.merchants) : ""],
       ]);
       section(
         panel,
-        "Which line item",
-        "A type that asks is not a line item itself: each line of it is asked which line item it belongs to, once for a merchant that is always the same one, or line by line.",
+        "Which Line Item",
+        "A type that asks is not a Line Item itself: each Transaction of it is asked which Line Item it belongs to, once for a merchant that is always the same one, or Transaction by Transaction.",
       ).appendChild(typeAskForm(t, done));
       section(
         panel,
         "Rename, merge or remove",
         t.asks
-          ? "A type that asks is also a category: rename or merge it in Categories, and the type follows."
-          : "Counted as another type, everything said to be this one is read as the other. Removed, its lines are untyped.",
+          ? "A type that asks is also a Line Item: rename or merge it in Line Items, and the type follows."
+          : "Counted as another type, everything said to be this one is read as the other. Removed, its Transactions are untyped.",
       ).appendChild(typeChangeForm(t, done));
       foldSections(panel, "type|" + t.name);
     },
@@ -574,10 +583,10 @@ function typeAskForm(t: TypeRow, done: () => void) {
   var ask = document.createElement("input");
   ask.type = "checkbox";
   ask.checked = t.asks;
-  field(form, "Ask which line item each time", ask);
+  field(form, "Ask which Line Item each time", ask);
   // the asking starts on one day for the household: asked for here only while it has none
   var from = dateInput("");
-  if (!t.asks && !settingNow("owned_from")) field(form, "Starting from (lines before stay where they are)", from);
+  if (!t.asks && !settingNow("owned_from")) field(form, "Starting from (Transactions before stay where they are)", from);
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
   var keep = el("button", "Keep", "filled");
@@ -589,20 +598,20 @@ function typeAskForm(t: TypeRow, done: () => void) {
       error.textContent = "Nothing changed.";
       return;
     }
-    var isCategory = categoriesNow().some(function (c) {
-      return c.category === t.name;
+    var isLineItem = lineItemsNow().some(function (c) {
+      return c.line_item === t.name;
     });
-    if (ask.checked && !isCategory) {
+    if (ask.checked && !isLineItem) {
       error.textContent =
         "Add " +
         t.name +
-        " as a category first, under Categories: a merchant is given a type that asks the way it is given a category.";
+        " as a Line Item first, under Line Items: a merchant is given a type that asks the way it is given a Line Item.";
       return;
     }
     if (ask.checked && !settingNow("owned_from")) {
       // the day the asking starts is one day for the household: given here when it has none
       if (!isDate(from.value)) {
-        error.textContent = "Give the day the asking starts: lines before it stay where they are.";
+        error.textContent = "Give the day the asking starts: Transactions before it stay where they are.";
         return;
       }
       stageSetting("owned_from", from.value, "types that ask start on " + from.value);
@@ -616,7 +625,7 @@ function typeAskForm(t: TypeRow, done: () => void) {
       setTypes(
         without(listSetting("types")),
         listSetting("owned_types").concat([t.name]),
-        "type " + t.name + ": asks which line item",
+        "type " + t.name + ": asks which Line Item",
       );
     else
       setTypes(listSetting("types").concat([t.name]), without(listSetting("owned_types")), "type " + t.name + ": only describes");
@@ -687,7 +696,7 @@ function typeChangeForm(t: TypeRow, done: () => void) {
   return form;
 }
 
-// ---- groups ----
+// ---- Groups ----
 
 interface GroupRow {
   name: string;
@@ -696,11 +705,11 @@ interface GroupRow {
 
 function groupsNow(): GroupRow[] {
   var by: Record<string, Row[]> = {};
-  categoriesNow().forEach(function (c) {
-    var g = categoryNow(c).group;
+  lineItemsNow().forEach(function (c) {
+    var g = lineItemNow(c).group;
     (by[g] = by[g] || []).push(c);
   });
-  // in the order the household put them, the rest by name, what has no group last
+  // in the order the household put them, the rest by name, what has no Group last
   var names = Object.keys(by).sort(function (a, b) {
     return (a ? 0 : 1) - (b ? 0 : 1) || (a < b ? -1 : a > b ? 1 : 0);
   });
@@ -709,7 +718,7 @@ function groupsNow(): GroupRow[] {
   });
 }
 
-// Move every category of a group to another name: a rename when the name is new, a merge when it is a group.
+// Move every Line Item of a Group to another name: a rename when the name is new, a merge when it is a Group.
 function regroup(g: GroupRow, to: string) {
   // its place in the order goes with it: under the new name, or to the group it folds into
   var order = groupOrderNow();
@@ -724,26 +733,26 @@ function regroup(g: GroupRow, to: string) {
         }),
     );
   g.members.forEach(function (c) {
-    var now = categoryNow(c);
-    stageCategory(
+    var now = lineItemNow(c);
+    stageLineItem(
       c,
       { group: to },
-      "category " + c.category + ": group " + (to || "(none)") + ", priority " + (now.priority || "(none)"),
+      "Line Item " + c.line_item + ": Group " + (to || "(none)") + ", priority " + (now.priority || "(none)"),
     );
   });
 }
 
 function drawGroups(body: HTMLElement) {
-  // the order the pages list the groups in: drag one, or move it with Alt and an arrow key
+  // the order the pages list the Groups in: drag one, or move it with Alt and an arrow key
   var named = groupsNow().filter(function (g) {
     return g.name;
   });
   if (named.length > 1) {
     body.appendChild(
-      el("p", "Drag a group to where the pages should list it. Budget and this page follow the order.", "support"),
+      el("p", "Drag a Group to where the pages should list it. Budget and this page follow the order.", "support"),
     );
     var strip = el("div", null, "group-order");
-    strip.setAttribute("aria-label", "The groups in order");
+    strip.setAttribute("aria-label", "The Groups in order");
     named.forEach(function (g) {
       var b = el("button", g.name);
       b.type = "button";
@@ -758,26 +767,26 @@ function drawGroups(body: HTMLElement) {
   }
   masterDetail(body, {
     items: groupsNow(),
-    noun: "groups",
-    unit: ["group", "groups"],
+    noun: "Groups",
+    unit: ["Group", "Groups"],
     key: function (g) {
       return g.name;
     },
     title: function (g) {
-      return g.name || "No group";
+      return g.name || "No Group";
     },
     sub: function (g) {
-      return g.members.length === 1 ? "1 category" : g.members.length + " categories";
+      return g.members.length === 1 ? "1 Line Item" : g.members.length + " Line Items";
     },
     empty:
-      "Choose a group to rename it or fold it into another. A group is the categories that name it: a category is moved between groups under Categories.",
+      "Choose a Group to rename it or fold it into another. A Group is the Line Items that name it: a Line Item is moved between Groups under Line Items.",
     detail: function (g, panel, done) {
       facts(panel, [
         [
-          "Categories",
+          "Line Items",
           g.members
             .map(function (c) {
-              return c.category;
+              return c.line_item;
             })
             .join(", "),
         ],
@@ -791,7 +800,7 @@ function drawGroups(body: HTMLElement) {
         .filter(function (x) {
           return x && x !== g.name;
         });
-      var into = field(form, "Or fold it into", choice([""].concat(others), "", { "": "(keep it a group)" }));
+      var into = field(form, "Or fold it into", choice([""].concat(others), "", { "": "(keep it a Group)" }));
       var error = el("div", "", "error");
       var actions = el("div", null, "actions");
       var keep = el("button", "Keep", "filled");
@@ -813,37 +822,37 @@ function drawGroups(body: HTMLElement) {
       section(
         panel,
         "Rename or fold",
-        "Each of its categories moves to the new name. A name that is already a group folds this one into it.",
+        "Each of its Line Items moves to the new name. A name that is already a Group folds this one into it.",
       ).appendChild(form);
       foldSections(panel, "group|" + g.name);
     },
   });
 }
 
-// What a category counts as, shown and changed on the category itself: each is a fact on the category's own
+// What a Line Item counts as, shown and changed on the Line Item itself: each is a fact on the Line Item's own
 // record (what it counts as, whether it is offered first), but the one that is a choice about the retirement
-// plan, which stays the plan's setting. A list no category is in yet stands at its default, so ticking one
+// plan, which stays the plan's setting. A list no Line Item is in yet stands at its default, so ticking one
 // here starts from that default.
-var CATEGORY_ROLES: string[][] = [
+var LINE_ITEM_ROLES: string[][] = [
   ["medical", "Medical care"],
   ["out_of_pocket", "Counts toward the health plan's out-of-pocket maximum"],
-  ["setting:hsa_spending_categories", "The HSA pays for it in retirement"],
+  ["setting:hsa_spending_line_items", "The HSA pays for it in retirement"],
   ["dcfsa", "Paid back from the dependent care FSA"],
   ["lpfsa", "Paid back from the limited-purpose FSA"],
-  ["care", "Care for a child: its lines marked tax eligible count toward the care credit"],
+  ["care", "Care for a child: its Transactions marked tax eligible count toward the care credit"],
   ["interest", "Bank interest received, for the return"],
   ["mortgage_interest", "Mortgage interest paid, for a home with no loan schedule"],
   ["property_tax", "Property tax paid, for a home with no tax bill"],
-  ["offered", "Offered first when a line asks which line item"],
+  ["offered", "Offered first when a Transaction asks which Line Item"],
 ];
 var ROLE_DEFAULTS: Record<string, string[]> = {
   medical: ["medical", "dental", "vision"],
   out_of_pocket: ["medical"],
-  "setting:hsa_spending_categories": ["medical"],
+  "setting:hsa_spending_line_items": ["medical"],
 };
 
-// The categories a role names as it stands with the edits in hand (its default when none is in it): the
-// categories whose record says so, or for the one that is a setting, the setting's list.
+// The Line Items a role names as it stands with the edits in hand (its default when none is in it): the
+// Line Items whose record says so, or for the one that is a setting, the setting's list.
 function roleList(role: string): string[] {
   var named: string[];
   if (role.indexOf("setting:") === 0)
@@ -854,47 +863,47 @@ function roleList(role: string): string[] {
       })
       .filter(Boolean);
   else
-    named = ((editor && editor.categories) || [])
+    named = ((editor && editor.line_items) || [])
       .filter(function (c) {
-        return role === "offered" ? categoryRecord(c).offered === "yes" : countsAs(c).indexOf(role) >= 0;
+        return role === "offered" ? lineItemRecord(c).offered === "yes" : countsAs(c).indexOf(role) >= 0;
       })
       .map(function (c) {
-        return c.category;
+        return c.line_item;
       });
   if (named.length) return named;
   return role === "care" ? roleList("dcfsa") : (ROLE_DEFAULTS[role] || []).slice();
 }
 
-// Whether a role's list is the one in force by default: no category's record, and no setting, names any.
+// Whether a role's list is the one in force by default: no Line Item's record, and no setting, names any.
 function roleUnset(role: string): boolean {
   if (role === "offered") return false;
   if (role.indexOf("setting:") === 0) return !settingNow(role.slice(8)).trim();
-  return !((editor && editor.categories) || []).some(function (c) {
+  return !((editor && editor.line_items) || []).some(function (c) {
     return countsAs(c).indexOf(role) >= 0;
   });
 }
 
-function categoryRoles(panel: HTMLElement, c: Row, done: () => void) {
+function lineItemRoles(panel: HTMLElement, c: Row, done: () => void) {
   var box = section(
     panel,
     "What it counts as",
-    "Where the engine treats a category in a way of its own. Each is kept on the category's own record.",
+    "Where the engine treats a Line Item in a way of its own. Each is kept on the Line Item's own record.",
   );
   var form = el("form", null, "edit");
   var list = el("div", null, "role-list");
   var boxes: { key: string; words: string; input: HTMLInputElement; was: boolean }[] = [];
-  CATEGORY_ROLES.forEach(function (role) {
+  LINE_ITEM_ROLES.forEach(function (role) {
     var label = el("label");
     var input = document.createElement("input");
     input.type = "checkbox";
-    input.checked = roleList(role[0]).indexOf(c.category) >= 0;
+    input.checked = roleList(role[0]).indexOf(c.line_item) >= 0;
     label.appendChild(input);
     label.appendChild(el("span", role[1]));
     list.appendChild(label);
     boxes.push({ key: role[0], words: role[1], input: input, was: input.checked });
   });
   form.appendChild(list);
-  var note = changeNote(editTarget({ kind: "category", category: c.category }));
+  var note = changeNote(editTarget({ kind: "line_item", line_item: c.line_item }));
   if (note) form.appendChild(el("span", note, "tag warn"));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
@@ -910,36 +919,36 @@ function categoryRoles(panel: HTMLElement, c: Row, done: () => void) {
       error.textContent = "Nothing changed.";
       return;
     }
-    var all = (editor && editor.categories) || [];
+    var all = (editor && editor.line_items) || [];
     changed.forEach(function (b) {
-      var words = "category " + c.category + ": " + (b.input.checked ? "" : "no longer ") + lowerFirst(b.words);
+      var words = "Line Item " + c.line_item + ": " + (b.input.checked ? "" : "no longer ") + lowerFirst(b.words);
       var names = roleList(b.key).filter(function (n) {
-        return n !== c.category;
+        return n !== c.line_item;
       });
-      if (b.input.checked) names.push(c.category);
+      if (b.input.checked) names.push(c.line_item);
       if (b.key.indexOf("setting:") === 0) {
         stageSetting(b.key.slice(8), names.join(", "), words);
         return;
       }
       if (b.key === "offered") {
-        stageCategory(c, { offered: b.input.checked ? "yes" : "" }, words);
+        stageLineItem(c, { offered: b.input.checked ? "yes" : "" }, words);
         return;
       }
-      // a list at its default is in no category's record yet: the categories it stood at take it with this one,
+      // a list at its default is in no Line Item's record yet: the Line Items it stood at take it with this one,
       // so writing the first down changes nothing else
-      (roleUnset(b.key) ? names : [c.category]).forEach(function (name) {
+      (roleUnset(b.key) ? names : [c.line_item]).forEach(function (name) {
         var row = all.filter(function (x) {
-          return x.category === name;
+          return x.line_item === name;
         })[0];
         if (!row) return;
         var tags = countsAs(row).filter(function (t) {
           return t !== b.key;
         });
-        if (name !== c.category || b.input.checked) tags.push(b.key);
-        stageCategory(
+        if (name !== c.line_item || b.input.checked) tags.push(b.key);
+        stageLineItem(
           row,
           { counts_as: tags.join(", ") },
-          name === c.category ? words : "category " + name + ": " + lowerFirst(b.words),
+          name === c.line_item ? words : "Line Item " + name + ": " + lowerFirst(b.words),
         );
       });
     });
@@ -967,42 +976,42 @@ var WORD_KINDS: string[][] = [
   ["store", "A store's department", "an order's items are filed under it"],
 ];
 
-// The words of one source (bank, store) as they stand with the edits in hand: {the word: the category it means}.
-// Each is a record of its own (the ledger's category_words).
+// The words of one source (bank, store) as they stand with the edits in hand: {the word: the Line Item it means}.
+// Each is a record of its own (the ledger's line_item_words).
 function wordsNow(source: string): Record<string, string> {
   var out: Record<string, string> = {};
   var ids: Record<string, boolean> = {};
-  Object.keys((editor && editor.records && editor.records.category_word) || {}).forEach(function (id) {
+  Object.keys((editor && editor.records && editor.records.line_item_word) || {}).forEach(function (id) {
     ids[id] = true;
   });
   [staged, savedEdits].forEach(function (held) {
     Object.keys(held).forEach(function (t) {
-      if (t.indexOf("category_word|") === 0) ids[t.slice("category_word|".length)] = true;
+      if (t.indexOf("line_item_word|") === 0) ids[t.slice("line_item_word|".length)] = true;
     });
   });
   Object.keys(ids).forEach(function (id) {
     var at = id.indexOf("|");
     if (id.slice(0, at) !== source) return;
-    var now = recordNow("category_word", id);
-    if (now && now.category) out[id.slice(at + 1)] = now.category;
+    var now = recordNow("line_item_word", id);
+    if (now && now.line_item) out[id.slice(at + 1)] = now.line_item;
   });
   return out;
 }
 
-// What banks and stores call the category: a bank's own word for a line is a guess for Review, and a store's
-// department files an order's items. The household's own words, each kept as a record and shown on the category.
-function categoryWords(panel: HTMLElement, c: Row, done: () => void) {
+// What banks and stores call the Line Item: a bank's own word for a line is a guess for Review, and a store's
+// department files an order's items. The household's own words, each kept as a record and shown on the Line Item.
+function lineItemWords(panel: HTMLElement, c: Row, done: () => void) {
   var box = section(
     panel,
     "What banks and stores call it",
-    "A bank's download may carry its own word for a line: that word is a guess for Review, never a decision. A store's order " +
-      "history names a department for each item: the item is filed under the category that department means.",
+    "A bank's download may carry its own word for a Transaction: that word is a guess for Review, never a decision. A store's order " +
+      "history names a department for each item: the item is filed under the Line Item that department means.",
   );
   WORD_KINDS.forEach(function (kind) {
     var words = wordsNow(kind[0]);
     var mine = Object.keys(words)
       .filter(function (k) {
-        return words[k] === c.category;
+        return words[k] === c.line_item;
       })
       .sort();
     if (!mine.length) return;
@@ -1016,10 +1025,10 @@ function categoryWords(panel: HTMLElement, c: Row, done: () => void) {
         "",
         function () {
           stageRecord(
-            "category_word",
+            "line_item_word",
             { source: kind[0], word: k },
             {},
-            lowerFirst(kind[1]) + " " + word + ": no longer " + c.category,
+            lowerFirst(kind[1]) + " " + word + ": no longer " + c.line_item,
             true,
           );
           done();
@@ -1062,19 +1071,19 @@ function categoryWords(panel: HTMLElement, c: Row, done: () => void) {
       return;
     }
     var all = wordsNow(kindPick.value);
-    if (all[key] === c.category) {
-      error.textContent = "It already means " + pretty(c.category) + ".";
+    if (all[key] === c.line_item) {
+      error.textContent = "It already means " + pretty(c.line_item) + ".";
       return;
     }
     stageRecord(
-      "category_word",
+      "line_item_word",
       { source: kindPick.value, word: key },
-      { category: c.category },
+      { line_item: c.line_item },
       lowerFirst(labels[kindPick.value]) +
         " " +
         key.replace(/_/g, " ") +
         ": " +
-        c.category +
+        c.line_item +
         (all[key] ? " (it meant " + all[key] + ")" : ""),
     );
     done();

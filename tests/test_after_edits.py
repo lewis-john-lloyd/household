@@ -51,7 +51,7 @@ def _more(df, name, rows):
 # ---- medical ----
 
 
-def _line(txn, date, amount, category="medical", payee="QUILL & INK", splits=""):
+def _line(txn, date, amount, line_item="medical", payee="QUILL & INK", splits=""):
     return {
         "txn_id": txn,
         "date": date,
@@ -59,7 +59,7 @@ def _line(txn, date, amount, category="medical", payee="QUILL & INK", splits="")
         "amount": amount,
         "payee_raw": payee,
         "payee_text": payee,
-        "category": category,
+        "line_item": line_item,
         "splits": splits,
     }
 
@@ -106,7 +106,7 @@ MEDICAL_EDITS = [
     {"kind": "medical_line", "txn_id": "m4", "status": "open"},  # not claimed from the FSA after all
     {"kind": "parameter", "key": "hsa_established", "value": "2000-01-01", "was": {"value": "2000-06-01"}},
     {"kind": "parameter", "key": "out_of_pocket_max", "value": "300", "was": {"value": "200"}},
-    {"kind": "line", "txn_id": "m6", "field": "category", "value": "food"},  # not medical after all
+    {"kind": "line", "txn_id": "m6", "field": "line_item", "value": "food"},  # not medical after all
     {"kind": "medical_line", "txn_id": "m10", "status": "open", "service_date": "2001-01-05"},
 ]
 
@@ -130,8 +130,8 @@ def medical_case():
     before = _medical_tabs(books, stands, papers, _params(MEDICAL_SET), facts)
     rows = _written(MEDICAL_EDITS)
     settings = MEDICAL_SET | {r["key"]: r["value"] for r in rows.get("parameters", [])}
-    moved = {r["txn_id"]: r["value"] for r in rows.get("txn_corrections", []) if r["field"] == "category"}
-    after_books = books.assign(category=[moved.get(t, c) for t, c in zip(books["txn_id"], books["category"])])
+    moved = {r["txn_id"]: r["value"] for r in rows.get("txn_corrections", []) if r["field"] == "line_item"}
+    after_books = books.assign(line_item=[moved.get(t, c) for t, c in zip(books["txn_id"], books["line_item"])])
     after = _medical_tabs(
         after_books,
         _more(stands, "medical_lines", rows),
@@ -277,9 +277,9 @@ EVENTS = [
 ]
 EVENT_LINES = pd.DataFrame(
     [
-        {"txn_id": "t1", "amount": -60.0, "category": "kids", "type": "hobby", "event": "lake"},
-        {"txn_id": "t2", "amount": -20.0, "category": "household", "type": "household", "event": "lake"},
-        {"txn_id": "t3", "amount": -10.0, "category": "family", "type": "hobby", "event": "fair"},
+        {"txn_id": "t1", "amount": -60.0, "line_item": "kids", "type": "hobby", "event": "lake"},
+        {"txn_id": "t2", "amount": -20.0, "line_item": "household", "type": "household", "event": "lake"},
+        {"txn_id": "t3", "amount": -10.0, "line_item": "family", "type": "hobby", "event": "fair"},
     ]
 )
 EVENT_EDITS = [
@@ -307,14 +307,14 @@ def events_case():
 MERCHANT_SAID = [
     {
         "proposal_key": "payee:ACME GROCER",
-        "kind": "category",
+        "kind": "line_item",
         "decided_at": "2000-12-01T00:00:00",
         "decision": "approve",
         "note": "food",
     },
     {
         "proposal_key": "payee:QUILL & INK",
-        "kind": "category",
+        "kind": "line_item",
         "decided_at": "2000-12-01T00:00:00",
         "decision": "approve",
         "note": "hobby",
@@ -322,10 +322,10 @@ MERCHANT_SAID = [
 ]
 MERCHANT_EDITS = [
     {"kind": "merchant", "key": "ACME GROCER", "answer": "ask"},  # asked line by line from here
-    {"kind": "merchant", "key": "QUILL & INK", "answer": "every", "category": "gifts"},
+    {"kind": "merchant", "key": "QUILL & INK", "answer": "every", "line_item": "gifts"},
     {"kind": "owner", "key": "quill & ink", "owner": "Kids"},
     {"kind": "merchant_type", "key": "ACME GROCER", "type": "food"},
-    {"kind": "payee", "key": "PAGE TURNER BOOKS", "category": "media"},  # a merchant with no line yet
+    {"kind": "payee", "key": "PAGE TURNER BOOKS", "line_item": "media"},  # a merchant with no line yet
 ]
 
 

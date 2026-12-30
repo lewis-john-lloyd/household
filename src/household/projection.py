@@ -68,16 +68,16 @@ def remaining_pay_dates(last, year):
 def _select(rows, kind, names=None, contains=None):
     sel = rows[rows["kind"] == kind]
     if names is not None:
-        sel = sel[sel["line_item"].isin(names)]
+        sel = sel[sel["stub_line"].isin(names)]
     if contains is not None and len(sel):
-        sel = sel[sel["line_item"].map(contains).astype(bool)]
+        sel = sel[sel["stub_line"].map(contains).astype(bool)]
     return sel
 
 
 def _ytd(rows, kind, names=None, contains=None):
     """Largest year-to-date figure per matching line item, summed (YTD only grows)."""
     sel = _select(rows, kind, names, contains)
-    return float(_num(sel["ytd_amount"]).groupby(sel["line_item"]).max().sum()) if len(sel) else 0.0
+    return float(_num(sel["ytd_amount"]).groupby(sel["stub_line"]).max().sum()) if len(sel) else 0.0
 
 
 def _current(rows, kind, names=None, contains=None):

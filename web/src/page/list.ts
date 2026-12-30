@@ -240,9 +240,9 @@ function listField<T>(fields: ListField<T>[], key: string): ListField<T> | null 
   );
 }
 
-/** A field whose values are categories or groups, shown as the pages name them. */
+/** A field whose values are Line Items or Groups, shown as the pages name them. */
 function listNamed(f: SearchBarField) {
-  return f.key === "guess" || f.key === "category" || f.key === "group";
+  return f.key === "guess" || f.key === "line_item" || f.key === "group";
 }
 
 /** What a list's bar holds: its filters, the field it is grouped by, and what is being typed. */
@@ -267,7 +267,7 @@ function listBar<T>(
   var bar = queryBar(parent, {
     menuId: "list-menu",
     ariaLabel: "Find in the list",
-    empty: "Find: a word, or a field such as " + fields[0].label.toLowerCase(),
+    empty: "Find: a word, or a field such as " + midSentence(fields[0].label),
     fields: fields,
     named: fields.filter(listNamed).map(function (f) {
       return f.key;
@@ -325,7 +325,7 @@ function listBar<T>(
       });
       if (q.groupBy)
         shown.push({
-          text: "Grouped by " + (listField(fields, q.groupBy) || { label: q.groupBy }).label.toLowerCase(),
+          text: "Grouped by " + midSentence((listField(fields, q.groupBy) || { label: q.groupBy }).label),
           value: "",
           cls: "group",
           remove: function () {
@@ -467,7 +467,7 @@ function masterDetail<T>(body: HTMLElement, opts: MasterDetail<T>) {
         var choice = (grouped!.choices || []).filter(function (c) {
           return c[0] === k;
         })[0];
-        var said = k ? (choice ? choice[1] : isNamed(grouped!) ? pretty(k) : k) : "No " + grouped!.label.toLowerCase();
+        var said = k ? (choice ? choice[1] : isNamed(grouped!) ? pretty(k) : k) : "No " + midSentence(grouped!.label);
         names[k] = said + ": " + counting(tally[k][0]) + (amountField ? ", " + cents.format(tally[k][1]) : "");
       });
       order = rows.slice().sort(function (a, b) {

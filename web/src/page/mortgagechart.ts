@@ -1,6 +1,6 @@
 // Home, Mortgage: each month's payment in its parts from the first payment to payoff (mortgage_parts), stacked:
 // the loan's principal and interest below, the escrow's parts (mortgage insurance, property tax, insurance, as
-// the loan's parts name them) above. Each part, or a whole group, is shown or hidden from the
+// the loan's parts name them) above. Each part, or a whole Group, is shown or hidden from the
 // picks above the chart, kept for the page's life; the pointer reads any month.
 
 var mortgageHidden: Record<string, boolean> = {}; // parts hidden ("<loan>|<part>")
@@ -41,7 +41,7 @@ function mortgageChart(box: HTMLElement, d: HomePage, loan: string, redraw: () =
     return !mortgageHidden[key(o.part)];
   });
 
-  // the picks: a group's name shows or hides all of it, a part's itself
+  // the picks: a Group's name shows or hides all of it, a part's itself
   var picks = el("div", null, "mortgage-picks");
   [
     ["loan", "Loan"],

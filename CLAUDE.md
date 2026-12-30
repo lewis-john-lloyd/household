@@ -6,12 +6,12 @@ names, addresses, employers, Drive or Sheet IDs. Fixtures and examples are made 
 ## Made-up vocabulary
 
 Examples, tests, docstrings and commit messages use only these, even when the example is about the
-household's real situation. Never copy a name, category, merchant or amount from the ledger, a report, a
+household's real situation. Never copy a name, Line Item, merchant or amount from the ledger, a report, a
 PDF, a log or the conversation.
 
 - People: `alex`, `sam` (and `partner`).
-- Categories: the generic ones (`food`, `household`, `media`, `petrol`, `family`, `misc`, `transfer`) and
-  `kids`, `hobby`, `gifts`. Never a category named for a person, and never the household's own category
+- Line Items: the generic ones (`food`, `household`, `media`, `petrol`, `family`, `misc`, `transfer`) and
+  `kids`, `hobby`, `gifts`. Never a Line Item named for a person, and never the household's own Line Item
   list.
 - Employers and merchants: `Acme Widgets`, `ACME GROCER`, `BLUE PUMP FUEL`, `PAGE TURNER BOOKS`,
   `QUILL & INK`, `WILLOW ST`.
@@ -28,8 +28,8 @@ PDF, a log or the conversation.
    - read the ledger's tabs that hold the household's money through the Sheets connector into JSON files
      (the shape the connector returns, `{"values": [...]}`), outside the repo: `paystubs`, `transactions`,
      `budget_rules`, `comp_events`, `loans`, `loan_facts`, `properties`, `property_taxes`,
-     `property_values`, `improvements`, `project_documents`, `return_facts`, and `categories`;
-   - `python tools/denylist.py --words push-denylist-words.txt --categories categories.json paystubs.json transactions.json budget_rules.json ... > ~/.config/household/denylist.txt`.
+     `property_values`, `improvements`, `project_documents`, `return_facts`, and `line_items`;
+   - `python tools/denylist.py --words push-denylist-words.txt --line-items line_items.json paystubs.json transactions.json budget_rules.json ... > ~/.config/household/denylist.txt`.
    The denylist can't hold amounts under 100 (made-up values collide with them), so never copy a figure
    from the ledger, a report or the conversation into the repo, even a small one.
 3. When the push guard reports a household value, change the value to a made-up one and amend the commit.

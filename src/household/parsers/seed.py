@@ -1,6 +1,6 @@
 """Seed files: a CSV whose header is exactly the columns of one seedable ledger table.
 
-The accounts, the category set, the aliases that map old category names onto
+The accounts, the Line Item set, the aliases that map old Line Item names onto
 it, the payee rules, household parameters, loans and the history of pay changes, homes, their values and
 improvements, allocation targets, securities and stock splits are short lists a person
 decides once and edits rarely, so they arrive as a file in the inbox like
@@ -22,8 +22,8 @@ from .. import schema
 NAME = "seed"
 SEEDABLE = (
     "accounts",
-    "categories",
-    "category_aliases",
+    "line_items",
+    "line_item_aliases",
     "payee_rules",
     "parameters",
     "budget_rules",
@@ -62,12 +62,21 @@ KEYS = {
 
 
 # columns a table gained at its end since seed files for it were first written: a seed may leave them out
-LATER_COLUMNS = {"improvements": 1, "accounts": 3, "categories": 3, "securities": 1, "people": 1}
+LATER_COLUMNS = {"improvements": 1, "accounts": 3, "line_items": 3, "securities": 1, "people": 1}
+
+
+# a seed file written before 0.82.0 heads the Line Item's column `line_item`: it is read as the column of now
+OLD_HEADS = {"category": "line_item"}
+
+
+def _header(text):
+    """A seed's header as the names of now, whichever it was written in (OLD_HEADS)."""
+    first = text.lstrip("\ufeff").splitlines()[0] if text.strip() else ""
+    return tuple(OLD_HEADS.get(c.strip(), c.strip()) for c in first.split(","))
 
 
 def _table(text):
-    first = text.lstrip("\ufeff").splitlines()[0] if text.strip() else ""
-    header = tuple(c.strip() for c in first.split(","))
+    header = _header(text)
     for t in TABLES.values():
         if header == t.columns or header in [t.columns[:-n] for n in range(1, LATER_COLUMNS.get(t.name, 0) + 1)]:
             return t
@@ -81,6 +90,7 @@ def sniff(text: str) -> bool:
 def parse(text: str) -> Result:
     table = _table(text)
     df = pd.DataFrame(list(csv.DictReader(io.StringIO(text.lstrip("﻿")))), dtype=str).fillna("")
+    df = df.rename(columns={c: OLD_HEADS.get(str(c).strip(), c) for c in df.columns})  # a seed from before
     df = df.apply(lambda c: c.str.strip())
     carried = schema.CARRIED.get(table.name, ([], ()))[1]  # left out, these keep what the ledger has (inbox)
     for column in table.columns:  # a column the table gained later, left out of an older seed
@@ -103,10 +113,10 @@ def parse(text: str) -> Result:
                 re.compile(pattern)
             except re.error as e:
                 raise ParseError(f"{NAME}: payee_rules pattern {pattern!r}: {e}") from e
-    if table.name == "category_aliases":
-        blank = df[df["category"] == ""]
+    if table.name == "line_item_aliases":
+        blank = df[df["line_item"] == ""]
         if not blank.empty:
-            raise ParseError(f"{NAME}: alias with no category: {list(blank['alias'])}")
+            raise ParseError(f"{NAME}: alias with no Line Item: {list(blank['alias'])}")
     return Result(
         kind=f"{table.name}_seed",
         parser=NAME,

@@ -1,15 +1,15 @@
 // Where the money went, Over time: what was spent each month (daily_actuals, never what was budgeted), stacked by
-// group or by a group's categories, in dollars or as each month's share, with one-offs left out on request. The
+// Group or by a Group's Line Items, in dollars or as each month's share, with one-offs left out on request. The
 // book is the Budget page's (getBudgetBook, read once a visit and shared), shaped here by spendingOverTime
-// in budgetview.ts. Up to eight groups or categories are drawn, each keeping its color while it stays chosen; the
+// in budgetview.ts. Up to eight Groups or Line Items are drawn, each keeping its color while it stays chosen; the
 // rest fold into Other, so a month's bar is always all of its spending.
 
 var SPEND_MAX = 8; // --series-1 to --series-8
 var SPEND_DEFAULT = 6;
 var spend = {
   percent: false,
-  by: "group" as "group" | "category" | "type", // type: what was bought, whatever line item paid
-  group: "", // with categories: the group they are drawn from, or all of them
+  by: "group" as "group" | "line_item" | "type", // type: what was bought, whatever line item paid
+  group: "", // with Line Items: the Group they are drawn from, or all of them
   range: { unit: "years", years: 2, days: 0, end: "today" } as SearchRange, // the months drawn: two years to start
   withoutOneOffs: false,
   picked: {} as Record<string, Record<string, number>>, // per level and group: key -> its color slot
@@ -49,7 +49,7 @@ function drawSpendOverTime() {
     from: months.from,
     to: months.to,
     withoutOneOffs: spend.withoutOneOffs,
-    group: spend.by === "category" ? spend.group || undefined : undefined,
+    group: spend.by === "line_item" ? spend.group || undefined : undefined,
   });
   box.appendChild(spendToolbar(book));
   if (!data.months.length) {
@@ -57,7 +57,7 @@ function drawSpendOverTime() {
     return;
   }
   // the chosen keys keep their color slot; a first look picks the most spent
-  var context = spend.by + "|" + (spend.by === "category" ? spend.group : "");
+  var context = spend.by + "|" + (spend.by === "line_item" ? spend.group : "");
   var picked = (spend.picked[context] = spend.picked[context] || {});
   Object.keys(picked).forEach(function (k) {
     if (data.keys.indexOf(k) < 0) delete picked[k];
@@ -118,12 +118,12 @@ function drawSpendOverTime() {
   cols.appendChild(main);
   var level =
     spend.by === "type"
-      ? "type (what was bought, whatever line item paid)"
+      ? "type (what was bought, whatever Line Item paid)"
       : spend.by === "group"
         ? "group"
         : spend.group
-          ? pretty(spend.group) + "'s categories"
-          : "category";
+          ? pretty(spend.group) + "'s Line Items"
+          : "line_item";
   main.appendChild(el("h3", "Spent each month, by " + level + (spend.percent ? ", as a share" : "")));
   var range =
     data.months[0] === data.months[data.months.length - 1]
@@ -134,14 +134,14 @@ function drawSpendOverTime() {
       "p",
       "What was spent, not what was budgeted, " +
         range +
-        (spend.withoutOneOffs ? ", without lines marked one-off" : "") +
+        (spend.withoutOneOffs ? ", without Transactions marked one-off" : "") +
         ". " +
         (anyBack
           ? spend.percent
             ? "Shares are of what was spent; money back is left out of them. "
             : "A month's total is what was spent less what came back, which is drawn under the line. "
           : "") +
-        (spend.by === "group" ? "Choose a group's bar to see its categories." : "Choose a bar to see its lines.") +
+        (spend.by === "group" ? "Choose a Group's bar to see its Line Items." : "Choose a bar to see its Transactions.") +
         (book.oneOffs === undefined ? " One-offs can be left out after the next run." : ""),
       "support",
     ),
@@ -157,7 +157,7 @@ function drawSpendOverTime() {
     spendBars(data, stack, valueOf, belowOf, colorOf, nameOf, function (k, month) {
       if (k === "") return;
       if (spend.by === "group") {
-        spend.by = "category";
+        spend.by = "line_item";
         spend.group = k;
         drawSpendOverTime();
         return;
@@ -204,15 +204,15 @@ function spendToolbar(book: BudgetBook) {
     "Stack by",
     [
       ["group", "Groups"],
-      ["category", "Categories"],
+      ["line_item", "Line Items"],
       ["type", "Types"],
     ],
     spend.by,
     function (v) {
-      spend.by = v as "group" | "category" | "type";
+      spend.by = v as "group" | "line_item" | "type";
     },
   );
-  if (spend.by === "category") {
+  if (spend.by === "line_item") {
     var groups = Object.keys(book.groups)
       .map(function (c) {
         return book.groups[c];
@@ -221,12 +221,12 @@ function spendToolbar(book: BudgetBook) {
         return all.indexOf(g) === i;
       })
       .sort();
-    var names: Record<string, string> = { "": "All groups" };
+    var names: Record<string, string> = { "": "All Groups" };
     groups.forEach(function (g) {
       names[g] = pretty(g);
     });
     var which = choice([""].concat(groups), spend.group, names);
-    which.setAttribute("aria-label", "Which group's categories");
+    which.setAttribute("aria-label", "Which Group's Line Items");
     which.onchange = function () {
       spend.group = which.value;
       drawSpendOverTime();
@@ -511,7 +511,7 @@ function spendTable(
 
 function spendPicker(data: SpendOverTime, picked: Record<string, number>, context: string) {
   var box = el("section", null, "panel over-picks");
-  box.appendChild(el("h3", spend.by === "group" ? "Groups" : spend.by === "type" ? "Types" : "Categories"));
+  box.appendChild(el("h3", spend.by === "group" ? "Groups" : spend.by === "type" ? "Types" : "Line Items"));
   box.appendChild(el("p", "Up to " + SPEND_MAX + " drawn; the rest are Other. Most spent first, over the range.", "support"));
   var inRange: Record<string, number> = {};
   data.keys.forEach(function (k) {
@@ -549,10 +549,10 @@ function spendPicker(data: SpendOverTime, picked: Record<string, number>, contex
       "text",
     ),
   );
-  if (spend.by === "category" && spend.group)
+  if (spend.by === "line_item" && spend.group)
     acts.appendChild(
       button(
-        "Back to groups",
+        "Back to Groups",
         function () {
           spend.by = "group";
           drawSpendOverTime();
@@ -565,7 +565,7 @@ function spendPicker(data: SpendOverTime, picked: Record<string, number>, contex
   list.setAttribute("role", "group");
   list.setAttribute(
     "aria-label",
-    spend.by === "group" ? "Groups drawn" : spend.by === "type" ? "Types drawn" : "Categories drawn",
+    spend.by === "group" ? "Groups drawn" : spend.by === "type" ? "Types drawn" : "Line Items drawn",
   );
   var count = Object.keys(picked).length;
   data.keys
@@ -605,17 +605,17 @@ function spendPicker(data: SpendOverTime, picked: Record<string, number>, contex
   return box;
 }
 
-// a category's lines in one month, as the Sankey's drawer shows them, with its budget a click on
-function openSpendLines(category: string, month: string, amount: number) {
+// a Line Item's lines in one month, as the Sankey's drawer shows them, with its budget a click on
+function openSpendLines(line_item: string, month: string, amount: number) {
   var days = periodDays(month);
   var byType = spend.by === "type"; // the lines of this type, whatever line item each is filed under
   var d = drawer(
-    pretty(category),
+    pretty(line_item),
     monthWords(month) +
       ": " +
       money.format(amount) +
       " spent" +
-      (byType ? ", whatever line item paid" : "") +
+      (byType ? ", whatever Line Item paid" : "") +
       (spend.withoutOneOffs ? ", one-offs left out." : "."),
   );
   if (!byType)
@@ -625,19 +625,19 @@ function openSpendLines(category: string, month: string, amount: number) {
         function () {
           closeDrawer();
           budget.tab = "lines";
-          budget.open = { category: category };
+          budget.open = { line_item: line_item };
           setView("budget");
         },
         "text",
       ),
     );
-  d.appendChild(searchLink(byType ? "type" : "category", category, days[0], days[1]));
+  d.appendChild(searchLink(byType ? "type" : "line_item", line_item, days[0], days[1]));
   var box = el("div", "Loading…", "drawer-section support");
   box.id = "spend-lines";
   d.appendChild(box);
   call(
     "getLines",
-    [days[0], days[1], byType ? [] : [category], [], byType ? [category] : []],
+    [days[0], days[1], byType ? [] : [line_item], [], byType ? [line_item] : []],
     function (list) {
       var draw = function () {
         box.textContent = "";

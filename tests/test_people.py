@@ -62,8 +62,8 @@ def test_what_cannot_be_used_is_said():
     assert problems(
         person("alex", "adult", line_items="hobby, media"), person("partner", "adult", line_items="hobby")
     ) == [
-        "Alex's line item media is not a category",
-        "Alex and Partner both have the line item hobby: it can be one person's",
+        "Alex's Line Item media is not a Line Item",
+        "Alex and Partner both have the Line Item hobby: it can be one person's",
     ]
 
 

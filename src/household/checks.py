@@ -21,7 +21,7 @@ balance_check  one row per stored balance (an OFX download's ledger balance,
                an account must imply the same opening; when one disagrees,
                transactions between them are missing or doubled.
 paychecks      each pay stub's net pay against the pay deposit it should be
-               (category pay, naming the stub's employer, same amount, posted
+               (Line Item pay, naming the stub's employer, same amount, posted
                PAY_WINDOW days around the pay date), one to one. A deposit
                with no stub is "missing stub: did you forget it?"; a stub with
                no deposit is "no deposit". Stubs are checked from the first
@@ -294,7 +294,7 @@ def net_pays(paystubs):
     s["pay_date"] = s["pay_date"].astype(str).str[:10]
     sign = s["kind"].map({"income": 1.0, "tax": -1.0, "pre_tax": -1.0, "post_tax": -1.0}).fillna(0.0)
     s["computed"] = s["amount"] * sign
-    s["stated"] = s["amount"].where((s["kind"] == "memo") & (s["line_item"].str.strip().str.lower() == "net pay"))
+    s["stated"] = s["amount"].where((s["kind"] == "memo") & (s["stub_line"].str.strip().str.lower() == "net pay"))
     keys = ["pay_date", "person", "employer", "stub_id"]
     out = s.groupby(keys, as_index=False).agg(computed=("computed", "sum"), stated=("stated", "max"))
     out["net"] = out["stated"].fillna(out["computed"]).round(2)
@@ -312,7 +312,7 @@ def paychecks(paystubs, categorized):
     txns["date"] = txns["date"].astype(str).str[:10]
     txns["amount"] = pd.to_numeric(txns["amount"], errors="coerce").round(2)
     first_day = txns.groupby("account_id")["date"].min().to_dict()
-    pay = txns[(txns["category"].astype(str).str.strip() == "pay") & (txns["amount"] > 0)]
+    pay = txns[(txns["line_item"].astype(str).str.strip() == "pay") & (txns["amount"] > 0)]
     upper = pay["payee_raw"].astype(str).str.upper()
     stubs["word"] = stubs["employer"].map(employer_word)
     out = []

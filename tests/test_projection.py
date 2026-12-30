@@ -37,7 +37,7 @@ def regular(pay_date, stub_id, gross=5_000.0, pretax=500.0, fit=None, k401=300.0
         ("Gross", "memo", gross, gross * n),
         ("FIT Taxable Wages", "memo", taxable, taxable * n),
     ]
-    return [{**common, "line_item": a, "kind": k, "amount": v, "ytd_amount": y} for a, k, v, y in items]
+    return [{**common, "stub_line": a, "kind": k, "amount": v, "ytd_amount": y} for a, k, v, y in items]
 
 
 def stubs_through(last_index):
@@ -109,7 +109,7 @@ def test_the_withholding_plan_gives_a_refund_no_balance_and_owing_for_each_retur
     assert federal["penalty_free"].all()  # a refund owes no penalty
     # stubs that under-withhold reach every target, and owing 2,000 is checked for the penalty
     under = stubs.copy()
-    fit = under["line_item"] == "Federal Income Tax"
+    fit = under["stub_line"] == "Federal Income Tax"
     under.loc[fit, "amount"] = under.loc[fit, "amount"] * 0.5
     under.loc[fit, "ytd_amount"] = under.loc[fit, "ytd_amount"] * 0.5
     short = projection.withholding_plan(2026, under, sales, facts, target=2000)
@@ -203,7 +203,7 @@ def test_the_mega_backdoor_row_says_whether_the_plan_converts_after_tax_money():
         rows.append(
             {
                 **stub,
-                "line_item": "401k After-Tax",
+                "stub_line": "401k After-Tax",
                 "kind": "post_tax",
                 "amount": 50.0,
                 "ytd_amount": 50.0 * int(stub["stub_id"]),
@@ -235,7 +235,7 @@ def test_a_limited_purpose_fsa_is_projected_against_the_health_fsa_limit():
         rows.append(
             {
                 **stub,
-                "line_item": "Ltd Purpose FSA",
+                "stub_line": "Ltd Purpose FSA",
                 "kind": "pre_tax",
                 "amount": 50.0,
                 "ytd_amount": 50.0 * int(stub["stub_id"]),
@@ -403,7 +403,7 @@ def vest_stub(pay_date, stub_id, base=5_000.0, rate=0.22):
         ("Gross", "memo", base),
         ("FIT Taxable Wages", "memo", base),
     ]
-    return [{**common, "line_item": a, "kind": k, "amount": v, "ytd_amount": v} for a, k, v in items]
+    return [{**common, "stub_line": a, "kind": k, "amount": v, "ytd_amount": v} for a, k, v in items]
 
 
 def test_the_plan_previews_a_new_vest_rate_and_extra_as_a_rerun_would_plan_them():
@@ -575,7 +575,7 @@ def supplemental_stub(pay_date, stub_id, base, rate, person="alex", employer="Ac
             **r,
             "person": person,
             "employer": employer,
-            "line_item": item if r["line_item"] == "RSU Vest" else r["line_item"],
+            "stub_line": item if r["stub_line"] == "RSU Vest" else r["stub_line"],
         }
         for r in rows
     ]

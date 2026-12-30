@@ -351,7 +351,7 @@ def test_the_match_is_read_from_the_latest_paycheck_that_deferred_anything():
         stub = regular(day, str(n), k401=300.0 if deferring else 0.0, pretax=500.0 if deferring else 200.0)
         if deferring:
             stub.append(
-                {**stub[0], "line_item": "401k Match", "kind": "employer", "amount": 150.0, "ytd_amount": 150.0 * n}
+                {**stub[0], "stub_line": "401k Match", "kind": "employer", "amount": 150.0, "ytd_amount": 150.0 * n}
             )
         rows += stub
     stubs = pd.DataFrame(rows)

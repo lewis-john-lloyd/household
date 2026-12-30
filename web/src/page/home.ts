@@ -472,7 +472,7 @@ function improvementForm(h: Home, names: string[], start: Record<string, string>
   var receipt = projectField(
     form,
     "Receipt",
-    textInput(start.receipt || "", "", "a link, or the paying line's transaction id"),
+    textInput(start.receipt || "", "", "a link, or the paying Transaction's id"),
   ) as HTMLInputElement;
   var said = el("p", null, "support");
   var creditShown = function () {

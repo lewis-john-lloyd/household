@@ -4,7 +4,7 @@ Categorization says what a line is: a meal out, a pair of shoes, groceries, a mo
 that is also the budget line that pays for it. For some it is not: a meal, a hotel night or a shirt belongs
 to whoever it was for, and what it was is only its type. Those are the owned types, the household's
 types that ask (the ledger's types records, read here as owned_types) from the day in owned_from. A line of one keeps its type and takes its owner as its
-category, the budget line item, so everything downstream (budgets, flows, the spending chart) counts it where
+Line Item, the budget line item, so everything downstream (budgets, flows, the spending chart) counts it where
 it belongs and can still be asked what was bought.
 
 Who owns a line, the first that answers:
@@ -19,7 +19,7 @@ says otherwise. A split line's parts are each a type: its owned parts take the l
 what they are, and a part written type@owner ("hobby@kids 20") names its own. The parts stay in one order
 in two columns, splits by line item and type_splits by type.
 
-A category named in retired_categories is no longer used: from its day a line decided into one is asked about
+A Line Item named in retired_categories is no longer used: from its day a line decided into one is asked about
 again, since what it was called said where it was bought and not what. Its day is its own when the setting
 gives one ("name@2026-01-01") and the household's cutover day (owned_from) otherwise.
 
@@ -51,7 +51,7 @@ def names(text):
 
 
 def ended(household):
-    """{category: day} for each category no longer used: the day written with it in retired_categories
+    """{line_item: day} for each Line Item no longer used: the day written with it in retired_categories
     ("name@YYYY-MM-DD"), else the household's cutover day (owned_from), "" when it has neither."""
     household = household or {}
     cutover = str(household.get(OWNED_FROM, "") or "").strip()[:10]
@@ -108,8 +108,8 @@ def _parts(text):
 
 
 def retire(categorized, days):
-    """Lines decided into a category that is no longer used are asked about again, from the day it ended
-    (days: ended()): by merchant where the line names one, else each on its own. A category with no day has not
+    """Lines decided into a Line Item that is no longer used are asked about again, from the day it ended
+    (days: ended()): by merchant where the line names one, else each on its own. A Line Item with no day has not
     ended yet."""
     days = {name: day for name, day in (days or {}).items() if day}
     if not days or categorized.empty:
@@ -118,12 +118,12 @@ def retire(categorized, days):
     retired = set(days)
     day = out["date"].astype(str).str[:10]
     live = out["era"] != "legacy"
-    # a line is past a category's end when it is dated on or after that category's own day
+    # a line is past a Line Item's end when it is dated on or after that Line Item's own day
     past = lambda names: (day >= names.map(days).fillna("9999")) & live  # noqa: E731
     out.loc[past(out["guess"]) & (out["status"] != "decided"), "guess"] = ""
-    again = (out["status"] == "decided") & (out["splits"] == "") & past(out["category"])
+    again = (out["status"] == "decided") & (out["splits"] == "") & past(out["line_item"])
     if again.any():
-        was = out.loc[again, "category"]
+        was = out.loc[again, "line_item"]
         out.loc[again, "decided_by"] = was + " is no longer used"
         out.loc[again, "status"] = "open"
         out.loc[again, "ask"] = ["payee" if str(k) else "line" for k in out.loc[again, "key"]]
@@ -141,18 +141,18 @@ def retire(categorized, days):
     return out
 
 
-def apply(categorized, decided, household, categories=None):
-    """categorized with each line's type, its line item as category, and how its owner was found.
+def apply(categorized, decided, household, line_items=None):
+    """categorized with each line's type, its line item as Line Item, and how its owner was found.
 
     Adds type (what was bought; a split line's biggest part), type_splits (a split line's parts by type, in
     the order of splits) and owner_by ("" for a line that is its own line item, else you, merchant, default
     or ask). owner and event, a person's answers for the line, come with the transactions.
 
-    categories, when given, are the categories in force: an answer that names anything a line can't be given
-    to (may_own: a category since removed, retired, or made an owned type) is passed over as if it had not
+    Line Items, when given, are the Line Items in force: an answer that names anything a line can't be given
+    to (may_own: a Line Item since removed, retired, or made an owned type) is passed over as if it had not
     been given, so the line falls to the next answer or is asked about again, and problems() says so."""
     cfg = settings(household)
-    valid = None if categories is None else may_own(categories, household)
+    valid = None if line_items is None else may_own(line_items, household)
 
     def ok(owner):
         return bool(owner) and (valid is None or owner in valid)
@@ -161,7 +161,7 @@ def apply(categorized, decided, household, categories=None):
     for column in ("owner", "event"):
         out[column] = out[column].astype(str).str.strip().replace("nan", "") if column in out else ""
     out["owner"] = out["owner"].str.lower()
-    out["type"] = out["category"]
+    out["type"] = out["line_item"]
     out["type_splits"] = out["splits"]
     out["owner_by"] = ""
     if out.empty:
@@ -175,7 +175,7 @@ def apply(categorized, decided, household, categories=None):
     for i in out.index[decided_rows]:
         split, mine = out.at[i, "splits"], out.at[i, "owner"]
         mine = mine if ok(mine) else ""
-        parts = _parts(split) if split else [(out.at[i, "category"], "", 0.0)]
+        parts = _parts(split) if split else [(out.at[i, "line_item"], "", 0.0)]
         parts = [(kind, own if ok(own) else "", v) for kind, own, v in parts]
         late = bool(since) and bool(recent[i])
         wants = [kind in owned and late and not own for kind, own, _ in parts]  # parts with no owner of their own
@@ -200,28 +200,30 @@ def apply(categorized, decided, household, categories=None):
             out.at[i, "splits"] = "; ".join(f"{item} {v:.2f}" for item, (_, _, v) in zip(items, parts))
             out.at[i, "type_splits"] = "; ".join(f"{kind} {v:.2f}" for kind, _, v in parts)
             biggest = max(range(len(parts)), key=lambda n: abs(parts[n][2]))
-            out.at[i, "category"], out.at[i, "type"] = items[biggest], parts[biggest][0]
+            out.at[i, "line_item"], out.at[i, "type"] = items[biggest], parts[biggest][0]
         elif owner:
-            out.at[i, "category"] = owner
+            out.at[i, "line_item"] = owner
     return out
 
 
-def problems(effective, decided, household, categories, events):
+def problems(effective, decided, household, line_items, events):
     """What in the owners' settings, records and answers can't be used, in words, one per problem: one that names
-    a category the ledger doesn't have, an owner that is not a line item a line can be given to, and a tag
+    a Line Item the ledger doesn't have, an owner that is not a line item a line can be given to, and a tag
     that names no event. Each is passed over (apply), never guessed at, so each is said."""
     cfg, out = settings(household), []
-    known = {str(c).strip() for c in categories}
-    valid = may_own(categories, household)
+    known = {str(c).strip() for c in line_items}
+    valid = may_own(line_items, household)
     listed = names((household or {}).get(OWNERS))
     for key, named in ((OWNED_TYPES, cfg["owned"]), (RETIRED, cfg["retired"]), (OWNERS, listed)):
         missing = sorted(named - known)
         if missing:
             out.append(
-                f"{key} names {', '.join(missing)}, not a category in the ledger: it does nothing until it is one"
+                f"{key} names {', '.join(missing)}, not a Line Item in the ledger: it does nothing until it is one"
             )
     if cfg["owned"] and not cfg["since"]:
-        out.append(f"{OWNED_TYPES} is set and {OWNED_FROM} is not: no line is filed under who it was for until it is")
+        out.append(
+            f"{OWNED_TYPES} is set and {OWNED_FROM} is not: no Transaction is filed under who it was for until it is"
+        )
     undated = sorted(name for name, day in cfg["ended"].items() if not day)
     if undated:
         out.append(
@@ -230,16 +232,16 @@ def problems(effective, decided, household, categories, events):
         )
     if cfg["default"] and cfg["default"] not in valid:
         out.append(
-            f"{DEFAULT_OWNER} is {cfg['default']}, which a line can't be given to: lines with no owner are asked about"
+            f"{DEFAULT_OWNER} is {cfg['default']}, which a Transaction can't be given to: Transactions with no owner are asked about"
         )
     unusable = sorted(listed & known - valid)
     if unusable:
-        out.append(f"{OWNERS} names {', '.join(unusable)}, which a line can't be given to")
+        out.append(f"{OWNERS} names {', '.join(unusable)}, which a Transaction can't be given to")
     merchants = sorted(k for k, v in answers(decided).items() if v not in valid)
     if merchants:
         out.append(
-            f"{len(merchants)} merchants' standing owners are no longer line items a line can be given to, "
-            f"so their lines are asked about again: {', '.join(merchants[:5])}"
+            f"{len(merchants)} merchants' standing owners are no longer Line Items a Transaction can be given to, "
+            f"so their Transactions are asked about again: {', '.join(merchants[:5])}"
             + (", ..." if len(merchants) > 5 else "")
         )
     if effective is not None and len(effective):
@@ -260,7 +262,7 @@ def problems(effective, decided, household, categories, events):
         )
         if lost or parts:
             out.append(
-                f"{lost} lines and {parts} splits name an owner that is no longer a line item a line can be given to: "
+                f"{lost} Transactions and {parts} splits name an owner that is no longer a Line Item a Transaction can be given to: "
                 "each is treated as having none"
             )
         event = text("event")
@@ -268,7 +270,7 @@ def problems(effective, decided, household, categories, events):
         dangling = event[(event != "") & ~event.isin(standing)]
         if len(dangling):
             out.append(
-                f"{len(dangling)} lines are tagged with an event that is not in the list "
+                f"{len(dangling)} Transactions are tagged with an event that is not in the list "
                 f"({', '.join(sorted(set(dangling))[:5])}): the tag counts toward nothing until the event is added again"
             )
     return out
@@ -354,7 +356,7 @@ def harvest(review, owners, now):
         key = str(r.get("key", "")).strip()
         key = key[len(WHO) :] if key.startswith(WHO) else key
         if answer not in owners or not key:
-            left.append({**r, "note": f"not a line item to give it to: {answer}" if key else "no key"})
+            left.append({**r, "note": f"not a Line Item to give it to: {answer}" if key else "no key"})
         elif r.get("kind") == ASK_LINE:
             corrected.append(
                 {
@@ -375,22 +377,22 @@ def harvest(review, owners, now):
     )
 
 
-def may_own(categories, household):
-    """The categories a line may be given to: every one but the owned types and the ones no longer used."""
+def may_own(line_items, household):
+    """The Line Items a line may be given to: every one but the owned types and the ones no longer used."""
     cfg = settings(household)
-    return {str(c).strip() for c in categories} - cfg["owned"] - cfg["retired"] - {"", "transfer"}
+    return {str(c).strip() for c in line_items} - cfg["owned"] - cfg["retired"] - {"", "transfer"}
 
 
 def rules_into_retired(rules, household, today):
-    """[(pattern, category)] for each payee rule in force that files lines under a category no longer used:
+    """[(pattern, line_item)] for each payee rule in force that files lines under a Line Item no longer used:
     its lines would be asked about every time until the rule names what they are."""
     retired = settings(household)["retired"]
     if not retired or rules is None or rules.empty:
         return []
     r = rules[rules["effective"].astype(str).str[:10] <= str(today)[:10]]
     r = r.sort_values("effective", kind="stable").drop_duplicates("pattern", keep="last")
-    hit = r[r["category"].astype(str).str.strip().isin(retired)]
-    return sorted(zip(hit["pattern"].astype(str), hit["category"].astype(str).str.strip()))
+    hit = r[r["line_item"].astype(str).str.strip().isin(retired)]
+    return sorted(zip(hit["pattern"].astype(str), hit["line_item"].astype(str).str.strip()))
 
 
 def decision(key, owner, at):
@@ -427,7 +429,7 @@ def event_totals(rows, events):
                 "lines": int(mine["txn_id"].nunique()),
                 "total": round(float(spent.loc[mine.index].sum()), 2),
                 "by_type": by("type"),
-                "by_line_item": by("category"),
+                "by_line_item": by("line_item"),
             }
         )
     return pd.DataFrame(out, columns=EVENT_COLUMNS + ["lines", "total", "by_type", "by_line_item"])

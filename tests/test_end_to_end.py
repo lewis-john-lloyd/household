@@ -63,10 +63,10 @@ def test_the_inbox_reaches_every_page(session):  # noqa: F811
 
     # every line from the bank download, categorized by the payee rules
     assert len(p["transactions"]) == 4
-    assert {t["category"] for t in p["transactions"]} >= {"food", "hobby", "pay"}
+    assert {t["line_item"] for t in p["transactions"]} >= {"food", "hobby", "pay"}
 
     # Budget: the food line from the seed
-    assert any(t["category"] == "food" and t["target"] == 90 for t in p["budget"]["targets"])
+    assert any(t["line_item"] == "food" and t["target"] == 90 for t in p["budget"]["targets"])
 
     # Investments: the positions, the IRA's activity, and a value today
     inv = p["investments"]

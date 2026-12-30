@@ -46,14 +46,14 @@ ACCOUNTS = pd.DataFrame(
 )
 
 
-def txn(i, date, account, amount, payee="SHOP", category="household", key=None, era="ledger"):
+def txn(i, date, account, amount, payee="SHOP", line_item="household", key=None, era="ledger"):
     return {
         "txn_id": f"t{i}",
         "date": date,
         "account_id": account,
         "amount": amount,
         "payee_raw": payee,
-        "category": category,
+        "line_item": line_item,
         "key": key or payee,
         "era": era,
         "status": "decided",
@@ -187,10 +187,10 @@ def test_balances_must_imply_one_opening():
     assert list(out["status"]) == ["baseline", "ok", "off by -25.00"]
 
 
-def monthly(key, amounts, start="2026-01-05", category="subscriptions", days=30):
+def monthly(key, amounts, start="2026-01-05", line_item="subscriptions", days=30):
     first = pd.Timestamp(start)
     return [
-        txn(f"{key}{n}", (first + pd.Timedelta(days=days * n)).date().isoformat(), "card", -a, key, category)
+        txn(f"{key}{n}", (first + pd.Timedelta(days=days * n)).date().isoformat(), "card", -a, key, line_item)
         for n, a in enumerate(amounts)
     ]
 
@@ -229,7 +229,7 @@ def _stub(date, stub_id, net, employer="Acme Inc", person="sam"):
             "person": person,
             "employer": employer,
             "stub_id": stub_id,
-            "line_item": "Salary",
+            "stub_line": "Salary",
             "kind": "income",
             "amount": net + 100.0,
         },
@@ -238,21 +238,21 @@ def _stub(date, stub_id, net, employer="Acme Inc", person="sam"):
             "person": person,
             "employer": employer,
             "stub_id": stub_id,
-            "line_item": "FITW",
+            "stub_line": "FITW",
             "kind": "tax",
             "amount": 100.0,
         },
     ]
 
 
-def _pay(i, date, amount, payee="ACME INC PAYROLL", account="checking", category="pay"):
+def _pay(i, date, amount, payee="ACME INC PAYROLL", account="checking", line_item="pay"):
     return {
         "txn_id": f"p{i}",
         "date": date,
         "account_id": account,
         "amount": amount,
         "payee_raw": payee,
-        "category": category,
+        "line_item": line_item,
         "era": "ledger",
     }
 
@@ -268,7 +268,7 @@ def test_paychecks_pair_stubs_with_deposits_and_flag_the_rest():
                 "person": "sam",
                 "employer": "Acme Inc",
                 "stub_id": "4",
-                "line_item": "Net Pay",
+                "stub_line": "Net Pay",
                 "kind": "memo",
                 "amount": 990.0,
             }
@@ -276,7 +276,7 @@ def test_paychecks_pair_stubs_with_deposits_and_flag_the_rest():
     )  # the stub's own net wins
     txns = pd.DataFrame(
         [
-            _pay(0, "2025-12-20", -5.0, payee="COFFEE", category="food"),  # the account's history starts here
+            _pay(0, "2025-12-20", -5.0, payee="COFFEE", line_item="food"),  # the account's history starts here
             _pay(1, "2026-01-02", 1000.0),
             _pay(2, "2026-01-16", 1000.0),
             _pay(3, "2026-01-30", 1000.0),  # no stub: forgotten
@@ -293,7 +293,7 @@ def test_paychecks_flag_pay_that_never_arrived_but_not_history_before_the_ledger
     stubs = pd.DataFrame(
         _stub("2025-11-07", "0", 1000.0) + _stub("2026-01-02", "1", 1000.0) + _stub("2026-01-16", "2", 1000.0)
     )
-    txns = pd.DataFrame([_pay(1, "2026-01-02", 1000.0), _pay(9, "2025-12-31", -5.0, payee="COFFEE", category="food")])
+    txns = pd.DataFrame([_pay(1, "2026-01-02", 1000.0), _pay(9, "2025-12-31", -5.0, payee="COFFEE", line_item="food")])
     out = checks.paychecks(stubs, txns)
     # November is before the account's history; January 16 should have arrived
     assert out[["date", "status"]].values.tolist() == [["2026-01-16", "no deposit"]]

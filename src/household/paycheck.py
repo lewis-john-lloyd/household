@@ -82,7 +82,7 @@ def paychecks(paystubs):
     """One row per regular paycheck with base pay: person, employer, pay_date, period, base, annual."""
     if paystubs is None or paystubs.empty:
         return pd.DataFrame(columns=["person", "employer", "pay_date", "period_start", "period_end", "base", "annual"])
-    lines = paystubs[(paystubs["kind"] == "income") & paystubs["line_item"].astype(str).str.match(BASE)].copy()
+    lines = paystubs[(paystubs["kind"] == "income") & paystubs["stub_line"].astype(str).str.match(BASE)].copy()
     lines["amount"] = pd.to_numeric(lines["amount"], errors="coerce").fillna(0.0)
     keys = ["person", "employer", "pay_date", "stub_id", "period_start", "period_end"]
     out = lines.groupby(keys, as_index=False)["amount"].sum().rename(columns={"amount": "base"})

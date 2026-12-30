@@ -89,7 +89,7 @@ class Job:
     employer: str
     gross: float
     taxable: float  # the paycheck's federal taxable wages with no deferral at all
-    imputed: float  # taxed but not paid (group-term life): out of the withholding base, as payroll has it
+    imputed: float  # taxed but not paid (Group-term life): out of the withholding base, as payroll has it
     other: float  # every deduction but the deferral and the taxes, before and after tax
     fica_wages: float  # what Social Security and Medicare are figured on
     pay_dates: tuple[str, ...]

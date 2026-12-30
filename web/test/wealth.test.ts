@@ -118,7 +118,7 @@ test("over time offers the totals, each owner, each tax bucket and each account,
   assert.equal(line("account:s_ira").owner, "sam");
 });
 
-test("the home page groups each home's lines and sums the amortization by year, marking projected years", () => {
+test("the home page Groups each home's lines and sums the amortization by year, marking projected years", () => {
   const page = wealth.homePage(
     {
       property_summary: [

@@ -204,7 +204,7 @@ const EDIT = { kind: "parameter", key: "transfer_account", value: "savings", was
 
 test("a save with a thousand edits keeps a record under the 9 KB limit and says so in the Saved tab", () => {
   const s = server();
-  const described = Array.from({ length: 1000 }, (_, n) => `budget line line_${n}: fixed 100 monthly for food from 2026-11-01`);
+  const described = Array.from({ length: 1000 }, (_, n) => `budget line_${n}: fixed 100 monthly for food from 2026-11-01`);
   const r = s.context.saveChanges([EDIT], described);
   assert.equal(r.warning, "");
   assert.equal(s.files.length, 1);
@@ -603,7 +603,7 @@ test("the speed record is the listed accounts' alone", () => {
 
 const LINES = {
   categorized: [
-    ["txn_id", "date", "account_id", "amount", "payee_raw", "payee_text", "category", "splits", "key", "status", "event"],
+    ["txn_id", "date", "account_id", "amount", "payee_raw", "payee_text", "line_item", "splits", "key", "status", "event"],
     ["t1", "2001-03-04", "card", -30, "ACME GROCER 12", "ACME GROCER", "food", "", "ACME GROCER", "decided", "lake"],
     ["t2", "2001-03-05", "card", -20, "BLUE PUMP FUEL", "", "petrol", "", "BLUE PUMP FUEL", "decided", ""],
     ["t3", "2001-03-06", "card", -50, "ACME GROCER 14", "ACME GROCER", "", "", "ACME GROCER", "open", ""],
@@ -612,8 +612,8 @@ const LINES = {
     ["event_id", "name", "date"],
     ["lake", "The lake", "2001-03-04"],
   ],
-  editor_categories: [
-    ["category", "group"],
+  editor_line_items: [
+    ["line_item", "group"],
     ["food", "living"],
     ["petrol", "living"],
   ],
@@ -623,11 +623,11 @@ const LINES = {
   ],
 };
 
-test("the lines' tables come whole in one read, and the page answers from them as the server would", () => {
+test("the Transactions' tables come whole in one read, and the page answers from them as the server would", () => {
   const s = server({ more: LINES });
   const plain = (v) => JSON.parse(JSON.stringify(v));
   const got = s.context.getLineTables();
-  assert.deepEqual(s.reads, ["titles", "'categorized','events','editor_categories','subscriptions'"]);
+  assert.deepEqual(s.reads, ["titles", "'categorized','events','editor_line_items','subscriptions'"]);
   assert.deepEqual(plain(got.answer), LINES); // as Reports has them: a header and a row a line
   assert.equal(got.spent.cells, 11 * 4 + 3 * 2 + 2 * 3 + 2 * 2);
   // what the page makes from the tables it holds is what the server answers a page that does not hold them
@@ -662,7 +662,7 @@ test("the lines' tables come whole in one read, and the page answers from them a
   assert.deepEqual(plain(empty.context.getLineTables().answer), {
     categorized: [],
     events: [],
-    editor_categories: [],
+    editor_line_items: [],
     subscriptions: [],
   });
   assert.throws(() => empty.context.getTransaction("t1"), /The Reports categorized tab is empty: run compute first\./);
@@ -679,7 +679,7 @@ test("Reports' tab names are kept between calls, so a call makes one request; a 
   s.nextCall();
   s.reads.length = 0;
   s.context.getLineTables();
-  assert.deepEqual(s.reads, ["'categorized','events','editor_categories','subscriptions'"]);
+  assert.deepEqual(s.reads, ["'categorized','events','editor_line_items','subscriptions'"]);
   // a tab the engine made a moment ago is not in the kept names: they are read again, once, and it is found
   s.tabs.coverage = [["source", "name"]];
   s.nextCall();
@@ -705,9 +705,9 @@ test("Reports' tab names are kept between calls, so a call makes one request; a 
   };
   assert.deepEqual(JSON.parse(JSON.stringify(s.context.getLineTables().answer.events)), []);
   assert.deepEqual(s.reads, [
-    "'categorized','events','editor_categories','subscriptions'",
+    "'categorized','events','editor_line_items','subscriptions'",
     "titles",
-    "'categorized','editor_categories','subscriptions'",
+    "'categorized','editor_line_items','subscriptions'",
   ]);
   // with no cache to be had, every call reads the names, as before
   const bare = server({ noCache: true });

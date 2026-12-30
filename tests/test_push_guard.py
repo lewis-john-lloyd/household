@@ -116,13 +116,16 @@ def test_a_push_with_a_household_value_is_stopped(tmp_path, monkeypatch):
     assert push_guard.main(stdin) == 1  # no denylist, no push
 
 
-def test_personal_categories_join_the_denylist(tmp_path):
+def test_personal_line_items_join_the_denylist(tmp_path):
     (tmp_path / "c.json").write_text(
         '{"values": [["category", "group", "priority"], ["food", "food", "high"], '
         '["alex", "personal", "low"], ["joint", "personal", "low"], '
         '["aunt_bea", "family_support", "medium"], ["misc", "other"]]}'
     )
-    assert denylist.personal_categories(str(tmp_path / "c.json")) == {"alex", "aunt_bea"}
+    assert denylist.personal_line_items(str(tmp_path / "c.json")) == {"alex", "aunt_bea"}
+    # the same table as the ledger has it since the tab was renamed
+    (tmp_path / "l.json").write_text('{"values": [["line_item", "group"], ["sam", "personal"], ["food", "food"]]}')
+    assert denylist.personal_line_items(str(tmp_path / "l.json")) == {"sam"}
 
 
 def test_a_github_address_is_not_a_household_value(tmp_path):

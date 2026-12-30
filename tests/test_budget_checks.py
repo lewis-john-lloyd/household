@@ -6,14 +6,14 @@ from household import budget_checks, recurring
 from household.parsers import changes
 
 
-def line(n, day, amount, category="hobby", key="PAGE TURNER BOOKS", one_off=""):
+def line(n, day, amount, line_item="hobby", key="PAGE TURNER BOOKS", one_off=""):
     return {
         "txn_id": f"t{n}",
         "date": day,
         "amount": -amount,
         "key": key,
         "era": "ledger",
-        "category": category,
+        "line_item": line_item,
         "payee_raw": key,
         "payee_text": key,
         "splits": "",
@@ -40,9 +40,9 @@ HOBBY = [line(i, f"2025-{m:02d}-10", 20, key="QUILL & INK") for i, m in enumerat
 SPIKE = line(99, "2026-09-20", 90, key="WILLOW ST")
 PLANNED = pd.DataFrame(
     [
-        {"month": MONTH, "line": "hobby", "category": "hobby", "account": "", "priority": "low"}
+        {"month": MONTH, "line": "hobby", "line_item": "hobby", "account": "", "priority": "low"}
         | {"rule": "trailing", "target": 55.0, "basis": "trailing"},
-        {"month": MONTH, "line": "food", "category": "food", "account": "", "priority": "high"}
+        {"month": MONTH, "line": "food", "line_item": "food", "account": "", "priority": "high"}
         | {"rule": "fixed", "target": 600.0, "basis": "fixed"},
     ]
 )
@@ -50,14 +50,14 @@ PLANNED = pd.DataFrame(
 
 def test_a_floating_target_lifted_by_one_big_line_names_that_line_and_opens_it():
     found = budget_checks.high_targets(PLANNED, pd.DataFrame(HOBBY + [SPIKE]), MONTH)
-    assert [(c["kind"], c["about"], c["category"], c["open"]) for c in found] == [
+    assert [(c["kind"], c["about"], c["line_item"], c["open"]) for c in found] == [
         ("target_high", "hobby", "hobby", "txn:t99")
     ]
     c = found[0]
     assert c["check"] == "target_high|hobby|t99"  # the evidence: settling it holds while that line is behind it
     assert c["label"] == "Budget $55.00, usually $20.00"  # leak-guard: allow (made up)
     assert (
-        "September 2026, which spent $110.00, the most from one line: WILLOW ST, $90.00 on Sep 20, 2026"  # leak-guard: allow (made up)
+        "September 2026, which spent $110.00, the most from one Transaction: WILLOW ST, $90.00 on Sep 20, 2026"  # leak-guard: allow (made up)
         in c["detail"]  # leak-guard: allow (made up)
     )
 
@@ -76,8 +76,8 @@ def test_a_target_near_a_usual_month_or_a_small_one_is_left_alone():
 
 
 # a tracked charge whose latest charge is a one-time purchase from the same merchant
-BOOKS = [line(i, f"2026-{m:02d}-03", 15, category="media") for i, m in enumerate(range(5, 11))] + [
-    line(50, "2026-11-01", 80, category="media")
+BOOKS = [line(i, f"2026-{m:02d}-03", 15, line_item="media") for i, m in enumerate(range(5, 11))] + [
+    line(50, "2026-11-01", 80, line_item="media")
 ]
 TRACKED = [
     decision("subscription", "PAGE TURNER BOOKS"),
@@ -88,7 +88,7 @@ TRACKED = [
 def test_a_charge_that_changed_price_is_a_check_under_the_line_item_it_moves():
     subs = recurring.subscriptions(pd.DataFrame(BOOKS), pd.DataFrame(TRACKED), "2026-11-02")
     found = budget_checks.price_changes(subs, pd.DataFrame(TRACKED))
-    assert [(c["kind"], c["about"], c["category"], c["label"], c["open"]) for c in found] == [
+    assert [(c["kind"], c["about"], c["line_item"], c["label"], c["open"]) for c in found] == [
         (
             "price_changed",
             "PAGE TURNER BOOKS",
@@ -100,8 +100,8 @@ def test_a_charge_that_changed_price_is_a_check_under_the_line_item_it_moves():
     assert found[0]["check"] == "price_changed|PAGE TURNER BOOKS|2026-11-01|80.00"
     # paying a budget line in another category, it sits under that line's category
     paid = TRACKED + [decision("subscription_line", "PAGE TURNER BOOKS", note="reading")]
-    rules = pd.DataFrame([{"line": "reading", "effective": "2026-01-01", "category": "hobby"}])
-    assert budget_checks.price_changes(subs, pd.DataFrame(paid), rules)[0]["category"] == "hobby"
+    rules = pd.DataFrame([{"line": "reading", "effective": "2026-01-01", "line_item": "hobby"}])
+    assert budget_checks.price_changes(subs, pd.DataFrame(paid), rules)[0]["line_item"] == "hobby"
 
 
 def test_looks_right_settles_one_fingerprint_and_a_new_one_comes_back():
@@ -115,7 +115,7 @@ def test_looks_right_settles_one_fingerprint_and_a_new_one_comes_back():
     left = budget_checks.build(subs, PLANNED, lines, pd.DataFrame(ok), MONTH)
     assert list(left["kind"]) == ["target_high"]
     # a later charge at another price is new evidence: the check is back
-    later = pd.DataFrame(BOOKS + [line(51, "2026-11-20", 95, category="media")] + HOBBY + [SPIKE])
+    later = pd.DataFrame(BOOKS + [line(51, "2026-11-20", 95, line_item="media")] + HOBBY + [SPIKE])
     subs2 = recurring.subscriptions(later, pd.DataFrame(ok), "2026-11-21")
     again = budget_checks.build(subs2, PLANNED, later, pd.DataFrame(ok), MONTH)
     assert "price_changed" in set(again["kind"])

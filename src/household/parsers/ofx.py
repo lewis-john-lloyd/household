@@ -154,7 +154,7 @@ def parse(text: str) -> Result:
                 "account_id": "",
                 "amount": value,
                 "payee_raw": " ".join((name or memo).split()),
-                "category": "",
+                "line_item": "",
                 "one_off": "FALSE",
                 "note": "; ".join(note),
                 "source": "ofx",
@@ -170,7 +170,7 @@ def parse(text: str) -> Result:
             "account_id",
             "amount",
             "payee_raw",
-            "category",
+            "line_item",
             "one_off",
             "note",
             "source",
@@ -203,7 +203,7 @@ def parse(text: str) -> Result:
         tables=tables,
         keys=keys,
         notes=[
-            f"{org or 'bank'} ..{last4}: {len(txns)} transactions"
+            f"{org or 'bank'} ..{last4}: {len(txns)} Transactions"
             + (f", balance {float(balance):.2f} on {day(as_of)}" if balance and as_of else "")
         ],
     )

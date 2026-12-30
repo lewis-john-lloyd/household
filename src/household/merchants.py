@@ -3,7 +3,7 @@
 A merchant is a merchant key (categorize.payee_key). A person can say three things about one, each an
 answer in proposal_decisions that a later answer replaces:
 
-  how its lines are decided   every line is one category (a review answer, kind category), each line is
+  how its lines are decided   every line is one Line Item (a review answer, kind line_item), each line is
                               asked about on its own (merchant_ask), or nothing standing (the answer taken
                               back: the model decides or review asks)
   given over its lines        an every-line answer can replace the answers its lines already have
@@ -12,9 +12,9 @@ answer in proposal_decisions that a later answer replaces:
   the same merchant as        its lines count under another key (merchant_merge), everywhere a merchant
                               is looked up: review, answers, who it was for, recurring charges
 
-Going from one category to line by line reopens every line the merchant's answer decided, from the day review
+Going from one Line Item to line by line reopens every line the merchant's answer decided, from the day review
 begins (categorize.REVIEW_FROM). Going back, with the answer given over its lines, files them all under the
-one category again. Either way the earlier answers stay in the ledger, and taking the change back restores
+one Line Item again. Either way the earlier answers stay in the ledger, and taking the change back restores
 them.
 
 table() is the list the views show: a row per merchant with lines since review began, and one per standing
@@ -30,7 +30,7 @@ ANSWERS = (EVERY, ASK, "none")
 COLUMNS = [
     "key",
     "answer",
-    "category",
+    "line_item",
     "filed",
     "owner",
     "lines",
@@ -89,7 +89,7 @@ def table(categorized, decided, review_from=categorize.REVIEW_FROM, tax_waiting=
         out = {
             "key": key,
             "answer": ASK if key in asking else EVERY if key in answered else "",
-            "category": answered.get(key, ""),
+            "line_item": answered.get(key, ""),
             "owner": whose.get(key, ""),
             "merged": ", ".join(sorted(under.get(key, []))),
             "swept": swept.get(key, "")[:10],
@@ -109,7 +109,7 @@ def table(categorized, decided, review_from=categorize.REVIEW_FROM, tax_waiting=
             "example": "",
         }
         if lines is not None:
-            what = lines["type"] if "type" in lines else lines["category"]
+            what = lines["type"] if "type" in lines else lines["line_item"]
             out |= {
                 "filed": str(what.mode().iloc[0]),
                 "lines": len(lines),
@@ -133,7 +133,7 @@ def table(categorized, decided, review_from=categorize.REVIEW_FROM, tax_waiting=
             & (categorized["date"].astype(str) >= review_from)
             & (categorized["key"].astype(str) != "")
             & ~categorized["decided_by"].astype(str).str.startswith("transfer")
-            & (categorized["category"] != "transfer")
+            & (categorized["line_item"] != "transfer")
         ]
         if len(seen):
             keys = {k: categorize._longest_prefix(k, index) or k for k in set(seen["key"].astype(str))}

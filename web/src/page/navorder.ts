@@ -151,13 +151,13 @@ function setNavOrder(page: string, keys: string[]) {
   );
 }
 
-// The groups in the order the household put them (group_order): as the edits in hand leave it where the
+// The Groups in the order the household put them (group_order): as the edits in hand leave it where the
 // editor's data is loaded, else as the engine last read it.
 function groupOrderNow(): string[] {
   return orderKeys(editor ? settingNow("group_order") : navSaved.group_order || "");
 }
 
-// Put the groups in a new order: one parameter edit, a change from the saved order.
+// Put the Groups in a new order: one parameter edit, a change from the saved order.
 function setGroupOrder(names: string[]) {
   stage(
     {
@@ -166,7 +166,7 @@ function setGroupOrder(names: string[]) {
       value: names.join(", "),
       was: navSaved.group_order ? { value: navSaved.group_order } : null,
     },
-    "groups in the order: " + names.join(", "),
+    "Groups in the order: " + names.join(", "),
   );
 }
 

@@ -137,7 +137,7 @@ def _moved_note(effect, withheld):
     return f"It adds about {_money(taxed)} of tax, and {_money(withheld)} was withheld on it."
 
 
-def table(year, i, flat, up, pos, paid, had, targets, categories, plans, vests=None):
+def table(year, i, flat, up, pos, paid, had, targets, line_items, plans, vests=None):
     """COLUMNS for the year. i: the projection's inputs (projection.inputs_for) and pos its positions; flat:
     the inputs with the vests to come left out, and up with their share price PRICE_STEP higher (each None with
     no vest to come); paid: one_off(); had: taxbook.booked(); targets: the year's budget targets; plans:
@@ -219,7 +219,7 @@ def table(year, i, flat, up, pos, paid, had, targets, categories, plans, vests=N
     )
 
     given = float(i.get("charity", 0) or 0)
-    grouped = categories[categories["group"].astype(str) == giving.GROUP]["category"] if len(categories) else []
+    grouped = line_items[line_items["group"].astype(str) == giving.GROUP]["line_item"] if len(line_items) else []
     planned = taxbook.budgeted(targets, set(grouped), year)
     itemizing = r["12e"] > p["standard_deduction_mfj"]
     floor = p["charity_floor_rate"] * r["11a"]

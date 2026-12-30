@@ -24,7 +24,7 @@ var RULE_MONTHS: Record<string, string> = {
 };
 
 var workingOpen: Record<string, boolean> = {}; // "line|month" whose lines are shown
-var workingLines: Record<string, Txn[]> = {}; // "category|month": its lines, once loaded
+var workingLines: Record<string, Txn[]> = {}; // "Line Item|month": its lines, once loaded
 
 function monthWords(m: string) {
   return MONTH_LONG[Number(m.slice(5, 7)) - 1] + " " + m.slice(0, 4);
@@ -82,7 +82,7 @@ function drawWorking(box: HTMLElement, bl: Row, month: string, rows: TargetInput
         RULE_MONTHS[first.rule] +
         " (a month with no spending counts as nothing), plus " +
         (first.sigma === 0.25 ? "a quarter" : first.sigma + " times") +
-        " of how much the months differ. Lines marked one-off are left out.",
+        " of how much the months differ. Transactions marked one-off are left out.",
       "support",
     ),
   );
@@ -94,11 +94,11 @@ function drawWorking(box: HTMLElement, bl: Row, month: string, rows: TargetInput
   var pending = 0;
   rows.forEach(function (x) {
     var key = bl.line + "|" + x.input;
-    var lines = workingLines[x.category + "|" + x.input];
+    var lines = workingLines[x.line_item + "|" + x.input];
     var spend = x.spend;
     (lines || []).forEach(function (t) {
       var before = !t.one_off,
-        now = countsNow(t, x.category);
+        now = countsNow(t, x.line_item);
       if (before === now) return;
       pending++;
       spend += (now ? 1 : -1) * -t.amount; // a line's spending is its amount's negative
@@ -112,7 +112,7 @@ function drawWorking(box: HTMLElement, bl: Row, month: string, rows: TargetInput
     if (x === most && rows.length > 1 && x.spend > 0) about.appendChild(el("div", "The most of these months", "support"));
     if (x.left_out > 0.005) about.appendChild(el("div", cents.format(x.left_out) + " marked one-off, left out", "support"));
     var toggle = button(
-      workingOpen[key] ? "Hide its lines" : "Its lines",
+      workingOpen[key] ? "Hide its Transactions" : "Its Transactions",
       function () {
         workingOpen[key] = !workingOpen[key];
         drawWorking(box, bl, month, rows);
@@ -151,29 +151,29 @@ function drawWorking(box: HTMLElement, bl: Row, month: string, rows: TargetInput
           cents.format(Math.abs(next - first.value)) +
           "), with " +
           countOf(pending, "change", "changes") +
-          " to its lines in hand.",
+          " to its Transactions in hand.",
         "working-after",
       ),
     );
   }
 }
 
-// Whether a line counts toward its category's averages once the changes in hand apply: not one-off, and not
-// moved to another category.
-function countsNow(t: Txn, category: string) {
-  var moving = edited("line|" + t.id + "|category");
-  var to = moving ? String((moving.edit as Record<string, string>).value) : t.category;
-  return !oneOffNow(t).now && to === category;
+// Whether a line counts toward its Line Item's averages once the changes in hand apply: not one-off, and not
+// moved to another Line Item.
+function countsNow(t: Txn, line_item: string) {
+  var moving = edited("line|" + t.id + "|line_item");
+  var to = moving ? String((moving.edit as Record<string, string>).value) : t.line_item;
+  return !oneOffNow(t).now && to === line_item;
 }
 
-// One month's lines in the category, with their fixes (evidence.ts). The first month opened loads the whole
+// One month's lines in the Line Item, with their fixes (evidence.ts). The first month opened loads the whole
 // window in one read, so the others open at once and the preview counts every month's changes.
 function monthLines(box: HTMLElement, bl: Row, month: string, rows: TargetInput[], x: TargetInput) {
   var tr = el("tr", null, "month-lines");
   var td = el("td");
   td.colSpan = 4;
   tr.appendChild(td);
-  var lines = workingLines[x.category + "|" + x.input];
+  var lines = workingLines[x.line_item + "|" + x.input];
   if (!lines) {
     var id = "working-" + bl.line.replace(/[^a-z0-9]+/gi, "-") + "-" + x.input;
     td.id = id;
@@ -189,14 +189,14 @@ function monthLines(box: HTMLElement, bl: Row, month: string, rows: TargetInput[
       });
     call(
       "getLines",
-      [first + "-01", periodDays(last)[1], [x.category], []],
+      [first + "-01", periodDays(last)[1], [x.line_item], []],
       function (list) {
         months.forEach(function (m) {
-          workingLines[x.category + "|" + m] = [];
+          workingLines[x.line_item + "|" + m] = [];
         });
         list.forEach(function (t) {
-          var at = workingLines[x.category + "|" + t.date.slice(0, 7)];
-          if (at && t.category === x.category) at.push(t);
+          var at = workingLines[x.line_item + "|" + t.date.slice(0, 7)];
+          if (at && t.line_item === x.line_item) at.push(t);
         });
         drawWorking(box, bl, month, rows);
       },
@@ -215,10 +215,10 @@ function monthLines(box: HTMLElement, bl: Row, month: string, rows: TargetInput[
 // ---- an annual fund's balance ----
 
 var fundOpen: Record<string, boolean> = {}; // "line|month" whose lines are shown
-var fundLines: Record<string, Txn[]> = {}; // "category|month": its lines, once loaded
+var fundLines: Record<string, Txn[]> = {}; // "Line Item|month": its lines, once loaded
 
 // How an annual (sinking fund) line's balance was worked out, in its drawer: each year starts from zero, so
-// this year's months to the period's last: set aside, spent from it (every line in its category, one-offs
+// this year's months to the period's last: set aside, spent from it (every line in its Line Item, one-offs
 // included), and the balance after. Each month opens its lines, where one that belongs elsewhere is moved out,
 // and the balance after the next run is said once a change is in hand. The amount set aside is the line's own,
 // changed with its Change.
@@ -253,7 +253,7 @@ function drawFund(box: HTMLElement, bl: Row, month: string, all: NonNullable<Bud
       "p",
       (rows[0].month > year + "-01" ? "It began in " + monthWords(rows[0].month) + "; " : "It starts " + year + " from zero; ") +
         "nothing carries over from one year to the next. Each month it sets aside its amount and pays what its " +
-        "category spent, every line counted, one-offs too.",
+        "Line Item spent, every Transaction counted, one-offs too.",
       "support",
     ),
   );
@@ -268,9 +268,9 @@ function drawFund(box: HTMLElement, bl: Row, month: string, all: NonNullable<Bud
     shift = 0; // what the changes in hand move out of (or into) the fund's spending
   rows.forEach(function (f) {
     var key = bl.line + "|" + f.month;
-    (fundLines[bl.category + "|" + f.month] || []).forEach(function (t) {
-      var was = t.category === bl.category,
-        now = movedTo(t) === bl.category;
+    (fundLines[bl.line_item + "|" + f.month] || []).forEach(function (t) {
+      var was = t.line_item === bl.line_item,
+        now = movedTo(t) === bl.line_item;
       if (was === now) return;
       pending++;
       shift += (now ? 1 : -1) * -t.amount;
@@ -282,7 +282,7 @@ function drawFund(box: HTMLElement, bl: Row, month: string, all: NonNullable<Bud
     cell(row, cents.format(f.spent || 0), "spend");
     cell(row, cents.format(f.balance), f.balance < -0.005 ? "over" : "");
     var toggle = button(
-      fundOpen[key] ? "Hide its lines" : "Its lines",
+      fundOpen[key] ? "Hide its Transactions" : "Its Transactions",
       function () {
         fundOpen[key] = !fundOpen[key];
         drawFund(box, bl, month, all);
@@ -329,7 +329,7 @@ function drawFund(box: HTMLElement, bl: Row, month: string, all: NonNullable<Bud
           (next < last.balance ? "down " : "up ") +
           cents.format(Math.abs(next - last.balance)) +
           "), with " +
-          countOf(pending, "line", "lines") +
+          countOf(pending, "Transaction", "Transactions") +
           " moved " +
           (shift < 0 ? "out of it" : "into it") +
           ".",
@@ -339,13 +339,13 @@ function drawFund(box: HTMLElement, bl: Row, month: string, all: NonNullable<Bud
   }
 }
 
-// The category a line is in once the changes in hand apply.
+// The Line Item a line is in once the changes in hand apply.
 function movedTo(t: Txn) {
-  var moving = edited("line|" + t.id + "|category");
-  return moving ? String((moving.edit as Record<string, string>).value) : t.category;
+  var moving = edited("line|" + t.id + "|line_item");
+  return moving ? String((moving.edit as Record<string, string>).value) : t.line_item;
 }
 
-// One month's lines in the fund's category, with their fixes. The first month opened loads the year so far in
+// One month's lines in the fund's Line Item, with their fixes. The first month opened loads the year so far in
 // one read, so the others open at once and the preview counts every month's moves.
 function fundMonthLines(
   box: HTMLElement,
@@ -359,21 +359,21 @@ function fundMonthLines(
   var td = el("td");
   td.colSpan = 5;
   tr.appendChild(td);
-  var lines = fundLines[bl.category + "|" + m];
+  var lines = fundLines[bl.line_item + "|" + m];
   if (!lines) {
     var id = "fund-" + bl.line.replace(/[^a-z0-9]+/gi, "-") + "-" + m;
     td.id = id;
     td.appendChild(el("span", "Loading…", "support"));
     call(
       "getLines",
-      [rows[0].month + "-01", periodDays(rows[rows.length - 1].month)[1], [bl.category], []],
+      [rows[0].month + "-01", periodDays(rows[rows.length - 1].month)[1], [bl.line_item], []],
       function (list) {
         rows.forEach(function (r) {
-          fundLines[bl.category + "|" + r.month] = [];
+          fundLines[bl.line_item + "|" + r.month] = [];
         });
         list.forEach(function (t) {
-          var at = fundLines[bl.category + "|" + t.date.slice(0, 7)];
-          if (at && t.category === bl.category) at.push(t);
+          var at = fundLines[bl.line_item + "|" + t.date.slice(0, 7)];
+          if (at && t.line_item === bl.line_item) at.push(t);
         });
         drawFund(box, bl, month, all);
       },

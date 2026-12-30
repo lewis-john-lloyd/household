@@ -1,7 +1,7 @@
 """The year's tax figures as the books have them, and what the budget planned for them.
 
 booked() gathers what the books can say about a year: deductible giving (giving.py), the mortgage interest and
-property tax paid and the bank interest received (the lines of the categories the tax_..._categories settings name, taxuse.py),
+property tax paid and the bank interest received (the lines of the Line Items the tax_..._categories settings name, taxuse.py),
 interest and dividends in taxable investment accounts, medical care paid, and dependent care (care.py). The
 projection uses a booked figure in place of a typed estimate wherever the books have one (projection.BOOKED): a
 figure the books have nothing for yet falls back to the estimate.
@@ -9,7 +9,7 @@ figure the books have nothing for yet falls back to the estimate.
 budgeted() is the budget's side of one of them. The Taxes page's overview is taxlevers.py.
 
 home() is what the homes' own records say ahead of both: the loan schedule's interest for the whole year, and the
-tax bill. Neither waits on a category setting or a typed estimate, and neither runs behind the year.
+tax bill. Neither waits on a Line Item setting or a typed estimate, and neither runs behind the year.
 """
 
 import pandas as pd
@@ -20,12 +20,12 @@ TAXABLE = "taxable"
 
 
 def _spent(rows, names, year):
-    """What the year's lines of these categories came to, as money out (a refund nets off)."""
+    """What the year's lines of these Line Items came to, as money out (a refund nets off)."""
     if rows is None or not len(rows) or not names:
         return None
-    what = rows["type"] if "type" in rows else rows["category"]
+    what = rows["type"] if "type" in rows else rows["line_item"]
     hit = rows[
-        (what.isin(set(names)) | rows["category"].isin(set(names)))
+        (what.isin(set(names)) | rows["line_item"].isin(set(names)))
         & (rows["date"].astype(str).str[:4] == str(year))
         & (rows["era"] != "legacy")
     ]
@@ -86,7 +86,7 @@ def home(year, loans, events, properties, values, bills, params, today):
     return out
 
 
-def booked(year, categorized, params, decided, categories, activity, accounts, folks, homes=None):
+def booked(year, categorized, params, decided, line_items, activity, accounts, folks, homes=None):
     """{key: amount} for the year, only the keys the books have something for: charity, mortgage_interest,
     real_estate_tax, taxable_interest, ordinary_dividends and medical, and for dependent care care_paid,
     care_expenses (what counts), care_unmarked and care_persons. Also "care_lines", the lines behind them, and
@@ -96,7 +96,7 @@ def booked(year, categorized, params, decided, categories, activity, accounts, f
     uses = taxuse.uses(household)
     rows = categorize.actual_rows(categorized) if categorized is not None and len(categorized) else None
     out, sources = {}, {}
-    given = giving.deductible_total(giving.by_recipient(categorized, categories, decided), year)
+    given = giving.deductible_total(giving.by_recipient(categorized, line_items, decided), year)
     if given:
         out["charity"] = given
         sources["charity"] = (BOOKS, "gifts in the books to recipients marked deductible")
@@ -107,7 +107,7 @@ def booked(year, categorized, params, decided, categories, activity, accounts, f
             out[key], sources[key] = known[0], known[1:]
         elif spent:
             out[key] = spent
-            sources[key] = (BOOKS, "the year's lines so far in " + ", ".join(sorted(uses[use])))
+            sources[key] = (BOOKS, "the year's Transactions so far in " + ", ".join(sorted(uses[use])))
     interest, dividends = _investment_income(activity, accounts, year)
     interest = round(interest - (_spent(rows, uses[taxuse.INTEREST], year) or 0.0), 2)  # received, so money in
     if interest > 0:
@@ -117,7 +117,7 @@ def booked(year, categorized, params, decided, categories, activity, accounts, f
         out["ordinary_dividends"] = dividends
         sources["ordinary_dividends"] = (BOOKS, "dividends in taxable investment accounts")
     out["sources"] = sources
-    paid = _spent(rows, medical.categories(params), year)
+    paid = _spent(rows, medical.line_items(params), year)
     if paid:
         out["medical"] = paid
     lines = care.lines(categorized, folks, uses[taxuse.CARE], settings.value(params, "fsa_payee_pattern"))
@@ -129,8 +129,8 @@ def booked(year, categorized, params, decided, categories, activity, accounts, f
 
 
 def budgeted(targets, names, year):
-    """What the budget planned for these categories over the year, or None when it planned nothing."""
+    """What the budget planned for these Line Items over the year, or None when it planned nothing."""
     if targets is None or targets.empty or not names:
         return None
-    hit = targets[targets["category"].isin(set(names)) & (targets["month"].astype(str).str[:4] == str(year))]
+    hit = targets[targets["line_item"].isin(set(names)) & (targets["month"].astype(str).str[:4] == str(year))]
     return round(float(pd.to_numeric(hit["target"]).sum()), 2) if len(hit) else None

@@ -277,7 +277,7 @@ def test_the_retirement_inputs_read_from_the_ledger_are_unchanged():
 
     from test_retirement import ledger_frames
 
-    accounts, values, activity, lots, actuals, categories, statements, estimates, earnings = ledger_frames()
+    accounts, values, activity, lots, actuals, line_items, statements, estimates, earnings = ledger_frames()
     accounts = pd.concat(
         [
             accounts,
@@ -338,7 +338,7 @@ def test_the_retirement_inputs_read_from_the_ledger_are_unchanged():
         }
     )
     h, notes, assume = R.build(
-        p, ("alex", "sam"), statements, estimates, earnings, accounts, values, activity, lots, actuals, categories,
+        p, ("alex", "sam"), statements, estimates, earnings, accounts, values, activity, lots, actuals, line_items,
         schedule, vests, 0.6, "2026-11-01", births={"sam": "1982-02-01"},
     )  # fmt: skip
     fields = {k: v for k, v in dataclasses.asdict(h).items() if k not in ("people",)}
@@ -353,7 +353,7 @@ def test_the_retirement_inputs_read_from_the_ledger_are_unchanged():
         },
     )
     none, why, _ = R.build(
-        p, (), statements, estimates, earnings, accounts, values, activity, lots, actuals, categories, None, None,
+        p, (), statements, estimates, earnings, accounts, values, activity, lots, actuals, line_items, None, None,
         0.6, "2026-11-01",
     )  # fmt: skip
     assert none is None and "no adults" in why[0]

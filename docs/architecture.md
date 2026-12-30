@@ -63,7 +63,7 @@ The ledger's date columns are read as days either way (`sheets.iso_date`), and s
 a day (`settings.DAY_SETTINGS`). A setting the engine cannot use is a warning.
 
 **Settings and records.** A setting is a `parameters` row: something the household chose, or what a plan supposes.
-A fact about a thing the ledger has a record of (a job, a grant, an account, a category, a person, a fund, a loan, a
+A fact about a thing the ledger has a record of (a job, a grant, an account, a Line Item, a person, a fund, a loan, a
 tax bill, a kind of home test) is kept on that thing's record instead (`records.py` lists the records and the kind
 of value each field holds; `valuekinds.py` is the one list of kinds, which every setting has too). Most of the
 engine still asks for such a fact by the setting name it once had: `ledgerio.read_ledger` adds the records' facts
@@ -89,7 +89,7 @@ sequenceDiagram
     participant Compute as Compute (Colab)
     participant Reports as Reports
 
-    You->>Page: change a category, a budget line, a setting
+    You->>Page: change a Line Item, a budget line, a setting
     Page->>Page: stage it in the bar at the bottom
     You->>Page: Save
     Page->>Server: saveChanges(edits, an id for this save)

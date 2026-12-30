@@ -86,11 +86,11 @@ def whose(folks):
     return out
 
 
-def problems(folks, categories, today):
+def problems(folks, known_items, today):
     """What among the people who stand (in_force) can't be used, as sentences for the log: a role that is
     neither, a child with no birth date, a birth date that is not a date or is still to come (today is a date),
-    a line item that is no category, and a line item two people claim."""
-    known = {str(c).strip().lower() for c in categories}
+    a line item that is no Line Item, and a line item two people claim."""
+    known = {str(c).strip().lower() for c in known_items}
     out, claimed = [], {}
     for p in folks.to_dict("records"):
         who = p["name"] or p["person_id"]
@@ -105,12 +105,12 @@ def problems(folks, categories, today):
             out.append(f"{who} is a child with no birth date")
         for item in line_items(p["line_items"]):
             if item not in known:
-                out.append(f"{who}'s line item {item} is not a category")
+                out.append(f"{who}'s Line Item {item} is not a Line Item")
             else:
                 claimed.setdefault(item, []).append(who)
     for item, names in claimed.items():
         if len(names) > 1:
-            out.append(f"{' and '.join(names)} both have the line item {item}: it can be one person's")
+            out.append(f"{' and '.join(names)} both have the Line Item {item}: it can be one person's")
     return out
 
 

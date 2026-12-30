@@ -235,7 +235,7 @@ def _brief(name, r):
         bits = []
         if r.get("checked"):
             bits.append(f"legacy check {'PASS' if r.get('mismatches') == 0 else 'FAIL'}")
-        bits.append(f"{r.get('review_open_lines', 0)} lines open in review")
+        bits.append(f"{r.get('review_open_lines', 0)} Transactions open in review")
         if r.get("wash_sales") is not None:
             bits.append(f"{r.get('lot_parts_sold', 0)} lot parts sold, {r.get('wash_sales', 0)} wash sales")
         return "; ".join(bits)

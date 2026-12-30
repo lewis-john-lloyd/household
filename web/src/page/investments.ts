@@ -104,8 +104,8 @@ function figures(parent: HTMLElement, items: ([number, string] | null)[]) {
 }
 
 // A table for the Investments and Home pages. Every titled column sorts: choosing a heading sorts by it
-// (numbers largest first, text A to Z), choosing it again reverses. Rows sort within their group (the rows
-// between two group rows), and a total row stays last in its group. A row can give its sort keys; else
+// (numbers largest first, text A to Z), choosing it again reverses. Rows sort within their Group (the rows
+// between two group rows), and a total row stays last in its Group. A row can give its sort keys; else
 // each cell's text is read (money, a percent, a date or words).
 /** What a table row sorts by in each column: a number, a date's or words' text, or null (sorts last). */
 type SortKey = string | number | null;

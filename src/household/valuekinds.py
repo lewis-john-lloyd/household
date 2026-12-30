@@ -10,7 +10,7 @@ web/src/edits.ts), and tests/test_edit_contract.py holds the two together.
 import re
 from datetime import date
 
-NAME = re.compile(r"[a-z][a-z0-9_]*")  # a category, a type, a person's id
+NAME = re.compile(r"[a-z][a-z0-9_]*")  # a Line Item, a type, a person's id
 ID = re.compile(r"[a-z][a-z0-9_]{0,59}")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 TICKER = re.compile(r"[A-Z0-9.:^-]{1,20}")

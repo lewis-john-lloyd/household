@@ -6,12 +6,12 @@ import { join } from "node:path";
 const compiled = readFileSync(join(__dirname, "..", "src", "medical.js"), "utf8");
 const page = new Function(`${compiled}\nreturn medicalPage;`)() as (tabs: Record<string, unknown[][]>) => MedicalPage;
 
-const LINES = ["txn_id", "date", "service_date", "year", "account_id", "payee", "category", "paid", "status", "stands"];
+const LINES = ["txn_id", "date", "service_date", "year", "account_id", "payee", "line_item", "paid", "status", "stands"];
 const MORE = ["person", "insurance", "papers", "documented", "reimbursed_on", "note", "run_id"];
 const YEARS = ["year", "paid", "refunds", "fsa_reimbursed", "fsa_marked", "fsa_unmatched", "hsa_marked"];
 const YEARS_MORE = ["hsa_withdrawn", "other", "out", "needs_papers", "documented", "withdrawable", "oop_paid", "oop_max"];
 
-test("the medical lines carry their papers, newest first, beside each year's sums and the total", () => {
+test("the medical Transactions carry their papers, newest first, beside each year's sums and the total", () => {
   const got = page({
     medical_lines: [
       LINES.concat(MORE),
@@ -49,7 +49,7 @@ test("the medical lines carry their papers, newest first, beside each year's sum
       ["key", "value", "run_id"],
       ["established", "2001-01-01", "r"],
       ["deducted_years", "1999, 2000", "r"],
-      ["categories", "dental, medical, vision", "r"],
+      ["line_items", "dental, medical, vision", "r"],
       ["out_of_pocket_categories", "medical", "r"],
       ["year", "2002", "r"],
     ],
@@ -85,7 +85,7 @@ test("the medical lines carry their papers, newest first, beside each year's sum
   assert.deepEqual(got.people, ["alex"]);
   // what the page works a line's standing out from as it is changed, and the money that came back, newest first
   assert.deepEqual(
-    [got.deducted, got.categories, got.oopCategories, got.year],
+    [got.deducted, got.line_items, got.oopLineItems, got.year],
     [["1999", "2000"], ["dental", "medical", "vision"], ["medical"], "2002"],
   );
   assert.deepEqual(

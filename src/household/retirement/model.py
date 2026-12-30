@@ -72,7 +72,7 @@ class Household:
     hsa_contribution: float
     taxable_savings: float
     spending: dict  # {year: spending before health cover}
-    hsa_spending: float = 0.0  # spending the HSA may pay (medical categories)
+    hsa_spending: float = 0.0  # spending the HSA may pay (medical Line Items)
     health_pre65: float = DEFAULTS["health_pre65"]
     health_supplement: float = DEFAULTS["health_supplement"]
     stock_share: float = 0.7

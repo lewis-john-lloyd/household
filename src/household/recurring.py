@@ -29,7 +29,7 @@ GAP_TOLERANCE = 0.2  # a gap within 20% of the cadence counts as on time
 AMOUNT_TOLERANCE = 0.15
 SHARE = 0.7  # of gaps on time, and of amounts near typical
 PRICE_CHANGE = 0.05
-COLUMNS = ["key", "category", "cadence", "typical", "latest", "charges", "first", "last", "next_expected", "status"]
+COLUMNS = ["key", "line_item", "cadence", "typical", "latest", "charges", "first", "last", "next_expected", "status"]
 
 
 def _cadence(gaps):
@@ -53,7 +53,7 @@ def cadence_of(dates):
 
 def discover(categorized, today=None):
     today = pd.Timestamp(today or date.today())
-    df = categorized[(categorized["era"] != "legacy") & (categorized["category"] != "transfer")].copy()
+    df = categorized[(categorized["era"] != "legacy") & (categorized["line_item"] != "transfer")].copy()
     df = df[~one_off(df)]  # a line marked one-off is never part of a recurring charge
     if df.empty:  # no transactions yet (a fresh ledger): nothing recurs
         return pd.DataFrame(columns=COLUMNS)
@@ -85,7 +85,7 @@ def discover(categorized, today=None):
         rows.append(
             {
                 "key": key,
-                "category": g["category"].mode().iloc[0],
+                "line_item": g["line_item"].mode().iloc[0],
                 "cadence": name,
                 "typical": round(typical, 2),
                 "latest": round(latest, 2),
@@ -126,7 +126,7 @@ FRESH_DAYS = 45
 PER_YEAR = {"weekly": 52, "biweekly": 26, "monthly": 12, "quarterly": 4, "yearly": 1}
 SUB_COLUMNS = [
     "key",
-    "category",
+    "line_item",
     "cadence",
     "charges",
     "first",
@@ -152,7 +152,7 @@ EDITOR_COLUMNS = [
     "last",
     "latest",
     "yearly",
-    "category",
+    "line_item",
     "example",
     "note",
     "includes",
@@ -271,7 +271,7 @@ def named(df, decisions):
 def links(decisions):
     """{key: the budget line it pays} from proposal_decisions: the latest "subscription_line" answer per key (a
     "recurring_line" edit, the line in its note; a reject, or a blank line, unlinks it). A key merged into
-    another links its group."""
+    another links its Group."""
     raw = decisions_.approved_notes(decisions, "subscription_line")
     merged, names = merges(decisions), decisions_.line_names(decisions)
     return {merged.get(k, k): names.get(line, line) for k, line in raw.items()}
@@ -317,7 +317,7 @@ def price_changed(latest, previous):
 def _empty(key, note):
     return {
         "key": key,
-        "category": "",
+        "line_item": "",
         "cadence": "",
         "charges": 0,
         "first": "",
@@ -336,7 +336,7 @@ def _empty(key, note):
 
 
 def _row(key, g, today, note, merged):
-    """A SUB_COLUMNS row from a group's charges g (oldest first, at least one)."""
+    """A SUB_COLUMNS row from a Group's charges g (oldest first, at least one)."""
     days = pd.to_datetime(g["date"])
     spend = -g["amount"].to_numpy()
     name, cadence = _cadence(days.diff().dt.days.dropna().to_numpy()) if len(g) >= 2 else (None, None)
@@ -363,7 +363,7 @@ def _row(key, g, today, note, merged):
     others = sorted(set(g["key"].astype(str)) - {key})
     return {
         "key": key,
-        "category": g["category"].mode().iloc[0],
+        "line_item": g["line_item"].mode().iloc[0],
         "cadence": name or "irregular",
         "charges": len(g),
         "first": g["date"].iloc[0],
@@ -382,8 +382,8 @@ def _row(key, g, today, note, merged):
 
 
 def tracked(decisions):
-    """{key: note} for each group you track: its own answer is yes, or it has none and a key merged into it
-    does. A key merged into another is never a group of its own."""
+    """{key: note} for each Group you track: its own answer is yes, or it has none and a key merged into it
+    does. A key merged into another is never a Group of its own."""
     marked, merged = marks(decisions), merges(decisions)
     out = {}
     for key in list(marked) + list(merged.values()):
@@ -454,7 +454,7 @@ def editor_rows(subs, found, categorized, decisions, today=None):
     """The Recurring editor's rows (EDITOR_COLUMNS): what you track, then the recurring charges discover found
     that you have not answered either way (ongoing ones before the ones that seem to have stopped), then the
     ones you said not to track. A found key merged into another, or whose charges a tracked one already
-    covers, is listed only as part of that one; a merged group is judged on all its charges."""
+    covers, is listed only as part of that one; a merged Group is judged on all its charges."""
     today = pd.Timestamp(today or date.today())
     marked, merged = marks(decisions), merges(decisions)
     pick = [
@@ -465,7 +465,7 @@ def editor_rows(subs, found, categorized, decisions, today=None):
         "last",
         "latest",
         "yearly",
-        "category",
+        "line_item",
         "example",
         "note",
         "includes",
@@ -485,7 +485,7 @@ def editor_rows(subs, found, categorized, decisions, today=None):
         seen.add(key)
         on = marked.get(key)
         g = group_lines(df, key, merged)
-        if key != r["key"] or len(members(key, merged)) > 1:  # a merged group: judged on all its charges
+        if key != r["key"] or len(members(key, merged)) > 1:  # a merged Group: judged on all its charges
             base = _row(key, g, today, on[1] if on else "", merged)
         else:
             base = {
@@ -496,7 +496,7 @@ def editor_rows(subs, found, categorized, decisions, today=None):
                 "last": r["last"],
                 "latest": r["latest"],
                 "yearly": round(r["latest"] * PER_YEAR[r["cadence"]], 2),
-                "category": r["category"],
+                "line_item": r["line_item"],
                 "example": _example(g),
                 "note": on[1] if on else "",
                 "includes": "",
@@ -517,19 +517,19 @@ def editor_rows(subs, found, categorized, decisions, today=None):
     return out[[c for c in EDITOR_COLUMNS]]
 
 
-MONTH_COLUMNS = ["month", "key", "category", "group", "expected", "actual", "name"]
+MONTH_COLUMNS = ["month", "key", "line_item", "group", "expected", "actual", "name"]
 
 
-def subscription_months(categorized, decisions, categories=None, today=None):
+def subscription_months(categorized, decisions, line_items=None, today=None):
     """Each marked subscription's spending each month from its first charge to this month (MONTH_COLUMNS),
-    for the budget view to show it as its own entry under its category. expected is what its cadence says
+    for the budget view to show it as its own entry under its Line Item. expected is what its cadence says
     was due that month at the latest price before it: the last charge for a monthly one, that times the
     charges a month for a weekly or biweekly one, and for a quarterly or yearly one the last charge only in
     the month its next charge fell due. An irregular one expects nothing."""
     today = pd.Timestamp(today or date.today())
     subs = subscriptions(categorized, decisions, today)
     merged = merges(decisions)
-    groups = {} if categories is None or categories.empty else dict(zip(categories["category"], categories["group"]))
+    groups = {} if line_items is None or line_items.empty else dict(zip(line_items["line_item"], line_items["group"]))
     df = _charges(categorized)
     rows = []
     for sub in subs[subs["charges"] > 0].to_dict("records"):
@@ -553,8 +553,8 @@ def subscription_months(categorized, decisions, categories=None, today=None):
                 {
                     "month": month,
                     "key": sub["key"],
-                    "category": sub["category"],
-                    "group": groups.get(sub["category"], ""),
+                    "line_item": sub["line_item"],
+                    "group": groups.get(sub["line_item"], ""),
                     "expected": None if expected is None else round(expected, 2),
                     "actual": round(float(spent.get(month, 0.0)), 2),
                 }
@@ -563,12 +563,12 @@ def subscription_months(categorized, decisions, categories=None, today=None):
 
 
 def monthly_expected(categorized, decisions, through, today=None):
-    """{(category, month): (expected, charges)}: what the recurring charges you track were expected to cost in
+    """{(line_item, month): (expected, charges)}: what the recurring charges you track were expected to cost in
     each month from their first charge through `through` (YYYY-MM), on a monthly footing, for the budget's
     `recurring` rule. A charge counts at its latest price on or before the month's end times its charges a
     year over twelve (a yearly one is a twelfth of its price every month), and only from its first charge
     until it has missed 1.5 cadences; an irregular one counts the twelve months' spending to the month's end
-    over twelve, until it has gone 400 days without a charge. Its category is where its charges mostly go.
+    over twelve, until it has gone 400 days without a charge. Its Line Item is where its charges mostly go.
     A charge linked to a budget line counts toward that line instead (line_expected)."""
     merged, paid = merges(decisions), links(decisions)
     df = _charges(categorized)
@@ -576,9 +576,9 @@ def monthly_expected(categorized, decisions, through, today=None):
     for key in tracked(decisions):
         if key in paid:
             continue
-        for category, month, cost in _monthly_costs(df, key, merged, through):
-            total, n = out.get((category, month), (0.0, 0))
-            out[(category, month)] = (round(total + cost, 2), n + 1)
+        for line_item, month, cost in _monthly_costs(df, key, merged, through):
+            total, n = out.get((line_item, month), (0.0, 0))
+            out[(line_item, month)] = (round(total + cost, 2), n + 1)
     return out
 
 
@@ -598,14 +598,14 @@ def line_expected(categorized, decisions, through):
 
 
 def _monthly_costs(df, key, merged, through):
-    """(category, month, cost) for each month a charge is expected, on a monthly footing (monthly_expected)."""
+    """(line_item, month, cost) for each month a charge is expected, on a monthly footing (monthly_expected)."""
     g = group_lines(df, key, merged)
     if g.empty:
         return
     days = pd.to_datetime(g["date"])
     spend = -g["amount"].to_numpy()
     name, cadence = _cadence(days.diff().dt.days.dropna().to_numpy()) if len(g) >= 2 else (None, None)
-    category = str(g["category"].mode().iloc[0])
+    line_item = str(g["line_item"].mode().iloc[0])
     for month in pd.period_range(days.iloc[0].strftime("%Y-%m"), through, freq="M"):
         start, end = month.start_time, month.end_time
         before = (days <= end).to_numpy()
@@ -618,4 +618,4 @@ def _monthly_costs(df, key, merged, through):
             if (start - last).days > 400:
                 continue
             cost = float(spend[before & (days > end - pd.Timedelta(days=365)).to_numpy()].sum()) / 12
-        yield category, month.strftime("%Y-%m"), cost
+        yield line_item, month.strftime("%Y-%m"), cost

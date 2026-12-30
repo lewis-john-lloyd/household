@@ -4,27 +4,27 @@ The views never write the ledger. Save writes a change set into the views' own D
 the inbox once, like the receipt exporter's), and ingest turns each edit into one ledger row, the same
 row a person would otherwise have typed:
 
-  payee            a review answer for a merchant      -> proposal_decisions (kind category)
-  line             one line's category, split, note,   -> txn_corrections
+  payee            a review answer for a merchant      -> proposal_decisions (kind line_item)
+  line             one line's Line Item, split, note,   -> txn_corrections
                    one_off or void
   budget_line      a budget line's new state, a        -> budget_rules
                    scheduled amount, or its end
   payee_rule       a payee rule's new state; no        -> payee_rules
-                   category (and no ask) stops it
-  category         a category's group and priority     -> categories
-  alias            an old name and what it counts as   -> category_aliases
+                   Line Item (and no ask) stops it
+  Line Item         a Line Item's Group and priority     -> Line Items
+  alias            an old name and what it counts as   -> line_item_aliases
   parameter        a household setting                 -> parameters (jurisdiction household)
   owner            who a merchant's lines of an owned  -> proposal_decisions (kind owner)
                    type are for, until a line says
                    otherwise; blank takes it back
-  category_type    what a category's lines usually     -> proposal_decisions (kind
-                   are (a type), or blank for none        category_type)
+  line_item_type    what a Line Item's lines usually     -> proposal_decisions (kind
+                   are (a type), or blank for none        line_item_type)
   merchant_type    what a merchant's lines are (a      -> proposal_decisions (kind
                    type), or blank to take it back        merchant_type)
   type_merge       a type counted as another           -> proposal_decisions (kind
                    (same_as), or on its own again         type_merge)
-  merchant         how a merchant's lines are          -> proposal_decisions (kinds category
-                   decided: every line one category,      and merchant_ask; with sweep TRUE,
+  merchant         how a merchant's lines are          -> proposal_decisions (kinds Line Item
+                   decided: every line one Line Item,      and merchant_ask; with sweep TRUE,
                    each line asked about, or none;        merchant_sweep)
                    sweep TRUE gives an every-line
                    answer over its lines' own
@@ -44,7 +44,7 @@ row a person would otherwise have typed:
                    remove TRUE takes them out
   explanation      why a stub's withholding is off     -> proposal_decisions (kind withholding)
   not_duplicate    two lines that are both real        -> proposal_decisions (kind duplicate)
-  item             one item's category, from an order  -> item_categories
+  item             one item's Line Item, from an order  -> item_categories
                    history or receipt (the line it
                    explains splits by it)
   subscription     whether to track a merchant's       -> proposal_decisions
@@ -109,11 +109,11 @@ row a person would otherwise have typed:
 
 A change set fails closed: parse checks its shape and every value it can check alone (strict JSON,
 no unknown fields, sizes, enums, dates, regexes), and check then holds each edit against the ledger
-(categories that exist, lines and stubs that exist, splits that add up to the line). One bad edit
+(Line Items that exist, lines and stubs that exist, splits that add up to the line). One bad edit
 refuses the whole file, which stays in the inbox with every reason, so nothing is half applied.
 
 An edit that replaces a setting (a budget line, a scheduled amount on its date, a payee rule, a
-category, an alias, a parameter, a security, an estimate) says in `was` what it replaced: every field of the row in force that the edit can change (WAS_FIELDS), as
+Line Item, an alias, a parameter, a security, an estimate) says in `was` what it replaced: every field of the row in force that the edit can change (WAS_FIELDS), as
 it was when the person edited it, or null for a new one; a `was` missing any of them is refused. If the ledger no longer agrees (another change set or a seed got there first), the file is
 refused rather than written over what the person never saw.
 
@@ -142,7 +142,7 @@ MAX_PATTERN = 200  # a payee pattern or a parameter used as one
 MAX_ERRORS = 25  # reasons listed when a change set is refused
 SOURCE = "web"
 
-NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")  # a category, the shape a split can name
+NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")  # a Line Item, the shape a split can name
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .\-_/]{0,39}$")  # a ticker, or a plan fund's name
 # SDT, or SDT 60, BT 40 (or SDT: 60); a class and its weight part at a colon or spaces, never both ways at once, so
 # a long run of spaces can't make the match try every split of it (CodeQL's inefficient regular expression)
@@ -155,16 +155,19 @@ BOOL = ("TRUE", "FALSE")
 
 # kind -> (required fields, optional fields); every field is a string, `was` an object or null
 KINDS = {
-    "payee": ({"key", "category"}, set()),
+    "payee": ({"key", "line_item"}, set()),
     "line": ({"txn_id", "field", "value"}, set()),
-    "budget_line": ({"line", "effective", "rule"}, {"category", "account", "priority", "amount", "per", "note", "was"}),
-    "payee_rule": ({"pattern", "category", "effective"}, {"precedence", "ask", "was"}),
-    "category": ({"category"}, {"group", "priority", "counts_as", "offered", "retired", "was"}),
-    "alias": ({"alias", "category"}, {"note", "was"}),
+    "budget_line": (
+        {"line", "effective", "rule"},
+        {"line_item", "account", "priority", "amount", "per", "note", "was"},
+    ),
+    "payee_rule": ({"pattern", "line_item", "effective"}, {"precedence", "ask", "was"}),
+    "line_item": ({"line_item"}, {"group", "priority", "counts_as", "offered", "retired", "was"}),
+    "alias": ({"alias", "line_item"}, {"note", "was"}),
     "parameter": ({"key", "value"}, {"was"}),
     "explanation": ({"jurisdiction", "stub_id", "note"}, set()),
     "not_duplicate": ({"txn_a", "txn_b"}, set()),
-    "item": ({"item_id", "category"}, set()),
+    "item": ({"item_id", "line_item"}, set()),
     "job": ({"effective", "person", "employer"}, {"salary", "band", "rating", "fte", "note"}),
     "subscription": ({"key", "subscription"}, {"note"}),
     "recurring_merge": ({"key", "same_as"}, set()),
@@ -173,10 +176,10 @@ KINDS = {
     "budget_line_name": ({"line", "name"}, set()),
     "recipient": ({"key", "deductible"}, set()),
     "owner": ({"key", "owner"}, set()),
-    "merchant": ({"key", "answer"}, {"category", "sweep"}),
+    "merchant": ({"key", "answer"}, {"line_item", "sweep"}),
     "merchant_merge": ({"key", "same_as"}, set()),
     "tax_eligible": ({"key", "eligible"}, set()),
-    "category_type": ({"category", "type"}, set()),
+    "line_item_type": ({"line_item", "type"}, set()),
     "merchant_type": ({"key", "type"}, set()),
     "type_merge": ({"type", "same_as"}, set()),
     "event": ({"event_id", "name", "date"}, {"ends", "note", "remove", "was"}),
@@ -210,23 +213,23 @@ MERCHANT_KINDS = (
     "tax_eligible",
     "merchant_type",
 )
-LINE_FIELDS = ("category", "split", "note", "one_off", "void", "owner", "event", "tax_eligible", "type")
+LINE_FIELDS = ("line_item", "split", "note", "one_off", "void", "owner", "event", "tax_eligible", "type")
 EVENT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,59}$")
 EVENT_NAME = 80  # an event's name, at most
 PERSON_ID = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 PERSON_NAME = 60  # a person's name, at most
 JURISDICTIONS = ("federal", "wi")
 FUTURE_SLACK = timedelta(days=1)  # clocks disagree a little; a change set from further ahead is refused
-REPLACES = {"budget_line", "payee_rule", "category", "alias", "parameter", "security", "estimate"}  # carry `was`
+REPLACES = {"budget_line", "payee_rule", "line_item", "alias", "parameter", "security", "estimate"}  # carry `was`
 # a record two people can change: checked like the above when its edit carries `was` (null for a new record). One
 # saved by views from before they sent it carries none, and is applied as it always was.
 RECORDS = {"event", "person"}
 # every field such an edit can change: `was` gives them all, so a change made since to any of them is seen
 WAS_FIELDS = {
-    "budget_line": ("effective", "category", "account", "priority", "rule", "amount", "per", "note"),
-    "payee_rule": ("category", "precedence", "effective", "ask"),
-    "category": ("group", "priority", "counts_as", "offered", "retired"),
-    "alias": ("category", "note"),
+    "budget_line": ("effective", "line_item", "account", "priority", "rule", "amount", "per", "note"),
+    "payee_rule": ("line_item", "precedence", "effective", "ask"),
+    "line_item": ("group", "priority", "counts_as", "offered", "retired"),
+    "alias": ("line_item", "note"),
     "security": ("name", "asset_class", "expense_ratio", "quote", "wash_group", "proxy"),
     "parameter": ("value",),
     "estimate": ("value",),
@@ -237,7 +240,7 @@ WAS_FIELDS = {
 # fields an edit kind gained after pages were already saving edits of it: a `was` may leave one out, and then
 # says nothing of it (it is not held against the ledger, and the row keeps the ledger's value: rowkinds.later)
 LATER_FIELDS = {
-    "category": ("counts_as", "offered", "retired"),
+    "line_item": ("counts_as", "offered", "retired"),
     "security": ("proxy",),
     "person": ("email",),
     "event": ("ends",),
@@ -315,13 +318,14 @@ def _label(n, edit):
                     "item_id",
                     "event_id",
                     "person_id",
-                    "category",
+                    "line_item",
                 )
                 if isinstance(edit.get(f), str)
             ),
             "",
         )
-    return f"edit {n} ({kind}{' ' + name if name else ''})"
+    said = "Transaction" if kind == "line" else kind  # an answer on one Transaction is the kind `line` in the file
+    return f"edit {n} ({said}{' ' + name if name else ''})"
 
 
 def _shape(edit):
@@ -399,27 +403,27 @@ def _values(kind, e):
             out.append(f"looks_right {e['looks_right']!r} is not yes or no")
     if kind == "subscription" and e["subscription"] not in ("yes", "no"):
         out.append("subscription must be yes or no")
-    if kind in ("category_type", "merchant_type", "type_merge"):
+    if kind in ("line_item_type", "merchant_type", "type_merge"):
         named = [e["type"]] + ([e["same_as"]] if kind == "type_merge" else [])
         for name in named:
             if name and not NAME_RE.match(name):
                 out.append(f"type {name!r}: use lower case letters, digits and _")
         if kind == "type_merge" and (not e["type"] or e["type"] == e["same_as"]):
             out.append("a type is counted as another type, or as none")
-        if kind == "category_type" and not NAME_RE.match(e["category"]):
-            out.append(f"category {e['category']!r}: use lower case letters, digits and _")
+        if kind == "line_item_type" and not NAME_RE.match(e["line_item"]):
+            out.append(f"Line Item {e['line_item']!r}: use lower case letters, digits and _")
     if kind == "tax_eligible" and e["eligible"] not in ("", *taxuse.ANSWERS):
         out.append("eligible must be yes, no or blank")
     if kind == "merchant":
-        category, sweep = e.get("category", ""), e.get("sweep", "")
+        line_item, sweep = e.get("line_item", ""), e.get("sweep", "")
         if e["answer"] not in merchants.ANSWERS:
             out.append(f"answer {e['answer']!r} is not every, ask or none")
-        elif e["answer"] == merchants.EVERY and not category:
-            out.append("an answer for every line needs a category")
-        elif e["answer"] == "none" and category:
-            out.append("no standing answer has no category")
+        elif e["answer"] == merchants.EVERY and not line_item:
+            out.append("an answer for every Transaction needs a Line Item")
+        elif e["answer"] == "none" and line_item:
+            out.append("no standing answer has no Line Item")
         if sweep not in ("", "TRUE") or (sweep and e["answer"] != merchants.EVERY):
-            out.append("sweep is TRUE with an answer for every line, or left out")
+            out.append("sweep is TRUE with an answer for every Transaction, or left out")
     if kind in ("recurring_merge", "recipient_merge", "merchant_merge") and _merge_key(e["same_as"]) == _merge_key(
         e["key"]
     ):
@@ -487,8 +491,8 @@ def _values(kind, e):
             allowed = BUDGET.enums[f]
             if e.get(f, "") and e[f] not in allowed:
                 out.append(f"{f} {e[f]!r} is not one of {', '.join(allowed)}")
-        if e["rule"] != "end" and not e.get("category", ""):
-            out.append("a budget line needs a category")
+        if e["rule"] != "end" and not e.get("line_item", ""):
+            out.append("a budget line needs a Line Item")
         amount = e.get("amount", "")
         if amount and not _number(amount):
             out.append(f"amount {amount!r} is not a number")
@@ -502,10 +506,10 @@ def _values(kind, e):
             out.append(f"precedence {e['precedence']!r} is not a number")
         if e.get("ask", "") not in BOOL + ("",):
             out.append("ask must be TRUE, FALSE or empty")
-    if kind == "category":
-        if not NAME_RE.match(e["category"]):
-            out.append(f"category {e['category']!r}: use lower case letters, digits and _")
-        if e.get("priority", "") not in schema.table(schema.LEDGER, "categories").enums["priority"] + ("",):
+    if kind == "line_item":
+        if not NAME_RE.match(e["line_item"]):
+            out.append(f"Line Item {e['line_item']!r}: use lower case letters, digits and _")
+        if e.get("priority", "") not in schema.table(schema.LEDGER, "line_items").enums["priority"] + ("",):
             out.append(f"priority {e['priority']!r} is not high, medium or low")
         unknown = [t for t in facts.names(e.get("counts_as", "")) if t not in facts.COUNTS]
         if unknown:
@@ -583,7 +587,7 @@ def _values(kind, e):
             if e.get(field, "") and not _date(e[field]):
                 out.append(f"{field} {e[field]!r} is not a date (YYYY-MM-DD)")
         if e["status"] == "hsa" and not e.get("reimbursed_on", ""):
-            out.append("a line paid back from the HSA needs reimbursed_on, the day of the withdrawal")
+            out.append("a Transaction paid back from the HSA needs reimbursed_on, the day of the withdrawal")
         if e.get("insurance", "") not in medical.INSURANCE:
             out.append("insurance must be billed or none")
         if len(e.get("person", "")) > 60 or "\n" in e.get("person", ""):
@@ -608,7 +612,7 @@ def _values(kind, e):
         if fte and (not _number(fte) or not 0 < float(fte) <= 1.5):
             out.append(f"fte {fte!r} is not a share of full time (0.6 for 60%)")
     if kind == "not_duplicate" and e["txn_a"] == e["txn_b"]:
-        out.append("a line is not a duplicate of itself")
+        out.append("a Transaction is not a duplicate of itself")
     if kind in WAS_FIELDS and isinstance(e.get("was"), dict):
         missing = [f for f in WAS_FIELDS[kind] if f not in e["was"] and f not in LATER_FIELDS.get(kind, ())]
         extra = sorted(set(e["was"]) - set(WAS_FIELDS[kind]))
@@ -634,7 +638,7 @@ def _target(e):
     if kind == "not_duplicate":  # a pair is the same pair either way round
         return ("not_duplicate",) + tuple(sorted((e["txn_a"], e["txn_b"])))
     if kind == "line":
-        field = "category" if e["field"] == "split" else e["field"]  # a category and a split replace each other
+        field = "line_item" if e["field"] == "split" else e["field"]  # a Line Item and a split replace each other
         return ("line", e["txn_id"], field)
     if kind in MERCHANT_KINDS:
         return (kind, _merge_key(e["key"]))
@@ -659,7 +663,7 @@ def _target(e):
         return ("medical_document", e["txn_id"], e["link"].strip())
     key = {
         "payee_rule": "pattern",
-        "category": "category",
+        "line_item": "line_item",
         "alias": "alias",
         "parameter": "key",
         "explanation": "stub_id",
@@ -667,11 +671,40 @@ def _target(e):
         "looks_right": "check",
         "security": "symbol",
         "budget_line_name": "line",
-        "category_type": "category",
+        "line_item_type": "line_item",
         "type_merge": "type",
     }[kind]
     extra = (e["jurisdiction"],) if kind == "explanation" else ()
     return (kind, e[key]) + extra
+
+
+# What a page from before 0.82.0 called things, when a Line Item was a Line Item: the kinds of edit, the name of
+# the field, and the two values that carried the word. A change set saved by such a page (one left open, or a
+# file saved before the release and read after it) is read as if it had used the names of now.
+OLD_KINDS = {"category": "line_item", "category_type": "line_item_type", "category_word": "line_item_word"}
+OLD_FIELDS = {"category": "line_item"}
+OLD_PARAMETERS = {"hsa_spending_categories": "hsa_spending_line_items"}
+
+
+def _as_now(edit):
+    """An edit in the names of now, whichever names it was written in (OLD_KINDS, OLD_FIELDS)."""
+    if not isinstance(edit, dict):
+        return edit  # not an edit at all: _shape says so
+
+    def fields(value):
+        if isinstance(value, dict):
+            return {OLD_FIELDS.get(k, k): fields(v) for k, v in value.items()}
+        return value
+
+    out = fields(edit)
+    kind = out.get("kind")
+    if isinstance(kind, str):
+        out["kind"] = OLD_KINDS.get(kind, kind)
+    if out.get("kind") == "line" and isinstance(out.get("field"), str):
+        out["field"] = OLD_FIELDS.get(out["field"], out["field"])
+    if out.get("kind") == "parameter" and isinstance(out.get("key"), str):
+        out["key"] = OLD_PARAMETERS.get(out["key"], out["key"])
+    return out
 
 
 def parse(text: str) -> Result:
@@ -704,6 +737,7 @@ def parse(text: str) -> Result:
     elif len(edits) > MAX_EDITS:
         problems.append(f"{len(edits)} edits, more than {MAX_EDITS}")
         edits = []
+    edits = [_as_now(edit) for edit in edits]
     seen: dict[tuple, int] = {}
     for n, edit in enumerate(edits, start=1):
         wrong = _shape(edit)
@@ -750,7 +784,7 @@ def _describe(e):
     if kind in rowkinds.KINDS:
         return rowkinds.KINDS[kind].describe(e)
     if kind == "payee":
-        return f"payee {e['key']}: {e['category']}"
+        return f"payee {e['key']}: {e['line_item']}"
     if kind == "subscription":
         return f"subscription {e['key']}: {e['subscription']}"
     if kind == "recurring_merge":
@@ -763,15 +797,17 @@ def _describe(e):
         return f"owner {e['key']}: " + (f"for {e['owner'].strip()}" if e["owner"].strip() else "asked again")
     if kind == "merchant":
         if e["answer"] == merchants.EVERY:
-            over = ", its lines' own answers too" if e.get("sweep") == "TRUE" else ""
-            return f"merchant {e['key']}: every line {e['category']}{over}"
+            over = ", its Transactions' own answers too" if e.get("sweep") == "TRUE" else ""
+            return f"merchant {e['key']}: every Transaction {e['line_item']}{over}"
         return f"merchant {e['key']}: " + (
-            "asked line by line" if e["answer"] == merchants.ASK else "no standing answer"
+            "asked Transaction by Transaction" if e["answer"] == merchants.ASK else "no standing answer"
         )
-    if kind == "category_type":
-        return f"category {e['category']}: " + (f"its lines are usually {e['type']}" if e["type"] else "no usual type")
+    if kind == "line_item_type":
+        return f"Line Item {e['line_item']}: " + (
+            f"its Transactions are usually {e['type']}" if e["type"] else "no usual type"
+        )
     if kind == "merchant_type":
-        return f"merchant {e['key']}: " + (f"its lines are {e['type']}" if e["type"] else "no type of its own")
+        return f"merchant {e['key']}: " + (f"its Transactions are {e['type']}" if e["type"] else "no type of its own")
     if kind == "type_merge":
         return f"type {e['type']}: " + (f"counted as {e['same_as']}" if e["same_as"] else "on its own")
     if kind == "tax_eligible":
@@ -805,7 +841,7 @@ def _describe(e):
         who = f" for {e['person']}" if e.get("person") else ""
         return f"estimate {e['year']} {e['key']}{who}: {e['value']}"
     if kind == "line":
-        return f"line {e['txn_id']}: {e['field']} {e['value'] or '(cleared)'}"
+        return f"Transaction {e['txn_id']}: {e['field']} {e['value'] or '(cleared)'}"
     if kind == "budget_line":
         if e["rule"] == "end":
             return f"budget line {e['line']}: ends {e['effective']}"
@@ -814,30 +850,30 @@ def _describe(e):
             replacing = f", replacing {was.get('amount')}" if isinstance(was, dict) else ""
             return (
                 f"budget line {e['line']}: {e.get('amount')} scheduled for {e['effective']} "
-                f"({e.get('category')}){replacing}"
+                f"({e.get('line_item')}){replacing}"
             )
         amount = f" {e.get('amount')} {e.get('per') or 'monthly'}" if e.get("amount") else ""
-        return f"budget line {e['line']}: {e['rule']}{amount} for {e.get('category')} from {e['effective']}"
+        return f"budget line {e['line']}: {e['rule']}{amount} for {e.get('line_item')} from {e['effective']}"
     if kind == "payee_rule":
         asks = e.get("ask") == "TRUE"
-        what = (f"-> {e['category']}" if e["category"] else "") + (" (asks each line)" if asks else "")
+        what = (f"-> {e['line_item']}" if e["line_item"] else "") + (" (asks each Transaction)" if asks else "")
         what = what.strip() or "stopped"
         return f"payee rule {e['pattern']!r} {what} from {e['effective']}"
-    if kind == "category":
+    if kind == "line_item":
         more = "".join(
             f", {word} {e[f]}"
             for f, word in (("counts_as", "counts as"), ("offered", "offered first"), ("retired", "retired"))
             if e.get(f, "")
         )
-        return f"category {e['category']}: group {e.get('group', '') or '(none)'}, priority {e.get('priority', '') or '(none)'}{more}"
+        return f"Line Item {e['line_item']}: Group {e.get('group', '') or '(none)'}, priority {e.get('priority', '') or '(none)'}{more}"
     if kind == "alias":
-        return f"alias {e['alias']} counts as {e['category']}"
+        return f"alias {e['alias']} counts as {e['line_item']}"
     if kind == "parameter":
         return f"parameter {e['key']} = {e['value']!r}"
     if kind == "explanation":
         return f"{e['jurisdiction']} withholding on stub {e['stub_id']} explained"
     if kind == "item":
-        return f"item {e['item_id']}: {e['category']}"
+        return f"item {e['item_id']}: {e['line_item']}"
     if kind == "improvement":
         what = "removed" if e["work"] == "removed" else f"{e['work']} {e.get('cost', '')}"
         return f"improvement {e['property_id']} {e['date']} {e['description'].strip()}: {what}"
@@ -850,10 +886,10 @@ def _describe(e):
         return f"home test {e['property_id']} {e['test'].strip().lower()}{where} {e['date']}: {what}"
     if kind == "medical_line":
         on = f" on {e['reimbursed_on']}" if e.get("reimbursed_on", "") else ""
-        return f"medical line {e['txn_id']}: {e['status']}{on}"
+        return f"medical Transaction {e['txn_id']}: {e['status']}{on}"
     if kind == "medical_document":
         what = "a paper removed" if e["document"] == "removed" else f"{e['document']} attached"
-        return f"medical line {e['txn_id']}: {what}"
+        return f"medical Transaction {e['txn_id']}: {what}"
     if kind == "job":
         pay = f" at {e['salary']}" if e.get("salary") else ""
         fte = f", {e['fte']} FTE" if e.get("fte") else ""
@@ -883,7 +919,7 @@ def _rows(edits, at):
                     "kind": categorize.DECISION_KIND,
                     "decided_at": at,
                     "decision": "approve",
-                    "note": e["category"],
+                    "note": e["line_item"],
                 },
             )
         elif kind == "subscription":
@@ -970,10 +1006,10 @@ def _rows(edits, at):
         elif kind == "owner":
             add("proposal_decisions", owners.decision(_merge_key(e["key"]), e["owner"], at))
         elif kind == "merchant":
-            category = e.get("category", "")
+            line_item = e.get("line_item", "")
             said = [(categorize.ASK_KIND, categorize.ASK_KIND, e["answer"] == merchants.ASK, "")]
-            if category or e["answer"] == "none":  # the one category, or none: an asked merchant may keep its guess
-                said.insert(0, ("payee", categorize.DECISION_KIND, bool(category), category))
+            if line_item or e["answer"] == "none":  # the one Line Item, or none: an asked merchant may keep its guess
+                said.insert(0, ("payee", categorize.DECISION_KIND, bool(line_item), line_item))
             if e.get("sweep") == "TRUE":
                 said.append((categorize.SWEEP_KIND, categorize.SWEEP_KIND, True, at))
             for prefix, decision_kind, yes, note in said:
@@ -989,8 +1025,8 @@ def _rows(edits, at):
                 )
         elif kind == "tax_eligible":
             add("proposal_decisions", taxuse.decision(_merge_key(e["key"]), e["eligible"], at))
-        elif kind == "category_type":
-            add("proposal_decisions", linetypes.decision(linetypes.CATEGORY_KIND, e["category"], e["type"], at))
+        elif kind == "line_item_type":
+            add("proposal_decisions", linetypes.decision(linetypes.LINE_ITEM_KIND, e["line_item"], e["type"], at))
         elif kind == "merchant_type":
             add("proposal_decisions", linetypes.decision(linetypes.MERCHANT_KIND, _merge_key(e["key"]), e["type"], at))
         elif kind == "type_merge":
@@ -1062,11 +1098,11 @@ def _rows(edits, at):
             add("budget_rules", {c: e.get(c, "") for c in BUDGET.columns})
         elif kind == "payee_rule":
             add("payee_rules", {c: e.get(c, "") for c in RULES.columns})
-        elif kind == "category":
+        elif kind == "line_item":
             add(
-                "categories",
+                "line_items",
                 {
-                    "category": e["category"],
+                    "line_item": e["line_item"],
                     "group": e.get("group", ""),
                     "priority": e.get("priority", ""),
                     # what the edit does not say rides along from the row it replaces
@@ -1078,7 +1114,7 @@ def _rows(edits, at):
                 },
             )
         elif kind == "alias":
-            add("category_aliases", {"alias": e["alias"], "category": e["category"], "note": e.get("note", "")})
+            add("line_item_aliases", {"alias": e["alias"], "line_item": e["line_item"], "note": e.get("note", "")})
         elif kind == "parameter":
             add(
                 "parameters",
@@ -1195,8 +1231,8 @@ def _rows(edits, at):
             )
         elif kind == "item":
             add(
-                "item_categories",
-                {"item_id": e["item_id"], "category": e["category"], "recorded_at": at, "source": SOURCE},
+                "item_line_items",
+                {"item_id": e["item_id"], "line_item": e["line_item"], "recorded_at": at, "source": SOURCE},
             )
         elif kind == "job":
             add(
@@ -1279,10 +1315,10 @@ def _current(e, read):
         return _in_force(rules, ["line"], [e["line"]], order="month")
     if kind == "payee_rule":
         return _in_force(read("payee_rules"), ["pattern"], [e["pattern"]], order="effective")
-    if kind == "category":
-        return _in_force(read("categories"), ["category"], [e["category"]])
+    if kind == "line_item":
+        return _in_force(read("line_items"), ["line_item"], [e["line_item"]])
     if kind == "alias":
-        return _in_force(read("category_aliases"), ["alias"], [e["alias"]])
+        return _in_force(read("line_item_aliases"), ["alias"], [e["alias"]])
     if kind == "security":
         return _in_force(read("securities"), ["symbol"], [e["symbol"]])
     if kind in RECORDS:  # the record as it stands, None once it is removed
@@ -1322,16 +1358,16 @@ def check(edits, read):
 
     read(name) returns a ledger table. Raises ParseError listing every edit that does not fit.
     """
-    categories = compute.latest(read("categories"), ["category"])
-    known = set(categories["category"].astype(str).str.strip()) if len(categories) else set()
-    known |= {e["category"] for e in edits if e["kind"] == "category"}  # added by this change set
+    line_items = compute.latest(read("line_items"), ["line_item"])
+    known = set(line_items["line_item"].astype(str).str.strip()) if len(line_items) else set()
+    known |= {e["line_item"] for e in edits if e["kind"] == "line_item"}  # added by this change set
     txns = read("transactions")
     amounts = dict(zip(txns["txn_id"].astype(str), txns["amount"])) if len(txns) else {}
     stubs = read("paystubs")
     stub_ids = set(stubs["stub_id"].astype(str)) if len(stubs) else set()
     bought = read("order_items")
     item_ids = set(bought["item_id"].astype(str)) if len(bought) else set()
-    # what the household has said, the facts kept on records with it (the types, what a category counts as)
+    # what the household has said, the facts kept on records with it (the types, what a Line Item counts as)
     household = settings.household(facts.with_records(read("parameters"), read))
     may_own = owners.may_own(known, household)
     kinds = set(linetypes.names(household)[0])
@@ -1351,20 +1387,20 @@ def check(edits, read):
     problems = []
     for n, e in enumerate(edits, start=1):
         kind, wrong = e["kind"], []
-        category = e.get("category", "")
+        line_item = e.get("line_item", "")
         if kind in rowkinds.KINDS:
             wrong += rowkinds.KINDS[kind].check(e, read, edits)
         if kind == "line":
             if e["txn_id"] not in amounts:
-                wrong.append("no such transaction")
+                wrong.append("no such Transaction")
             elif e["field"] == "owner" and e["value"] and e["value"].strip().lower() not in may_own:
-                wrong.append(f"not a line item to give it to: {e['value']}")
+                wrong.append(f"not a Line Item to give it to: {e['value']}")
             elif e["field"] == "type" and e["value"] and e["value"] not in kinds:
                 wrong.append(f"not a type: {e['value']}")
             elif e["field"] == "event" and e["value"] and e["value"] not in happenings:
                 wrong.append(f"no such event: {e['value']}")
-            elif e["field"] == "category" and e["value"] and e["value"] not in known:
-                wrong.append(f"not a category: {e['value']}")
+            elif e["field"] == "line_item" and e["value"] and e["value"] not in known:
+                wrong.append(f"not a Line Item: {e['value']}")
             elif e["field"] == "split" and e["value"]:
                 try:
                     parts = categorize.parse_split(e["value"], amounts[e["txn_id"]], known)
@@ -1372,11 +1408,11 @@ def check(edits, read):
                     wrong.append(f"split: {err}")
                 else:  # a part written type@owner names a line item that can be given a line
                     given = {c.split("@")[1] for c, _ in parts if "@" in c}
-                    wrong += [f"split: not a line item to give it to: {o}" for o in sorted(given - may_own)]
+                    wrong += [f"split: not a Line Item to give it to: {o}" for o in sorted(given - may_own)]
         elif kind == "person":
             if e.get("remove") != "TRUE":
                 unknown = [i for i in people.line_items(e.get("line_items", "")) if i not in known]
-                wrong += [f"not a category: {i}" for i in unknown]
+                wrong += [f"not a Line Item: {i}" for i in unknown]
         elif kind == "security":
             # each code must be a node of the allocation targets in force, or the fund would count nowhere
             nodes = allocation.tree(read("allocation_targets"), datetime.now(timezone.utc).date().isoformat())
@@ -1387,36 +1423,36 @@ def check(edits, read):
         elif kind == "item":
             if e["item_id"] not in item_ids:
                 wrong.append("no such item")
-            elif category not in known:
-                wrong.append(f"not a category: {category}")
+            elif line_item not in known:
+                wrong.append(f"not a Line Item: {line_item}")
         elif kind == "improvement":
             homes = read("properties")
             if e["property_id"] not in (set(homes["property_id"].astype(str)) if len(homes) else set()):
                 wrong.append(f"no home {e['property_id']}")
             receipt = e.get("receipt", "").strip()
             if receipt and not receipt.startswith("https://") and receipt not in amounts:
-                wrong.append(f"receipt {receipt!r} is neither a transaction nor an https link")
+                wrong.append(f"receipt {receipt!r} is neither a Transaction nor an https link")
         elif kind in ("project_document", "home_test"):
             homes = read("properties")
             if e["property_id"] not in (set(homes["property_id"].astype(str)) if len(homes) else set()):
                 wrong.append(f"no home {e['property_id']}")
         elif kind in ("medical_line", "medical_document"):
             if e["txn_id"] not in amounts:
-                wrong.append("no such transaction")
+                wrong.append("no such Transaction")
         elif kind == "job":
             jobs = read("comp_events")
             paid = set(stubs["person"].astype(str)) if len(stubs) else set()
             paid |= set(jobs["person"].astype(str)) if len(jobs) else set()
             if e["person"] not in paid:
                 wrong.append(f"no pay stubs or jobs for {e['person']}")
-        elif kind in ("category_type", "merchant_type") and e["type"] and e["type"] not in kinds:
+        elif kind in ("line_item_type", "merchant_type") and e["type"] and e["type"] not in kinds:
             wrong.append(f"not a type: {e['type']}")
-        elif kind == "category_type" and e["category"] not in known:
-            wrong.append(f"not a category: {e['category']}")
+        elif kind == "line_item_type" and e["line_item"] not in known:
+            wrong.append(f"not a Line Item: {e['line_item']}")
         elif kind == "type_merge" and e["same_as"] and e["same_as"] not in kinds:
             wrong.append(f"not a type: {e['same_as']}")
-        elif kind == "merchant" and category and category not in known:
-            wrong.append(f"not a category: {category}")
+        elif kind == "merchant" and line_item and line_item not in known:
+            wrong.append(f"not a Line Item: {line_item}")
         elif kind == "merchant_merge" and e["same_as"].strip():
             at, seen = _merge_key(e["same_as"]), set()
             while at in joined and at not in seen and at != _merge_key(e["key"]):
@@ -1425,15 +1461,15 @@ def check(edits, read):
             if at == _merge_key(e["key"]):
                 wrong.append(f"{e['same_as']} already counts under {e['key']}: that would be a circle")
         elif kind == "owner" and e["owner"].strip() and e["owner"].strip().lower() not in may_own:
-            wrong.append(f"not a line item to give it to: {e['owner']}")
-        elif kind in ("payee", "alias") and category not in known:
-            wrong.append(f"not a category: {category}")
-        elif kind in ("budget_line", "payee_rule") and category and category not in known:
-            wrong.append(f"not a category: {category}")
+            wrong.append(f"not a Line Item to give it to: {e['owner']}")
+        elif kind in ("payee", "alias") and line_item not in known:
+            wrong.append(f"not a Line Item: {line_item}")
+        elif kind in ("budget_line", "payee_rule") and line_item and line_item not in known:
+            wrong.append(f"not a Line Item: {line_item}")
         elif kind == "explanation" and e["stub_id"] not in stub_ids:
             wrong.append("no such pay stub")
         elif kind == "not_duplicate":
-            wrong += [f"no such transaction {t}" for t in (e["txn_a"], e["txn_b"]) if t not in amounts]
+            wrong += [f"no such Transaction {t}" for t in (e["txn_a"], e["txn_b"]) if t not in amounts]
         elif kind in ("recurring_line", "budget_line_name") and e["line"].strip():
             rules = decisions.renamed_lines(read("budget_rules"), read("proposal_decisions"))
             lines = set(rules["line"].astype(str).str.strip()) if len(rules) else set()

@@ -35,6 +35,6 @@ The web app's checks run in `web/`: `npm run format:check`, `npm run typecheck`,
 
 [docs/](docs/README.md), grouped by reader:
 
-- **Using it:** [the inbox](docs/inbox.md), [investments](docs/investments.md), [categories, budget and the monthly checklist](docs/budget.md), [mortgage, retirement and pay history](docs/planning.md), [the views](docs/views.md), [receipts, the weekly email and the county check](docs/apps-scripts.md)
+- **Using it:** [the inbox](docs/inbox.md), [investments](docs/investments.md), [Line Items, budget and the monthly checklist](docs/budget.md), [mortgage, retirement and pay history](docs/planning.md), [the views](docs/views.md), [receipts, the weekly email and the county check](docs/apps-scripts.md)
 - **How it works:** [how it fits together](docs/architecture.md) (with diagrams), [decisions](docs/decisions.md), [safety and privacy](docs/safety.md)
 - **Working on it:** [development, tax law and releases](docs/development.md)

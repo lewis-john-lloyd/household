@@ -1,6 +1,6 @@
-// The editor's forms: budget lines, payee rules, categories, jobs, settings.
+// The editor's forms: budget lines, payee rules, Line Items, jobs, settings.
 
-// Each editor part lives on the page it is about: review, merchants, rules, categories and duplicates (and a
+// Each editor part lives on the page it is about: review, merchants, rules, Line Items and duplicates (and a
 // transaction's own page) on Books, withholding on Pay, alerts and saved changes on Status, and how the
 // household is set up (its people, accounts and settings, and who may use the views) under Setup. Each page's
 // submenu lists its own parts and its editor parts together; an "edit:" part opens the editor under that page.
@@ -11,7 +11,7 @@ var EDIT_HOME: Record<string, string> = {
   events: "books",
   merchants: "books",
   transaction: "books",
-  categories: "books",
+  line_items: "books",
   withholding: "pay",
   waiting: "status",
   alerts: "status",
@@ -45,7 +45,7 @@ var PAGE_PARTS: Record<string, string[][]> = {
     ["edit:events", "Events"],
     ["edit:merchants", "Merchants"],
     ["edit:rules", "Payee rules"],
-    ["edit:categories", "Categories"],
+    ["edit:line_items", "Line Items"],
     ["edit:duplicates", "Duplicates"],
   ],
   status: [
@@ -56,7 +56,7 @@ var PAGE_PARTS: Record<string, string[][]> = {
     ["edit:waiting", "Saved changes"],
   ],
   budget: [
-    ["lines", "Lines"],
+    ["lines", "Budgets"],
     ["recurring", "Recurring"],
   ],
   taxes: [
@@ -202,7 +202,7 @@ function redrawEditor() {
     ({
       review: drawReview,
       rules: drawRules,
-      categories: drawCategories,
+      line_items: drawLineItems,
       settings: drawSettings,
       alerts: drawAlerts,
       withholding: drawWithholding,
@@ -336,7 +336,7 @@ function budgetWas(l: Row) {
 function rowWas(l: Row): Row {
   return {
     effective: l.effective,
-    category: l.category,
+    line_item: l.line_item,
     account: l.account,
     priority: l.priority,
     rule: l.rule,
@@ -367,13 +367,13 @@ function chargeLine(key: string): string {
 
 // Links a recurring charge to the budget line it pays ("" unlinks it); a charge that pays a line is tracked.
 function linkCharge(r: Row, line: string) {
-  stage({ kind: "recurring_line", key: r.key, line: line }, r.key + (line ? ": pays budget line " + line : ": pays no line"));
+  stage({ kind: "recurring_line", key: r.key, line: line }, r.key + (line ? ": pays budget " + line : ": pays no budget"));
   if (line && r.marked !== "yes" && !edited("subscription|" + r.key.toUpperCase()))
     stage({ kind: "subscription", key: r.key, subscription: "yes" }, r.key + ": track as recurring");
 }
 
 // A budget line's change from a date, its end, or a scheduled amount. A "recurring" line's target is the
-// charges picked as the ones it pays (else its category's tracked charges) plus the amount, an allowance for
+// charges picked as the ones it pays (else its Line Item's tracked charges) plus the amount, an allowance for
 // the rest, shown added up as it is typed.
 function budgetForm(given: Row | null, done: () => void, preset?: string) {
   var form = el("form", null, "edit");
@@ -381,7 +381,7 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
   var l: Row = given || {
     line: preset || "",
     effective: "",
-    category: preset || "",
+    line_item: preset || "",
     account: "",
     priority: "",
     rule: "fixed",
@@ -390,21 +390,21 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
     note: "",
     in_force: "new",
   };
-  var name = isNew ? field(form, "Line", textInput(preset || "", "", "groceries")) : null;
+  var name = isNew ? field(form, "Budget", textInput(preset || "", "", "groceries")) : null;
   var effective = field(form, "From", dateInput(firstOfMonth()));
   var rule = field(form, "Target from", choice(RULES, l.rule === "end" ? "fixed" : l.rule, RULE_NAMES));
   var amount = field(form, "Amount", textInput(l.amount, "amount"));
   var per = field(form, "Per", choice(PERS, l.per || "monthly"));
-  var category = field(form, "Category", categoryChoice(l.category || l.spends_from));
-  var named = l.category || l.spends_from;
+  var line_item = field(form, "Line Item", lineItemChoice(l.line_item || l.spends_from));
+  var named = l.line_item || l.spends_from;
   if (
     named &&
-    !(editor!.categories || []).some(function (c) {
-      return c.category === named;
+    !(editor!.line_items || []).some(function (c) {
+      return c.line_item === named;
     })
   )
     form.appendChild(
-      el("p", named + " isn't a category: pick one, or add it under Categories, before keeping a change.", "error field-note"),
+      el("p", named + " isn't a Line Item: pick one, or add it under Line Items, before keeping a change.", "error field-note"),
     );
   var charges = el("div", null, "recurring-sum");
   form.appendChild(charges);
@@ -438,19 +438,19 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
           return picked[r.key];
         })
       : ongoing.filter(function (r) {
-          return r.marked === "yes" && r.category === category.value && !chargeLine(r.key);
+          return r.marked === "yes" && r.line_item === line_item.value && !chargeLine(r.key);
         });
     var total = 0;
     mine.forEach(function (r) {
       total += (Number(r.yearly) || 0) / 12;
     });
     var pick = el("fieldset", null, "charge-pick");
-    pick.appendChild(el("legend", "Recurring charges this line pays"));
+    pick.appendChild(el("legend", "Recurring charges this budget pays"));
     ongoing
       .slice()
       .sort(function (a, b) {
         var rank = function (r: Row) {
-          return picked[r.key] ? 0 : r.category === category.value ? 1 : 2;
+          return picked[r.key] ? 0 : r.line_item === line_item.value ? 1 : 2;
         };
         return rank(a) - rank(b) || chargeName(a).localeCompare(chargeName(b));
       })
@@ -480,8 +480,8 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
         el(
           "div",
           mine.length
-            ? "None picked: the line counts the tracked charges in " + category.value + " that pay no other line."
-            : "None picked, and no tracked charges in " + (category.value || "this category") + ": pick the ones it pays.",
+            ? "None picked: the budget counts the tracked charges in " + line_item.value + " that pay no other budget."
+            : "None picked, and no tracked charges in " + (line_item.value || "this Line Item") + ": pick the ones it pays.",
           "support",
         ),
       );
@@ -496,7 +496,7 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
     charges.appendChild(t);
     charges.appendChild(el("div", "A charge's new price moves the target with it.", "support"));
   };
-  [rule, per, category].forEach(function (c) {
+  [rule, per, line_item].forEach(function (c) {
     c.addEventListener("change", showCharges);
   });
   amount.addEventListener("input", showCharges);
@@ -510,13 +510,13 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
     return isNew ? name!.value.trim() : l.line;
   }
   actions.appendChild(
-    button(isNew ? "Add line" : l.in_force === "ended" ? "Start again" : "Keep", function () {
+    button(isNew ? "Add budget" : l.in_force === "ended" ? "Start again" : "Keep", function () {
       var e = {
         kind: "budget_line",
         line: lineName(),
         effective: effective.value,
         rule: rule.value,
-        category: category.value,
+        line_item: line_item.value,
         account: account.value.trim(),
         priority: priority.value,
         amount: amount.value.trim().replace(/,/g, ""),
@@ -525,15 +525,15 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
         was: isNew ? null : budgetWas(l),
       };
       var wrong = !e.line
-        ? "Name the line."
+        ? "Name the budget."
         : !isDate(e.effective)
           ? "Pick the date it starts."
-          : !e.category
-            ? "Pick a category."
+          : !e.line_item
+            ? "Pick a Line Item."
             : e.amount && !isAmount(e.amount)
               ? "The amount is not a number."
               : !e.amount && (e.rule === "fixed" || e.rule === "billed" || e.rule === "sinking_fund")
-                ? "A " + e.rule + " line needs an amount."
+                ? "A " + e.rule + " budget needs an amount."
                 : "";
       if (wrong) {
         error.textContent = wrong;
@@ -541,13 +541,13 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
       }
       stage(
         e,
-        "budget line " +
+        "budget " +
           e.line +
           ": " +
           e.rule +
           (e.amount ? " " + e.amount + " " + e.per : "") +
           " for " +
-          e.category +
+          e.line_item +
           " from " +
           e.effective,
       );
@@ -562,7 +562,7 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
     // ending a line is the one step here that stops a budget, so it is quiet and asks once, in place
     var asked = false;
     var end = button(
-      "End line",
+      "End budget",
       function () {
         if (!isDate(effective.value)) {
           error.textContent = "Pick the date it ends.";
@@ -576,7 +576,7 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
         }
         stage(
           { kind: "budget_line", line: l.line, effective: effective.value, rule: "end", was: budgetWas(l) },
-          "budget line " + l.line + ": ends " + effective.value,
+          "budget " + l.line + ": ends " + effective.value,
         );
         done();
       },
@@ -589,7 +589,7 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
     var part = el("div", null, "form-part");
     part.appendChild(el("h4", "Schedule an amount"));
     part.appendChild(
-      el("p", "One amount in one month, on top of the line's own; 0 on a date cancels the amount there.", "support"),
+      el("p", "One amount in one month, on top of the budget's own; 0 on a date cancels the amount there.", "support"),
     );
     form.appendChild(part);
     var on = field(form, "Scheduled on", dateInput(""));
@@ -608,11 +608,11 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
             line: l.line,
             effective: on.value,
             rule: "scheduled",
-            category: l.category || l.spends_from,
+            line_item: l.line_item || l.spends_from,
             amount: much.value.trim().replace(/,/g, ""),
             was: before ? rowWas(before) : null,
           },
-          "budget line " +
+          "budget " +
             l.line +
             ": " +
             much.value.trim() +
@@ -630,20 +630,20 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
 }
 
 function ruleWas(r: Row) {
-  return { category: r.category, precedence: r.precedence, effective: r.effective, ask: r.ask };
+  return { line_item: r.line_item, precedence: r.precedence, effective: r.effective, ask: r.ask };
 }
 
 function ruleForm(given: Row | null, done: () => void) {
   var form = el("form", null, "edit");
   var isNew = !given;
-  var r: Row = given || { pattern: "", category: "", precedence: "", effective: "", ask: "FALSE" };
+  var r: Row = given || { pattern: "", line_item: "", precedence: "", effective: "", ask: "FALSE" };
   var pattern = isNew ? field(form, "Pattern (matches the payee)", textInput("", "wide", "ACME GROCER")) : null;
-  var category = field(form, "Category", categoryChoice(r.category, isNew ? "(choose)" : "(none: only asks)"));
+  var line_item = field(form, "Line Item", lineItemChoice(r.line_item, isNew ? "(choose)" : "(none: only asks)"));
   var precedence = field(form, "Precedence (lower wins)", textInput(r.precedence, "amount"));
   var ask = document.createElement("input");
   ask.type = "checkbox";
   ask.checked = r.ask === "TRUE";
-  field(form, "Ask about each line", ask);
+  field(form, "Ask about each Transaction", ask);
   var effective = field(form, "From", dateInput(today()));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
@@ -659,7 +659,7 @@ function ruleForm(given: Row | null, done: () => void) {
       var e = {
         kind: "payee_rule",
         pattern: text,
-        category: category.value,
+        line_item: line_item.value,
         effective: effective.value,
         precedence: precedence.value.trim(),
         ask: ask.checked ? "TRUE" : "FALSE",
@@ -673,8 +673,8 @@ function ruleForm(given: Row | null, done: () => void) {
             ? "Pick the date it starts."
             : e.precedence && !isAmount(e.precedence)
               ? "Precedence is a number."
-              : !e.category && !ask.checked
-                ? "Pick a category, or tick ask."
+              : !e.line_item && !ask.checked
+                ? "Pick a Line Item, or tick ask."
                 : "";
       if (wrong) {
         error.textContent = wrong;
@@ -685,8 +685,8 @@ function ruleForm(given: Row | null, done: () => void) {
         "payee rule " +
           text +
           ": " +
-          (e.category || "(no guess)") +
-          (ask.checked ? ", asks each line" : "") +
+          (e.line_item || "(no guess)") +
+          (ask.checked ? ", asks each Transaction" : "") +
           " from " +
           e.effective,
       );
@@ -704,7 +704,7 @@ function ruleForm(given: Row | null, done: () => void) {
           {
             kind: "payee_rule",
             pattern: r.pattern,
-            category: "",
+            line_item: "",
             effective: effective.value,
             precedence: r.precedence,
             ask: "FALSE",
@@ -721,38 +721,38 @@ function ruleForm(given: Row | null, done: () => void) {
   return form;
 }
 
-function categoryForm(given: Row | null, done: () => void) {
+function lineItemForm(given: Row | null, done: () => void) {
   var form = el("form", null, "edit");
   var isNew = !given;
-  var c: Row = given || { category: "", group: "", priority: "" };
-  var name = isNew ? field(form, "Category", textInput("", "", "lower_case")) : null;
+  var c: Row = given || { line_item: "", group: "", priority: "" };
+  var name = isNew ? field(form, "Line Item", textInput("", "", "lower_case")) : null;
   var group = field(form, "Group", textInput(c.group));
   var priority = field(form, "Priority", choice(PRIORITIES, c.priority));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
   actions.appendChild(
-    button(isNew ? "Add category" : "Keep", function () {
+    button(isNew ? "Add Line Item" : "Keep", function () {
       var e = {
-        kind: "category",
-        category: isNew ? name!.value.trim() : c.category,
+        kind: "line_item",
+        line_item: isNew ? name!.value.trim() : c.line_item,
         group: group.value.trim(),
         priority: priority.value,
-        was: isNew ? null : categoryWas(c),
+        was: isNew ? null : lineItemWas(c),
       };
-      if (!/^[a-z][a-z0-9_]*$/.test(e.category)) {
+      if (!/^[a-z][a-z0-9_]*$/.test(e.line_item)) {
         error.textContent = "Use lower case letters, digits and _.";
         return;
       }
       if (
         isNew &&
-        editor!.categories.some(function (x) {
-          return x.category === e.category;
+        editor!.line_items.some(function (x) {
+          return x.line_item === e.line_item;
         })
       ) {
-        error.textContent = "That category exists.";
+        error.textContent = "That Line Item exists.";
         return;
       }
-      stage(e, "category " + e.category + ": group " + (e.group || "(none)") + ", priority " + (e.priority || "(none)"));
+      stage(e, "Line Item " + e.line_item + ": Group " + (e.group || "(none)") + ", priority " + (e.priority || "(none)"));
       done();
     }),
   );
@@ -764,9 +764,9 @@ function categoryForm(given: Row | null, done: () => void) {
 function aliasForm(given: Row | null, done: () => void) {
   var form = el("form", null, "edit");
   var isNew = !given;
-  var a: Row = given || { alias: "", category: "", note: "" };
+  var a: Row = given || { alias: "", line_item: "", note: "" };
   var name = isNew ? field(form, "Old name", textInput("")) : null;
-  var category = field(form, "Counts as", categoryChoice(a.category));
+  var line_item = field(form, "Counts as", lineItemChoice(a.line_item));
   var note = field(form, "Note", textInput(a.note, "wide"));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
@@ -775,15 +775,15 @@ function aliasForm(given: Row | null, done: () => void) {
       var e = {
         kind: "alias",
         alias: isNew ? name!.value.trim() : a.alias,
-        category: category.value,
+        line_item: line_item.value,
         note: note.value.trim(),
-        was: isNew ? null : { category: a.category, note: a.note },
+        was: isNew ? null : { line_item: a.line_item, note: a.note },
       };
-      if (!e.alias || !e.category) {
-        error.textContent = "An alias needs a name and a category.";
+      if (!e.alias || !e.line_item) {
+        error.textContent = "An alias needs a name and a Line Item.";
         return;
       }
-      stage(e, "alias " + e.alias + " counts as " + e.category);
+      stage(e, "alias " + e.alias + " counts as " + e.line_item);
       done();
     }),
   );

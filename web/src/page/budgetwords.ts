@@ -130,7 +130,7 @@ function kindOf(lines: Row[]) {
 interface LineStatus {
   text: string;
   tone: string;
-  open?: string; // for a check, what to look at: "charge:<key>", "txn:<id>" or "line:<category>"
+  open?: string; // for a check, what to look at: "charge:<key>", "txn:<id>" or "line:<line_item>"
 }
 
 var TONE_ICON: Record<string, string> = { ok: "check", watch: "trending", check: "warning", over: "error" };
@@ -165,7 +165,7 @@ function openHint() {
 
 // The tracked charges of a line item whose latest charge changed price: worth a look before trusting the line,
 // since a one-time purchase from the same merchant reads as a new price. A charge belongs to the budget line it
-// pays, else to its line item's recurring charges or its category.
+// pays, else to its line item's recurring charges or its Line Item.
 function priceChecks(l: ViewLine, lines: Row[]): Row[] {
   var names = lines.map(function (x) {
     return x.line;
@@ -176,7 +176,7 @@ function priceChecks(l: ViewLine, lines: Row[]): Row[] {
   return (budget.data!.tracked || []).filter(function (t) {
     if (t.status !== "price changed") return false;
     var pays = chargeLine(t.key);
-    return pays ? names.indexOf(pays) >= 0 : keys.indexOf(t.key) >= 0 || t.category === l.category;
+    return pays ? names.indexOf(pays) >= 0 : keys.indexOf(t.key) >= 0 || t.line_item === l.line_item;
   });
 }
 
@@ -191,7 +191,7 @@ function checksFor(l: ViewLine, lines: Row[]): { c: BudgetCheck; settled: boolea
             check: "price_changed|" + t.key + "|" + t.last + "|" + Number(t.latest).toFixed(2),
             kind: "price_changed",
             about: t.key,
-            category: l.category,
+            line_item: l.line_item,
             label: chargeName(t) + " " + priceWords(t),
             detail:
               chargeName(t) +
@@ -205,7 +205,7 @@ function checksFor(l: ViewLine, lines: Row[]): { c: BudgetCheck; settled: boolea
           };
         })
       : budget.data!.checks.filter(function (c) {
-          return c.category === l.category;
+          return c.line_item === l.line_item;
         });
   return all.map(function (c) {
     var e = edited("looks_right|" + c.check);
@@ -214,26 +214,26 @@ function checksFor(l: ViewLine, lines: Row[]): { c: BudgetCheck; settled: boolea
 }
 
 // What a check opens: what it rests on (a charge's lines, a transaction's page), or the line item's drawer.
-function openCheck(open: string, category: string, v: BudgetView) {
+function openCheck(open: string, line_item: string, v: BudgetView) {
   var at = open.indexOf(":");
   var what = open.slice(0, at),
     id = open.slice(at + 1);
   if (what === "charge") openCharge(id);
   else if (what === "txn") openTransaction(id);
   else {
-    budget.open = { category: category };
-    openLine(category, v);
+    budget.open = { line_item: line_item };
+    openLine(line_item, v);
   }
 }
 
-function checkAction(st: LineStatus, category: string, v: BudgetView) {
+function checkAction(st: LineStatus, line_item: string, v: BudgetView) {
   return function () {
-    openCheck(st.open || "line:" + category, category, v);
+    openCheck(st.open || "line:" + line_item, line_item, v);
   };
 }
 
 // The words on a check's button: what it opens.
-var CHECK_OPENS: Record<string, string> = { charge: "See its charges", txn: "Open that line", line: "Open the line item" };
+var CHECK_OPENS: Record<string, string> = { charge: "See its charges", txn: "Open that Transaction", line: "Open the Line Item" };
 
 function priceWords(t: Row) {
   return cents.format(Number(t.previous)) + " \u2192 " + cents.format(Number(t.latest));
@@ -256,7 +256,7 @@ function yearPaced(lines: Row[]) {
   return now.length > 0 && now.every(yearlyLine);
 }
 
-// Each category's spending from a year's start to a day, in one pass over the book's days, kept while the book
+// Each Line Item's spending from a year's start to a day, in one pass over the book's days, kept while the book
 // and the days asked are the same: every line item judged on its year reads it, so the book is read once a draw.
 var ytdCache: { days: unknown; from: string; through: string; sums: Record<string, number> } | null = null;
 
@@ -280,7 +280,7 @@ interface YearPace {
   setAside: boolean; // a sinking fund (set aside evenly), not a payment that lands when it lands
 }
 
-function yearPace(v: BudgetView, category: string, lines: Row[]): YearPace | null {
+function yearPace(v: BudgetView, line_item: string, lines: Row[]): YearPace | null {
   var yearly = lines.filter(yearlyLine);
   var year = yearly.reduce(function (t, x) {
     return t + (Number(x.amount) || 0) * (PER_MONTH[x.per] || 1) * 12;
@@ -288,7 +288,7 @@ function yearPace(v: BudgetView, category: string, lines: Row[]): YearPace | nul
   if (!year) return null;
   var through = v.through,
     from = through.slice(0, 4) + "-01-01";
-  var spent = yearToDate(from, through)[category] || 0;
+  var spent = yearToDate(from, through)[line_item] || 0;
   var days = (Date.parse(through) - Date.parse(from)) / 864e5 + 1,
     inYear = (Date.parse(through.slice(0, 4) + "-12-31") - Date.parse(from)) / 864e5 + 1;
   return {
@@ -304,8 +304,8 @@ function yearPace(v: BudgetView, category: string, lines: Row[]): YearPace | nul
 
 // A line item judged on its year: past the year's budget is over. An annual fund is set aside evenly, so
 // spending ahead of an even pace is worth knowing; a payment set per year lands when it lands, so it isn't.
-function annualStatus(v: BudgetView, category: string, lines: Row[]): LineStatus | null {
-  var p = yearPace(v, category, lines);
+function annualStatus(v: BudgetView, line_item: string, lines: Row[]): LineStatus | null {
+  var p = yearPace(v, line_item, lines);
   if (!p) return null;
   var share = Math.round((100 * p.spent) / p.year) + "% of the year";
   if (p.spent > p.year + 0.5)
@@ -325,8 +325,8 @@ interface Judged {
 }
 
 // One line item, judged by its own measure: its year for a line set per year, else its period.
-function judgeLine(v: BudgetView, l: { category: string; target: number; actual: number }, lines: Row[]): Judged {
-  var pace = yearPaced(lines) ? yearPace(v, l.category, lines) : null;
+function judgeLine(v: BudgetView, l: { line_item: string; target: number; actual: number }, lines: Row[]): Judged {
+  var pace = yearPaced(lines) ? yearPace(v, l.line_item, lines) : null;
   return {
     actual: l.actual,
     target: l.target,
@@ -335,8 +335,8 @@ function judgeLine(v: BudgetView, l: { category: string; target: number; actual:
   };
 }
 
-// Whether a total (a group, a kind) is over: its other line items' spending past their budgets, or one judged
-// on its year past its year. A yearly payment landing this month doesn't turn its group red, and every view
+// Whether a total (a Group, a kind) is over: its other line items' spending past their budgets, or one judged
+// on its year past its year. A yearly payment landing this month doesn't turn its Group red, and every view
 // says the same of the same numbers.
 function totalOver(parts: Judged[]) {
   var actual = 0,
@@ -377,13 +377,13 @@ function lineStatus(v: BudgetView, l: ViewLine, lines: Row[]): LineStatus | null
     return !x.settled;
   });
   if (checks.length === 1) return { text: checks[0].c.label, tone: "check", open: checks[0].c.open };
-  if (checks.length) return { text: checks.length + " things to check", tone: "check", open: "line:" + l.category };
+  if (checks.length) return { text: checks.length + " things to check", tone: "check", open: "line:" + l.line_item };
   var annual =
     yearPaced(lines) ||
     lines.some(function (x) {
       return x.rule === "sinking_fund";
     })
-      ? annualStatus(v, l.category, lines)
+      ? annualStatus(v, l.line_item, lines)
       : null;
   if (annual) return annual;
   if (l.recurring.length) {

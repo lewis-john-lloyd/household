@@ -62,7 +62,7 @@ from . import people as people_
 from .books import read_and_categorize
 from .clock import Clock
 from .kinds import Log, Session, Spreadsheet, StageResult
-from .ledgerio import LedgerReading, LedgerView, bootstrap, new_run_id, read_ledger, renamed_accounts, versions
+from .ledgerio import LedgerReading, LedgerView, bootstrap, new_run_id, read_ledger, renamed, renamed_accounts, versions
 from .runlog import record_stage, recording, say
 
 
@@ -366,7 +366,7 @@ def _share_vesting_job(stubs):
         return None
     vest = stubs[
         (stubs["kind"].astype(str) == "income")
-        & stubs["line_item"].astype(str).map(projection.VEST_PAY)
+        & stubs["stub_line"].astype(str).map(projection.VEST_PAY)
         & (pd.to_numeric(stubs["amount"], errors="coerce").fillna(0.0) > 0)
     ]
     if vest.empty:
@@ -420,7 +420,7 @@ def _retirement(c: Compute, books, actuals, sched, targets=None):
             read_ledger(ledger, "investment_activity"),
             books.get("open_lots"),
             actuals,
-            books["categories"],
+            books["line_items"],
             sched,
             read_ledger(ledger, "equity_vests"),
             retirement.allocation_stock_share(books.get("allocated")),
@@ -514,12 +514,12 @@ def _transfers(c: Compute, books):
     assumed = int((paired["kind"] == transfers.ASSUMED).sum())
     answered = set(
         effective.loc[
-            (effective["category"].astype(str).str.strip() != "") | (effective["split"].astype(str).str.strip() != ""),
+            (effective["line_item"].astype(str).str.strip() != "") | (effective["split"].astype(str).str.strip() != ""),
             "txn_id",
         ]
     )
-    waiting = lonely[~lonely["txn_id"].isin(answered)]  # a person's category or split answers one
-    c.things["transfers_unmatched"] = [  # each opens on its own page, where a category or a split answers it
+    waiting = lonely[~lonely["txn_id"].isin(answered)]  # a person's Line Item or split answers one
+    c.things["transfers_unmatched"] = [  # each opens on its own page, where a Line Item or a split answers it
         {
             "title": str(r["payee_raw"]),
             "detail": f"{r['account_id']}, {logs.dollars(float(r['amount']), cents=True)}",
@@ -530,7 +530,7 @@ def _transfers(c: Compute, books):
     ]
     say(
         log,
-        f"transfers: {len(paired) - assumed} pairs between your accounts, {len(lonely)} transfer lines "
+        f"transfers: {len(paired) - assumed} pairs between your accounts, {len(lonely)} transfer Transactions "
         f"with no partner ({len(waiting)} not yet answered)"
         + (
             f", {assumed} more from before the other account's downloaded history, taken as transfers with it"
@@ -542,7 +542,7 @@ def _transfers(c: Compute, books):
 
 
 @timed
-def _categories(c: Compute, books, categorized):
+def _line_items(c: Compute, books, categorized):
     """Every line as categorized, and the monthly and daily actuals, into Reports."""
     reports, run_id, computed_at, log = c.reports, c.run_id, c.computed_at, c.log
     recent = recurring.membership(categorized[categorized["era"] != "legacy"], books["decisions"])
@@ -550,16 +550,16 @@ def _categories(c: Compute, books, categorized):
     counts = categorize.summary(categorized)
     say(
         log,
-        f"categories since {categorize.REVIEW_FROM}: decided {counts['decided']}; "
-        f"{counts['open_lines']} lines open in review; waiting {counts['waiting']}",
+        f"Line Items since {categorize.REVIEW_FROM}: decided {counts['decided']}; "
+        f"{counts['open_lines']} Transactions open in review; waiting {counts['waiting']}",
     )
     actuals = compute.monthly_actuals(categorize.actual_rows(categorized))
     actuals["run_id"], actuals["computed_at"] = run_id, computed_at
     sheets.replace_table(reports, schema.table(schema.REPORTS, "monthly_actuals"), actuals)
-    say(log, f"monthly_actuals: {len(actuals)} rows from {len(books['effective'])} transactions")
-    daily = compute.daily_actuals(categorize.actual_rows(categorized), budget._not_spending(books["categories"]))
+    say(log, f"monthly_actuals: {len(actuals)} rows from {len(books['effective'])} Transactions")
+    daily = compute.daily_actuals(categorize.actual_rows(categorized), budget._not_spending(books["line_items"]))
     sheets.replace_table(reports, schema.table(schema.REPORTS, "daily_actuals"), daily.assign(run_id=run_id))
-    by_type = compute.daily_types(categorize.actual_rows(categorized), budget._not_spending(books["categories"]))
+    by_type = compute.daily_types(categorize.actual_rows(categorized), budget._not_spending(books["line_items"]))
     sheets.replace_table(reports, schema.table(schema.REPORTS, "daily_types"), by_type.assign(run_id=run_id))
     happened = owners.event_totals(categorize.actual_rows(recent), read_ledger(c.ledger, "events"))
     sheets.replace_table(reports, schema.table(schema.REPORTS, "events"), happened.assign(run_id=run_id))
@@ -569,9 +569,10 @@ def _categories(c: Compute, books, categorized):
     if len(kinds):
         typed = int((recent["type_by"] != "").sum()) if "type_by" in recent else 0
         say(
-            log, f"types: {len(kinds)} kept, {int((kinds['asks'] == 'TRUE').sum())} of them asking; {typed} lines typed"
+            log,
+            f"types: {len(kinds)} kept, {int((kinds['asks'] == 'TRUE').sum())} of them asking; {typed} Transactions typed",
         )
-    for problem in linetypes.problems(books["decisions"], household, books["categories"]["category"]):
+    for problem in linetypes.problems(books["decisions"], household, books["line_items"]["line_item"]):
         say(log, logs.warn(f"types: {problem}"))
     folks = people.in_force(read_ledger(c.ledger, "people"))
     known = merchants.table(
@@ -582,13 +583,13 @@ def _categories(c: Compute, books, categorized):
     say(
         log,
         f"merchants: {len(known)} since {categorize.REVIEW_FROM}, {int((known['answer'] == merchants.EVERY).sum())} "
-        f"with one answer for every line, {asked} asked line by line, {same} with other keys counted under them",
+        f"with one answer for every Transaction, {asked} asked Transaction by Transaction, {same} with other keys counted under them",
     )
     sheets.replace_table(reports, schema.table(schema.REPORTS, "people"), folks.assign(run_id=run_id))
     if len(folks):
         grown = int((folks["role"] == people.ADULT).sum())
         say(log, f"people: {len(folks)} in the household, {grown} of them adults")
-    for problem in people.problems(folks, books["categories"]["category"], date.fromisoformat(c.today)):
+    for problem in people.problems(folks, books["line_items"]["line_item"], date.fromisoformat(c.today)):
         say(log, logs.warn(f"people: {problem}"))
     strangers = people.unknown(
         folks,
@@ -609,25 +610,25 @@ def _categories(c: Compute, books, categorized):
         waiting = unowned.groupby("type")["txn_id"].count().sort_values(ascending=False, kind="stable")
         say(
             log,
-            f"owners: {len(unowned)} lines of an owned type wait to be told who they were for"
+            f"owners: {len(unowned)} Transactions of an owned type wait to be told who they were for"
             + (" (" + ", ".join(f"{n} {kind}" for kind, n in waiting.items()) + ")" if len(waiting) else "")
             + (f"; {defaulted} filed under the default owner" if defaulted else "")
-            + f"; {len(happened)} events, {int((recent['event'] != '').sum())} lines tagged",
+            + f"; {len(happened)} events, {int((recent['event'] != '').sum())} Transactions tagged",
         )
     for problem in owners.problems(
         books["effective"],
         books["decisions"],
         household,
-        books["categories"]["category"],
+        books["line_items"]["line_item"],
         read_ledger(c.ledger, "events"),
     ):
         say(log, logs.warn(f"owners: {problem}"))
-    for pattern, category in retired:
+    for pattern, line_item in retired:
         say(
             log,
             logs.warn(
-                f"owners: payee rule {pattern!r} still files lines under {category}, which is no longer used: "
-                "its lines are asked about each time until the rule names what they are"
+                f"owners: payee rule {pattern!r} still files Transactions under {line_item}, which is no longer used: "
+                "its Transactions are asked about each time until the rule names what they are"
             ),
         )
     return {"categorized": categorized, "counts": counts, "actuals": actuals}
@@ -677,9 +678,9 @@ def _budget(c: Compute, books, categorized, actuals):
     """Budget targets, budget against actual and the sinking funds (budget.py). Returns the rules and the targets."""
     ledger, reports, run_id, today, log = c.ledger, c.reports, c.run_id, c.today, c.log
     rules = decisions_.renamed_lines(read_ledger(ledger, "budget_rules"), books["decisions"])  # renames applied
-    if len(rules) and len(books["aliases"]):  # a budget line follows its category when that is renamed or merged
-        now = dict(zip(books["aliases"]["alias"].astype(str).str.strip(), books["aliases"]["category"].astype(str)))
-        rules = rules.assign(category=rules["category"].map(lambda c: now.get(str(c).strip(), c)))
+    if len(rules) and len(books["aliases"]):  # a budget line follows its Line Item when that is renamed or merged
+        now = dict(zip(books["aliases"]["alias"].astype(str).str.strip(), books["aliases"]["line_item"].astype(str)))
+        rules = rules.assign(line_item=rules["line_item"].map(lambda c: now.get(str(c).strip(), c)))
     planned = pd.DataFrame(columns=budget.TARGET_COLUMNS)
     if not rules.empty:
         expected = recurring.monthly_expected(categorized, books["decisions"], today[:7], today)
@@ -701,7 +702,7 @@ def _budget(c: Compute, books, categorized, actuals):
         # the working behind the floating targets of the last two years, so the views can show it
         inputs = budget.target_inputs(planned, usual, actuals, budget.shift_month(today[:7], -INPUT_MONTHS + 1))
         sheets.replace_table(reports, schema.table(schema.REPORTS, "target_inputs"), inputs.assign(run_id=run_id))
-        compared = budget.versus(planned, actuals, books["categories"])
+        compared = budget.versus(planned, actuals, books["line_items"])
         sheets.replace_table(reports, schema.table(schema.REPORTS, "budget_vs_actual"), compared.assign(run_id=run_id))
         funds = budget.sinking_funds(planned, actuals)
         sheets.replace_table(reports, schema.table(schema.REPORTS, "sinking_funds"), funds.assign(run_id=run_id))
@@ -710,7 +711,7 @@ def _budget(c: Compute, books, categorized, actuals):
         say(
             log,
             f"budget: {rules['line'].nunique()} lines; this month {now['target'].sum():,.0f} budgeted, "
-            f"{now['actual'].sum():,.0f} spent, {len(over)} categories over",
+            f"{now['actual'].sum():,.0f} spent, {len(over)} Line Items over",
         )
         warnings = planned[planned["basis"].str.contains("no usable|unknown|no fallback", regex=True)]
         for line in sorted(set(warnings["line"])):
@@ -724,9 +725,9 @@ def _budget(c: Compute, books, categorized, actuals):
 def _giving(c: Compute, books, categorized):
     """Each month's gifts by recipient, and whether each recipient is deductible (giving.py)."""
     reports, run_id, today, log = c.reports, c.run_id, c.today, c.log
-    gifts = giving.by_recipient(categorized, books["categories"], books["decisions"])
+    gifts = giving.by_recipient(categorized, books["line_items"], books["decisions"])
     sheets.replace_table(reports, schema.table(schema.REPORTS, "giving"), gifts.assign(run_id=run_id))
-    lines = giving.gift_lines(categorized, books["categories"], books["decisions"])  # which lines are each recipient's
+    lines = giving.gift_lines(categorized, books["line_items"], books["decisions"])  # which lines are each recipient's
     sheets.replace_table(reports, schema.table(schema.REPORTS, "gift_lines"), lines.assign(run_id=run_id))
     if len(gifts):
         year = gifts[gifts["month"].str[:4] == today[:4]]
@@ -787,7 +788,7 @@ def _checks(c: Compute, books, effective, categorized):
     for row in missed.to_dict("records"):
         say(
             log,
-            f"receipts: {row['name']}: {int(row['unexplained_lines'])} lines in the last {checks.UNEXPLAINED_DAYS} "
+            f"receipts: {row['name']}: {int(row['unexplained_lines'])} Transactions in the last {checks.UNEXPLAINED_DAYS} "
             f"days had no emailed receipt, the newest on {row['unexplained_latest']}",
             "WARN",
         )
@@ -795,7 +796,7 @@ def _checks(c: Compute, books, effective, categorized):
         {
             "title": str(row["name"]),
             "date": str(row["unexplained_latest"]),  # worded by the page
-            "detail": f"{logs.counted(int(row['unexplained_lines']), 'line')} in the last {checks.UNEXPLAINED_DAYS} "
+            "detail": f"{logs.counted(int(row['unexplained_lines']), 'Transaction')} in the last {checks.UNEXPLAINED_DAYS} "
             "days had no emailed receipt. Forward its receipts here if they go to another mailbox; if they came "
             "here, its email may have changed and the reader skips it",
             "link": "",
@@ -907,11 +908,13 @@ def _recurring(c: Compute, books, categorized):
     history = recurring.charge_history(categorized, books["decisions"], rows["key"])
     sheets.replace_table(reports, schema.table(schema.REPORTS, "recurring_charges"), history.assign(run_id=run_id))
     said = history[history["counts"] == "no"]
-    say(log, f"recurring_charges: {len(history)} lines for {rows['key'].nunique()} charges, {len(said)} left out")
+    say(
+        log, f"recurring_charges: {len(history)} Transactions for {rows['key'].nunique()} charges, {len(said)} left out"
+    )
     sheets.replace_table(
         reports,
         schema.table(schema.REPORTS, "subscription_months"),
-        recurring.subscription_months(categorized, books["decisions"], books["categories"], today).assign(
+        recurring.subscription_months(categorized, books["decisions"], books["line_items"], today).assign(
             run_id=run_id
         ),
     )
@@ -936,7 +939,7 @@ def _budget_checks(c: Compute, books, categorized, plan, subs):
         + (" (" + ", ".join(f"{n} {k.replace('_', ' ')}" for k, n in sorted(kinds.items())) + ")" if kinds else ""),
     )
     for r in found.to_dict("records"):
-        say(log, f"  check {r['category']}: {r['label']}")
+        say(log, f"  check {r['line_item']}: {r['label']}")
     return found
 
 
@@ -947,7 +950,7 @@ def _flows(c: Compute, books, categorized):
     money = flows.build(
         read_ledger(ledger, "paystubs"),
         categorized,
-        books["categories"],
+        books["line_items"],
         read_ledger(ledger, "equity_sales"),
         flows.line_kinds(settings.household(books["parameters"])),
     )
@@ -1078,7 +1081,7 @@ def _booked(c: Compute, year, books, categorized):
         categorized,
         books["parameters"],
         books["decisions"],
-        books["categories"],
+        books["line_items"],
         read_ledger(c.ledger, "investment_activity"),
         books["accounts"],
         people.in_force(read_ledger(c.ledger, "people")),
@@ -1182,7 +1185,11 @@ def _care_waiting(c: Compute, year, had, decided=None):
     at = keys.map(lambda k: root(k) if k else "")
     by = paid.groupby(at).agg(["size", "sum"]).sort_values("sum", ascending=False, kind="stable")
     c.things["care_unmarked_lines"] = [
-        {"title": key, "detail": f"{logs.counted(int(n), 'line')}, {logs.dollars(total)}", "link": f"merchant:{key}"}
+        {
+            "title": key,
+            "detail": f"{logs.counted(int(n), 'Transaction')}, {logs.dollars(total)}",
+            "link": f"merchant:{key}",
+        }
         for key, (n, total) in by.iterrows()
         if key
     ] + [
@@ -1198,9 +1205,9 @@ def _care_waiting(c: Compute, year, had, decided=None):
     said = ", ".join(f"{key or 'no merchant'} ({int(n)}, {total:,.0f})" for key, (n, total) in by.head(8).iterrows())
     say(
         c.log,
-        f"care: {len(waiting)} of {year}'s care lines are not marked tax eligible or not, {paid.sum():,.0f} "
+        f"care: {len(waiting)} of {year}'s care Transactions are not marked tax eligible or not, {paid.sum():,.0f} "
         f"paid, at {logs.counted(named, 'merchant')}: {said}{', and more' if len(by) > 8 else ''}. "
-        "Mark a merchant on Books, Merchants, or a line on its own page",
+        "Mark a merchant on Books, Merchants, or a Transaction on its own page",
     )
     return len(waiting)
 
@@ -1216,7 +1223,7 @@ def _tax_overview(c: Compute, year, books, had, stubs, sales, facts, jobs, vests
             step = (vests["price"] + taxlevers.PRICE_STEP) / vests["price"]
             up, _ = projection.inputs_for(year, stubs, sales, facts, {"stock_price": step}, jobs, vests, had, terms)
     paid = taxlevers.one_off(year, stubs, withholding.backtest(stubs))
-    table = taxlevers.table(year, i, flat, up, pos, paid, had, targets, books["categories"], plans, vests)
+    table = taxlevers.table(year, i, flat, up, pos, paid, had, targets, books["line_items"], plans, vests)
     sheets.replace_table(
         c.reports, schema.table(schema.REPORTS, "tax_overview"), table.assign(year=year, run_id=c.run_id)
     )
@@ -1541,25 +1548,25 @@ def _medical(c: Compute, books, categorized, facts):
         total = years.iloc[-1]
         say(
             c.log,
-            f"medical: {len(lines)} lines paid out of pocket, {int((lines['stands'] == 'needs papers').sum())} "
+            f"medical: {len(lines)} Transactions paid out of pocket, {int((lines['stands'] == 'needs papers').sum())} "
             f"needing papers; the HSA could pay back {float(total['withdrawable']):,.2f}",
         )
         if not settings.value(books["parameters"], "hsa_established"):
-            say(c.log, "medical: hsa_established is not set, so no line is ruled out as before the HSA")
+            say(c.log, "medical: hsa_established is not set, so no Transaction is ruled out as before the HSA")
     return lines
 
 
-def _budget_a_month(targets, categories, year):
+def _budget_a_month(targets, line_items, year):
     """What the budget plans to spend in a month of a year: its targets, the money that is not spending left out
     (income, savings, transfers, taxes), averaged over the year's months. 0.0 with no budget for the year. The
     budget is where the household says what it means to spend, so a plan for next year starts from it and not
     from last year's lines, which hold whatever happened once (a big repair, a bill paid once a year)."""
     if targets is None or targets.empty:
         return 0.0
-    groups = dict(zip(categories["category"].astype(str), categories["group"].astype(str))) if len(categories) else {}
+    groups = dict(zip(line_items["line_item"].astype(str), line_items["group"].astype(str))) if len(line_items) else {}
     t = targets[targets["month"].astype(str).str[:4] == str(year)]
     t = t[
-        ~t["category"]
+        ~t["line_item"]
         .astype(str)
         .map(lambda k: k == "taxes" or groups.get(k, "") in ("income", "savings", "transfer", "taxes"))
     ]
@@ -1576,7 +1583,7 @@ def _pay_plan(c: Compute, books, stubs, jobs, actuals, targets=None):
     try:
         schedule = read_ledger(ledger, "vest_schedule")
         vests = projection.scheduled_vests(schedule, read_ledger(ledger, "equity_vests"), read_ledger(ledger, "prices"))
-        spent, _, months, _ = retirement.ledger.baseline(actuals, books["categories"], c.today)
+        spent, _, months, _ = retirement.ledger.baseline(actuals, books["line_items"], c.today)
         pay, by_month, summed, assumed, notes = payplan.build(
             stubs,
             books["parameters"],
@@ -1586,7 +1593,7 @@ def _pay_plan(c: Compute, books, stubs, jobs, actuals, targets=None):
             sum(spent.values()),
             jobs,
             births=people_.birth_dates(read_ledger(ledger, "people")),
-            budget_month=_budget_a_month(targets, books["categories"], c.today[:4]),
+            budget_month=_budget_a_month(targets, books["line_items"], c.today[:4]),
             paid_after=c.pay_unstubbed,
             job_rows=read_ledger(ledger, "jobs"),
             election_rows=read_ledger(ledger, "supplemental_elections"),
@@ -1693,7 +1700,7 @@ def _nudges(
 
 @timed
 def _legacy_check(c: Compute, result, legacy_id, legacy_year, legacy_actuals, legacy_blank):
-    """One legacy year's monthly actuals against the old rollup, and its lines with no category."""
+    """One legacy year's monthly actuals against the old rollup, and its lines with no Line Item."""
     reports, run_id, log, session = c.reports, c.run_id, c.log, c.session
     rows = (
         session.sheets.open_by_key(legacy_id)
@@ -1709,7 +1716,9 @@ def _legacy_check(c: Compute, result, legacy_id, legacy_year, legacy_actuals, le
     blank = legacy_blank[legacy_blank["date"].astype(str).str.startswith(str(legacy_year))]
     result["legacy_uncategorized"] = len(blank)
     for row in blank.to_dict("records"):
-        say(log, f"  not in the old rollup (no category): {row['date']} {row['payee_raw']} {-float(row['amount']):.2f}")
+        say(
+            log, f"  not in the old rollup (no Line Item): {row['date']} {row['payee_raw']} {-float(row['amount']):.2f}"
+        )
 
 
 def compute_all(
@@ -1730,7 +1739,9 @@ def compute_all(
     say(log, f"versions: {versions()}")
     computed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     clock = Clock()
-    raw, reports, _ = bootstrap(session, folder_id)
+    raw, reports, opened = bootstrap(session, folder_id)
+    for line in renamed(opened):  # compute run by itself on a ledger from before the renaming
+        say(log, f"ledger renamed: {line}")
     asked = sheets.calls(raw) + sheets.calls(reports)
     sheets.prefetch(raw)  # every ledger tab in one read (those this run's ingest read are already held)
     reading, problems = LedgerReading.of(raw)
@@ -1750,13 +1761,13 @@ def compute_all(
 def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | None) -> StageResult:
     """compute_all's parts in order, each writing its Reports tables and saying what it did."""
     ledger, reports, run_id, computed_at, log = c.ledger, c.reports, c.run_id, c.computed_at, c.log
-    with c.clock.part("books and categories"):
+    with c.clock.part("books and Line Items"):
         books, categorized = read_and_categorize(ledger)  # this run's ingest may have worked them out already
     effective, decisions, params = books["effective"], books["decisions"], books["parameters"]
     moved = _transfers(c, books)
     legacy_checked, legacy_blank = compute.legacy_rows(books["txns"])
     legacy_actuals = compute.monthly_actuals(legacy_checked)  # as ingested, for the legacy check
-    cat = _categories(c, books, categorized)
+    cat = _line_items(c, books, categorized)
     counts, actuals = cat["counts"], cat["actuals"]
     _investment_flows(c)
     plan = _budget(c, books, categorized, actuals)
@@ -1782,7 +1793,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
         "rows": len(actuals),
         "subscription_price_changes": len(changed),
         "review_open_lines": counts["open_lines"],
-        # lines of an owned type no one has said the owner of: they need review as much as a line with no category
+        # lines of an owned type no one has said the owner of: they need review as much as a line with no Line Item
         "review_unowned_lines": counts.get("unowned_lines", 0),
         "people_unknown": counts.get("people_unknown", 0),
         "downloads_due": len(checked["to_get"]),
@@ -1795,7 +1806,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
         "transfers_unmatched": len(waiting),
         "transfers_unmatched_answered": len(lonely) - len(waiting),
         # how lines since REVIEW_FROM were categorized, for the status page's breakdown
-        "categories": {
+        "line_items": {
             "since": categorize.REVIEW_FROM,
             "decided": counts["decided"],
             "waiting": counts["waiting"],

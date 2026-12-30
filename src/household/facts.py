@@ -1,6 +1,6 @@
 """The facts kept on records, as the engine's readers ask for them, and the move that put them there.
 
-A fact about a thing lives on that thing's record (records.py; the columns of accounts, categories, people and
+A fact about a thing lives on that thing's record (records.py; the columns of accounts, Line Items, people and
 securities that say something about one). Most of the engine reads what the household has said as one lookup
 of names and values, the settings', and read these facts that way before they had records. as_settings gives
 them under the same names from the records, so each reader asks one place: ledgerio adds these rows to the
@@ -20,7 +20,7 @@ import pandas as pd
 from . import compute, jobs, mortgage, people, projection, records, schema, settings, valuekinds, withholding
 
 SOURCE = settings.RECORD_SOURCE  # the source of a parameters row that a record gave: read, never written
-# what a category can count as, and the setting each was a list in
+# what a Line Item can count as, and the setting each was a list in
 COUNTS = {
     "dcfsa": "dcfsa_categories",
     "lpfsa": "lpfsa_categories",
@@ -78,11 +78,11 @@ def split_text(parts):
     step, then each later one after "; from YYYY-MM:"."""
     steps = {}
     for r in parts:
-        if r["kind"] == "removed" or not r["category"]:
+        if r["kind"] == "removed" or not r["line_item"]:
             steps.setdefault(r["from_month"], [])
             continue
         value = r["kind"] if r["kind"] in ("interest", "principal") else f"{float(r['amount']):g}"
-        steps.setdefault(r["from_month"], []).append(f"{r['category']}={value}")
+        steps.setdefault(r["from_month"], []).append(f"{r['line_item']}={value}")
     said = []
     for month in sorted(steps):
         if steps[month]:
@@ -127,12 +127,12 @@ def as_settings(read):
             out[PAYEE + account] = a["transfer_payee"].strip()
         for old in names(a.get("legacy_ids", "")):
             out[LEGACY + old] = account
-    # each category's last row, in the place its first one had: the order they are offered in is the table's
-    categories = schema.standing("categories", _standing(read, "categories"), {"categories": ["category"]})
+    # each Line Item's last row, in the place its first one had: the order they are offered in is the table's
+    line_items = schema.standing("line_items", _standing(read, "line_items"), {"line_items": ["line_item"]})
     counted: dict[str, list[str]] = {}
     offered, retired = [], []
-    for c in categories.astype(str).to_dict("records") if categories is not None and len(categories) else ():
-        name = c["category"].strip().lower()
+    for c in line_items.astype(str).to_dict("records") if line_items is not None and len(line_items) else ():
+        name = c["line_item"].strip().lower()
         for tag in names(c.get("counts_as", "")):
             if tag in COUNTS:
                 counted.setdefault(COUNTS[tag], []).append(name)
@@ -152,10 +152,10 @@ def as_settings(read):
         out[ASKING] = ", ".join(asking)
     if plain:
         out[TYPES] = ", ".join(plain)
-    words = records.in_force(_standing(read, "category_words"), records.RECORDS["category_word"])
+    words = records.in_force(_standing(read, "line_item_words"), records.RECORDS["line_item_word"])
     for w in words.to_dict("records"):
-        if w["category"] and w["source"] in WORDS:
-            out[WORDS[w["source"]] + w["word"]] = w["category"]
+        if w["line_item"] and w["source"] in WORDS:
+            out[WORDS[w["source"]] + w["word"]] = w["line_item"]
     folks = _standing(read, "people")
     if len(folks):
         latest = folks.sort_values("recorded_at", kind="stable").groupby("person_id", as_index=False).last()
@@ -295,11 +295,11 @@ def move(read, at, today=None):
     if changed:
         said.append(f"accounts: {len(changed)} with their names and payees kept on the account")
 
-    # categories: what each counts as, whether it is offered first, the day it ended
-    categories = compute.latest(_standing(read, "categories"), ["category"])
+    # Line Items: what each counts as, whether it is offered first, the day it ended
+    line_items = compute.latest(_standing(read, "line_items"), ["line_item"])
     cats = (
-        {c["category"].strip().lower(): c for c in categories.astype(str).to_dict("records")}
-        if categories is not None and len(categories)
+        {c["line_item"].strip().lower(): c for c in line_items.astype(str).to_dict("records")}
+        if line_items is not None and len(line_items)
         else {}
     )
     touched: dict[str, dict[str, str]] = {}
@@ -328,12 +328,12 @@ def move(read, at, today=None):
             else:
                 row["retired"] = ended
         if missing:
-            left.append(f"{key} named {', '.join(missing)}, which is no category: not carried over")
+            left.append(f"{key} named {', '.join(missing)}, which is no Line Item: not carried over")
         done.append(key)
     for row in touched.values():
-        add("categories", row)
+        add("line_items", row)
     if touched:
-        said.append(f"categories: {len(touched)} with what they count as kept on the category")
+        said.append(f"Line Items: {len(touched)} with what they count as kept on the Line Item")
 
     # types, and the words of banks and stores
     kinds: dict[str, str] = {}
@@ -354,10 +354,13 @@ def move(read, at, today=None):
         base, _, word = key.partition(":")
         if base in ("bank_word", "store_word") and word:
             worded += record(
-                "category_word", {"source": base[: -len("_word")], "word": word}, {"category": value}, {"category": key}
+                "line_item_word",
+                {"source": base[: -len("_word")], "word": word},
+                {"line_item": value},
+                {"line_item": key},
             )
     if worded:
-        said.append(f"category_words: {worded} words kept with their categories")
+        said.append(f"line_item_words: {worded} words kept with their Line Items")
 
     # people's addresses
     folks = people.in_force(_standing(read, "people"))
@@ -419,7 +422,7 @@ def move(read, at, today=None):
             left.append(f"{key}: its value does not read as a loan's parts")
             continue
         for n, (month, parts) in enumerate(steps):
-            for category, part in parts:
+            for line_item, part in parts:
                 fixed = isinstance(part, str)
                 if fixed and n:  # a later step changes the escrow parts alone
                     continue
@@ -428,7 +431,7 @@ def move(read, at, today=None):
                     {
                         "loan_id": loan,
                         "from_month": "" if n == 0 else month,
-                        "category": category,
+                        "line_item": line_item,
                         "kind": part if fixed else "escrow",
                         "amount": "" if fixed else f"{part:g}",
                         "recorded_at": at,
@@ -491,7 +494,7 @@ def move(read, at, today=None):
     # job whose stubs show after-tax contributions (a plan is one employer's)
     if CONVERTS in found:
         after_tax = stubs[
-            (stubs["kind"].astype(str) == "post_tax") & stubs["line_item"].astype(str).map(projection.AFTER_TAX)
+            (stubs["kind"].astype(str) == "post_tax") & stubs["stub_line"].astype(str).map(projection.AFTER_TAX)
         ]
         latest = after_tax.sort_values("pay_date", kind="stable").drop_duplicates("person", keep="last")
         if found[CONVERTS].strip().upper() != "TRUE":

@@ -9,33 +9,33 @@ function toCents(n: number): number {
 }
 
 // The Budget page: any month, quarter or calendar year beside any other of the same kind. The page loads
-// one BudgetBook (each month's targets per category, every day's spending per category, and the recurring
+// one BudgetBook (each month's targets per Line Item, every day's spending per Line Item, and the recurring
 // charges' months) and shapes every view from it, so switching lenses asks the server nothing.
 // Periods are keys: "2026-10" a month, "2026-Q4" a quarter, "2026" a year.
 
 interface BudgetBook {
-  targets: { month: string; category: string; priority: string; target: number }[];
-  lineTargets?: { month: string; line: string; category: string; target: number }[]; // each budget line's (budget_targets)
+  targets: { month: string; line_item: string; priority: string; target: number }[];
+  lineTargets?: { month: string; line: string; line_item: string; target: number }[]; // each budget line's (budget_targets)
   income?: { month: string; pay: number; other: number }[]; // what came in each month: take-home pay, other income (flows)
   giving?: Gift[]; // each month's gifts by recipient (the giving report)
   // annual lines' balances at each month's end, with that month's amount set aside and spending (sinking_funds)
-  funds?: { month: string; line: string; category: string; balance: number; set_aside?: number; spent?: number }[];
-  days: [string, string, number][]; // [date, category, spend]
-  // [date, category, type, spend, one-off part]: spend filed under category that is of type (daily_types)
+  funds?: { month: string; line: string; line_item: string; balance: number; set_aside?: number; spent?: number }[];
+  days: [string, string, number][]; // [date, line_item, spend]
+  // [date, Line Item, type, spend, one-off part]: spend filed under Line Item that is of type (daily_types)
   types?: [string, string, string, number, number][];
   typeNames?: string[]; // the types the household keeps (linetypes.py): absent or empty before types are kept
-  groupOrder?: string[]; // the groups the household gave a place (group_order): they come first, in that order
-  oneOffs?: [string, string, number][]; // [date, category, the part of that spend from lines marked one-off]
-  groups: Record<string, string>; // category -> group
-  loans?: Record<string, string>; // category -> the loan whose payment splits into it (editor_categories)
-  recurring: { month: string; key: string; category: string; expected: number | null; actual: number }[];
+  groupOrder?: string[]; // the Groups the household gave a place (group_order): they come first, in that order
+  oneOffs?: [string, string, number][]; // [date, Line Item, the part of that spend from lines marked one-off]
+  groups: Record<string, string>; // Line Item -> Group
+  loans?: Record<string, string>; // Line Item -> the loan whose payment splits into it (editor_line_items)
+  recurring: { month: string; key: string; line_item: string; expected: number | null; actual: number }[];
 }
 
 interface Gift {
   month: string;
   key: string;
   name: string;
-  category: string;
+  line_item: string;
   given: number;
   gifts: number;
   deductible: string; // "yes", "no", or "" when not said
@@ -57,7 +57,7 @@ interface RecurringInLine {
 }
 
 interface ViewLine {
-  category: string;
+  line_item: string;
   group: string;
   priority: string;
   target: number;
@@ -187,11 +187,11 @@ function quickPicks(period: string): string[] {
 }
 
 /**
- * The budget for one period beside another, by group and category. The target is always the whole period's
+ * The budget for one period beside another, by Group and Line Item. The target is always the whole period's
  * (a bill due on the 1st makes a pro rata target wrong), so a period not over shows how much of it is used
  * so far. With sameWeeks, a period that is not over (today falls in it) counts its spending through today
  * and the other period's over as many days from its start; otherwise both are whole. Recurring charges sit
- * under their category with what they spent in each.
+ * under their Line Item with what they spent in each.
  */
 function budgetView(book: BudgetBook, period: string, compare: string, sameWeeks: boolean, today: string): BudgetView {
   const [from, end] = periodDays(period);
@@ -202,12 +202,12 @@ function budgetView(book: BudgetBook, period: string, compare: string, sameWeeks
   const days = Math.round((dayMs(through) - dayMs(from)) / DAY_MS);
   const compareThrough = cut ? [isoDay(dayMs(compareFrom) + days * DAY_MS), compareEnd].sort()[0] : compareEnd;
   const lines = new Map<string, ViewLine>();
-  const line = (category: string): ViewLine => {
-    let l = lines.get(category);
+  const line = (line_item: string): ViewLine => {
+    let l = lines.get(line_item);
     if (!l) {
       l = {
-        category,
-        group: book.groups[category] || "",
+        line_item,
+        group: book.groups[line_item] || "",
         priority: "",
         target: 0,
         actual: 0,
@@ -217,35 +217,35 @@ function budgetView(book: BudgetBook, period: string, compare: string, sameWeeks
         recipients: [],
         balance: null,
       };
-      lines.set(category, l);
+      lines.set(line_item, l);
     }
     return l;
   };
   for (const t of book.targets) {
     const [mFrom, mEnd] = periodDays(t.month);
     if (mEnd < from || mFrom > end) continue;
-    const l = line(t.category);
+    const l = line(t.line_item);
     l.target += t.target;
     if ((BUDGET_RANK[t.priority] ?? 3) < (BUDGET_RANK[l.priority] ?? 3)) l.priority = t.priority;
   }
-  const parts = new Map<string, Map<string, number>>(); // category -> line -> its targets in the period
+  const parts = new Map<string, Map<string, number>>(); // Line Item -> line -> its targets in the period
   for (const t of book.lineTargets || []) {
     const [mFrom, mEnd] = periodDays(t.month);
     if (mEnd < from || mFrom > end) continue;
-    if (!parts.has(t.category)) parts.set(t.category, new Map());
-    const byLine = parts.get(t.category)!;
+    if (!parts.has(t.line_item)) parts.set(t.line_item, new Map());
+    const byLine = parts.get(t.line_item)!;
     byLine.set(t.line, (byLine.get(t.line) || 0) + t.target);
   }
-  for (const [date, category, spend] of book.days) {
-    if (date >= from && date <= through) line(category).actual += spend;
-    else if (date >= compareFrom && date <= compareThrough) line(category).compared += spend;
+  for (const [date, line_item, spend] of book.days) {
+    if (date >= from && date <= through) line(line_item).actual += spend;
+    else if (date >= compareFrom && date <= compareThrough) line(line_item).compared += spend;
   }
   const inMonths = (month: string, a: string, b: string): boolean => month + "-01" <= b && periodDays(month)[1] >= a;
   for (const r of book.recurring) {
     const now = inMonths(r.month, from, through),
       then = inMonths(r.month, compareFrom, compareThrough);
     if (!now && !then) continue;
-    const l = line(r.category);
+    const l = line(r.line_item);
     let e = l.recurring.find((x) => x.key === r.key);
     if (!e) {
       e = { key: r.key, expected: null, actual: 0, compared: 0 };
@@ -263,7 +263,7 @@ function budgetView(book: BudgetBook, period: string, compare: string, sameWeeks
   const giftYear = through.slice(0, 4);
   for (const gift of book.giving || []) {
     if (gift.month.slice(0, 4) !== giftYear || gift.month + "-01" > through) continue;
-    const l = line(gift.category);
+    const l = line(gift.line_item);
     let r = l.recipients.find((x) => x.key === gift.key);
     if (!r) {
       r = { key: gift.key, name: gift.name, given: 0, gifts: 0, deductible: gift.deductible };
@@ -275,15 +275,15 @@ function budgetView(book: BudgetBook, period: string, compare: string, sameWeeks
   // each annual line's balance at the latest month it has on or before the period's last month so far
   const latestFund = new Map<string, { month: string; balance: number }>(); // line -> its latest month
   const lastMonth = through.slice(0, 7);
-  const fundCategory = new Map<string, string>();
+  const fundLineItem = new Map<string, string>();
   for (const f of book.funds || []) {
     if (f.month > lastMonth) continue;
     const had = latestFund.get(f.line);
     if (!had || f.month > had.month) latestFund.set(f.line, { month: f.month, balance: f.balance });
-    fundCategory.set(f.line, f.category);
+    fundLineItem.set(f.line, f.line_item);
   }
   for (const [fundLine, f] of latestFund) {
-    const l = lines.get(fundCategory.get(fundLine) || "");
+    const l = lines.get(fundLineItem.get(fundLine) || "");
     if (l) l.balance = toCents((l.balance ?? 0) + f.balance);
   }
   let deductible: BudgetView["deductible"] = null;
@@ -302,7 +302,7 @@ function budgetView(book: BudgetBook, period: string, compare: string, sameWeeks
   }
   const groups = new Map<string, ViewGroup>();
   for (const l of lines.values()) {
-    const byLine = parts.get(l.category);
+    const byLine = parts.get(l.line_item);
     if (byLine && byLine.size > 1)
       l.byLine = Array.from(byLine, ([line, target]) => ({ line, target: toCents(target) })).sort(
         (a, b) => b.target - a.target || a.line.localeCompare(b.line),
@@ -343,7 +343,7 @@ function budgetView(book: BudgetBook, period: string, compare: string, sameWeeks
       target: toCents(g.target),
       actual: toCents(g.actual),
       compared: toCents(g.compared),
-      lines: g.lines.sort((a, b) => b.target - a.target || b.actual - a.actual || a.category.localeCompare(b.category)),
+      lines: g.lines.sort((a, b) => b.target - a.target || b.actual - a.actual || a.line_item.localeCompare(b.line_item)),
     }))
     .sort(
       (a, b) =>
@@ -435,6 +435,19 @@ function chargeCadence(dates: string[]): string | null {
 }
 
 // ---- equity (equity.ts), shared with the page ----
+
+// The household's defined terms. Each is written with its capitals wherever it means the defined thing, on the
+// pages and in the docs: a Transaction is one movement of money, a Line Item is what a Transaction is filed to
+// and what has a budget, and a Group is a set of Line Items. The same words in lower case are ordinary nouns (a
+// line on a pay stub, a line of a tax return). test/terms.test.ts holds the pages to it.
+const TERMS = ["Transaction", "Line Item", "Group"];
+
+/** A label as it reads in the middle of a sentence: lower case, but a defined term keeps its capitals. */
+function midSentence(label: string): string {
+  return TERMS.reduce(function (said, term) {
+    return said.replace(new RegExp("\\b" + term.toLowerCase() + "(?=s?\\b)", "g"), term);
+  }, label.toLowerCase());
+}
 
 const EQUITY_RANGE_DEFAULT = 0.2;
 const OPTION_TYPES = ["OPTION", "ISO", "NSO", "NQ"]; // equity.OPTIONS
@@ -546,16 +559,16 @@ function planRate(
   return Math.round(rate * 10000) / 10000;
 }
 
-// Spending month by month, by group or by category (the Over time part of Where the money went): what was spent,
+// Spending month by month, by Group or by Line Item (the Over time part of Where the money went): what was spent,
 // from daily_actuals, never what was budgeted. Keys come in order of their spending over all the months the book
 // holds, whatever the range shown, so a key keeps its place (and its color) when the range or the filter changes.
-// A month's total is what was spent less what came back, whichever way it is stacked: the same by group as by
-// category. A key that got more back than it spent in a month has nothing in that month's stack above the line
+// A month's total is what was spent less what came back, whichever way it is stacked: the same by Group as by
+// Line Item. A key that got more back than it spent in a month has nothing in that month's stack above the line
 // and its money back in `below`, drawn under it; `spent` is the stack above the line, which percents are of.
 // One-offs can be left out.
 interface SpendOverTime {
   months: string[]; // YYYY-MM, every month from the first to the last
-  keys: string[]; // every group (or category) with spending or money back, most spent first over the whole book
+  keys: string[]; // every Group (or Line Item) with spending or money back, most spent first over the whole book
   values: Record<string, number[]>; // key -> spending per month (0 when below zero)
   totals: number[]; // per month: every key's spending less every key's money back
   spent: number[]; // per month: every key's spending, the money back left out
@@ -566,22 +579,22 @@ var UNTYPED = "untyped"; // a view by type: every line nothing gives a type (flo
 
 function spendingOverTime(
   book: BudgetBook,
-  by: "group" | "category" | "type",
+  by: "group" | "line_item" | "type",
   opts: { from?: string | undefined; to?: string | undefined; withoutOneOffs?: boolean; group?: string | undefined },
 ): SpendOverTime {
   var kept = by === "type" && book.typeNames && book.typeNames.length ? book.typeNames : null;
-  var keyOf = function (category: string): string | null {
-    var g = book.groups[category] || "Ungrouped";
+  var keyOf = function (line_item: string): string | null {
+    var g = book.groups[line_item] || "Ungrouped";
     if (opts.group && g !== opts.group) return null;
-    if (by === "type" && kept && kept.indexOf(category) < 0) return UNTYPED; // nothing says what it was
-    return by === "group" ? g : category;
+    if (by === "type" && kept && kept.indexOf(line_item) < 0) return UNTYPED; // nothing says what it was
+    return by === "group" ? g : line_item;
   };
   // by type, a line asks which budget line counts under what was bought: off the one, onto the other
   var moved = by === "type" ? book.types || [] : [];
   var net: Record<string, Record<string, number>> = {}; // key -> month -> cents
   var everCents: Record<string, number> = {};
-  var add = function (date: string, category: string, cents: number) {
-    var key = keyOf(category);
+  var add = function (date: string, line_item: string, cents: number) {
+    var key = keyOf(line_item);
     if (key == null) return;
     var month = date.slice(0, 7);
     (net[key] = net[key] || {})[month] = (net[key][month] || 0) + cents;
@@ -652,7 +665,7 @@ function spendingOverTime(
 var SEARCH_TEXT_FIELDS = [
   "payee",
   "raw",
-  "category",
+  "line_item",
   "group",
   "account",
   "key",
@@ -670,7 +683,7 @@ type SearchTextField = (typeof SEARCH_TEXT_FIELDS)[number];
 
 interface SearchQuery {
   text: Partial<Record<SearchTextField, string>>;
-  any?: string; // a pattern found in the payee, the bank's text, the note, the items bought or the category
+  any?: string; // a pattern found in the payee, the bank's text, the note, the items bought or the Line Item
   from?: string; // a date or its prefix, inclusive
   to?: string;
   min?: number | null; // dollars, either way of zero
@@ -691,8 +704,8 @@ function compileSearch(
   var tests: ((line: SearchLine) => boolean)[] = [];
   var fieldText = function (line: SearchLine, f: SearchTextField): string[] {
     switch (f) {
-      case "category": // a split line answers to each of its parts' categories too
-        return [line.category].concat(
+      case "line_item": // a split line answers to each of its parts' Line Items too
+        return [line.line_item].concat(
           line.split
             ? line.split.split("; ").map(function (p) {
                 return p.slice(0, p.lastIndexOf(" "));
@@ -700,7 +713,7 @@ function compileSearch(
             : [],
         );
       case "group":
-        return [groups[line.category] || ""];
+        return [groups[line.line_item] || ""];
       case "recurring":
         return [line.recurringName, line.recurring];
       case "type": // a split line answers to each of its parts' types too, and an untyped one to "untyped"
@@ -732,7 +745,7 @@ function compileSearch(
   var anyPattern = (query.any || "").trim();
   var anyRe = anyPattern ? compile(anyPattern, "any") : null;
   if (anyRe) {
-    var anyIn: SearchTextField[] = ["payee", "raw", "note", "items", "category", "key", "recurring"];
+    var anyIn: SearchTextField[] = ["payee", "raw", "note", "items", "line_item", "key", "recurring"];
     tests.push(function (line) {
       return anyIn.some(function (f) {
         return fieldText(line, f).some(function (t) {
@@ -973,7 +986,7 @@ function parseAmount(text: string): { min: number | null; max: number | null } |
 // The fields the search bar knows: what each is called, what it holds, how it filters, and whether the lines
 // found can be grouped by it.
 interface SearchBarField {
-  key: string; // a SearchTextField, "amount", a yes-or-no or choice field, or "month" and "year" (group only)
+  key: string; // a SearchTextField, "amount", a yes-or-no or choice field, or "month" and "year" (Group only)
   label: string;
   hint: string;
   kind: "text" | "amount" | "choice" | "group";
@@ -982,12 +995,12 @@ interface SearchBarField {
 }
 
 var SEARCH_BAR_FIELDS: SearchBarField[] = [
-  { key: "payee", label: "Payee", hint: "what the line is called", kind: "text", group: true },
-  { key: "category", label: "Category", hint: "the budget line item; a split's parts count", kind: "text", group: true },
-  { key: "type", label: "Type", hint: "what was bought, whatever line item paid", kind: "text", group: true },
+  { key: "payee", label: "Payee", hint: "what the Transaction is called", kind: "text", group: true },
+  { key: "line_item", label: "Line Item", hint: "the budget Line Item; a split's parts count", kind: "text", group: true },
+  { key: "type", label: "Type", hint: "what was bought, whatever Line Item paid", kind: "text", group: true },
   { key: "event", label: "Event", hint: "what it was part of", kind: "text", group: true },
   { key: "ownerBy", label: "Owner from", hint: "you, merchant, default, or ask when no one has said", kind: "text", group: true },
-  { key: "group", label: "Group", hint: "the category's group", kind: "text", group: true },
+  { key: "group", label: "Group", hint: "the Line Item's Group", kind: "text", group: true },
   { key: "account", label: "Account", hint: "", kind: "text", group: true },
   { key: "amount", label: "Amount", hint: "50, >50, <20 or 20..100 dollars, in or out", kind: "amount" },
   { key: "recurring", label: "Recurring charge", hint: "its name or key", kind: "text", group: true },
@@ -997,7 +1010,7 @@ var SEARCH_BAR_FIELDS: SearchBarField[] = [
   { key: "items", label: "Items bought", hint: "from an order history", kind: "text" },
   { key: "decidedBy", label: "Decided by", hint: "rule, you, a service, the model", kind: "text", group: true },
   { key: "source", label: "Read from", hint: "csv, ofx, pdf, hand", kind: "text" },
-  { key: "id", label: "Line id", hint: "txn_id", kind: "text" },
+  { key: "id", label: "Transaction id", hint: "txn_id", kind: "text" },
   {
     key: "direction",
     label: "Money",
@@ -1049,8 +1062,8 @@ var SEARCH_BAR_FIELDS: SearchBarField[] = [
       ["waiting", "Waiting"],
     ],
   },
-  { key: "month", label: "Month", hint: "group by only", kind: "group", group: true },
-  { key: "year", label: "Year", hint: "group by only", kind: "group", group: true },
+  { key: "month", label: "Month", hint: "for grouping only", kind: "group", group: true },
+  { key: "year", label: "Year", hint: "for grouping only", kind: "group", group: true },
 ];
 
 /** A search bar field by its key or its name, any case; null when none is. */
@@ -1083,7 +1096,7 @@ function searchValues(lines: SearchLine[], field: string, groups: Record<string,
   lines.forEach(function (l) {
     var v =
       field === "group"
-        ? groups[l.category] || ""
+        ? groups[l.line_item] || ""
         : field === "recurring"
           ? l.recurringName || l.recurring
           : String((l as unknown as Record<string, unknown>)[field] ?? "");
@@ -1109,7 +1122,7 @@ function searchEscape(v: string) {
 function searchLines(n: number, net: number) {
   return (
     n.toLocaleString("en-US") +
-    (n === 1 ? " line, " : " lines, ") +
+    (n === 1 ? " Transaction, " : " Transactions, ") +
     (net < 0 ? "-$" : "$") +
     Math.abs(net).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   );
@@ -1139,7 +1152,7 @@ function suggest(text: string, draft: string, from: Suggesting): SearchOption[] 
     );
   };
   if (!draft) {
-    var m = /^([A-Za-z][A-Za-z' ]*?)\s*:\s*(.*)$/.exec(typed);
+    var m = /^([A-Za-z][A-Za-z'_ ]*?)\s*:\s*(.*)$/.exec(typed);
     if (m && fieldOf(m[1])) return suggest(m[2], fieldOf(m[1])!.key, from);
   }
   var f = draft ? fieldOf(draft) : null;
@@ -1151,7 +1164,7 @@ function suggest(text: string, draft: string, from: Suggesting): SearchOption[] 
           field: f.key,
           value: typed,
           label: f.label + " holds " + typed,
-          detail: "A pattern: any " + f.label.toLowerCase() + " with it in it",
+          detail: "A pattern: any " + midSentence(f.label) + " with it in it",
         });
       from.values(f.key, typed, 8).forEach(function (v) {
         out.push({
@@ -1193,7 +1206,7 @@ function suggest(text: string, draft: string, from: Suggesting): SearchOption[] 
         kind: "group",
         field: f.key,
         value: "",
-        label: "Group by " + f.label.toLowerCase(),
+        label: "Group by " + midSentence(f.label),
         detail: "A row for each, with its count and sum",
       });
     return out;
@@ -1245,8 +1258,8 @@ function searchSuggest(text: string, draft: string, lines: SearchLine[], groups:
         return [v[0], v[1], searchLines(v[1], v[2])] as [string, number, string];
       });
     },
-    anyIn: "Payee, bank's text, note, items bought, category",
-    valueFields: ["payee", "category", "type", "event", "key", "account", "recurring"],
+    anyIn: "Payee, bank's text, note, items bought, Line Item",
+    valueFields: ["payee", "line_item", "type", "event", "key", "account", "recurring"],
   });
 }
 
@@ -1258,14 +1271,14 @@ interface SearchGroup {
   net: number; // in less out
 }
 
-/** The lines found, grouped by one of their fields, each group with its totals. Lines keep the order they came
+/** The lines found, grouped by one of their fields, each Group with its totals. Lines keep the order they came
  * in. Months and years come newest first (oldest first when ascending); any other grouping puts the biggest
  * net first, by size, so what cost the most leads. */
 function groupSearch(lines: SearchLine[], by: string, groups: Record<string, string>, ascending?: boolean): SearchGroup[] {
   var keyOf = function (l: SearchLine): string {
     if (by === "month") return l.date.slice(0, 7);
     if (by === "year") return l.date.slice(0, 4);
-    if (by === "group") return groups[l.category] || "";
+    if (by === "group") return groups[l.line_item] || "";
     if (by === "recurring") return l.recurringName || l.recurring || "";
     var v = (l as unknown as Record<string, unknown>)[by];
     return String(v ?? "");
@@ -1299,7 +1312,7 @@ function groupSearch(lines: SearchLine[], by: string, groups: Record<string, str
 function sortSearch(lines: SearchLine[], by: string, descending: boolean, groups: Record<string, string>): SearchLine[] {
   var value = function (l: SearchLine): string | number {
     if (by === "amount") return l.amount;
-    if (by === "group") return (groups[l.category] || "").toLowerCase();
+    if (by === "group") return (groups[l.line_item] || "").toLowerCase();
     if (by === "recurring") return (l.recurringName || "").toLowerCase();
     if (by === "oneOff") return l.oneOff ? 1 : 0;
     var v = (l as unknown as Record<string, unknown>)[by];

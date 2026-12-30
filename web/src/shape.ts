@@ -144,21 +144,21 @@ function nodeTotals(rows: SankeyRow[]): NodeTotal[] {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Budget against actuals. The Reports "budget_vs_actual" tab has one row per month and category:
-// target and actual (spending, positive), with the category's group and the line's priority (see
+// Budget against actuals. The Reports "budget_vs_actual" tab has one row per month and Line Item:
+// target and actual (spending, positive), with the Line Item's Group and the line's priority (see
 // budget.py). The "categorized" tab has one row per transaction, a split charge carrying its parts
 // in splits ("household -20.00; food -5.50").
 
 interface BudgetRow {
   month: string;
-  category: string;
+  line_item: string;
   group: string;
   priority: string;
   target: number;
   actual: number;
 }
 
-const BUDGET_COLUMNS = ["month", "category", "group", "priority", "target", "actual"];
+const BUDGET_COLUMNS = ["month", "line_item", "group", "priority", "target", "actual"];
 const PRIORITY_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
 
 function parseBudget(values: unknown[][]): BudgetRow[] {
@@ -166,22 +166,22 @@ function parseBudget(values: unknown[][]): BudgetRow[] {
   const at = columnsAt(values, BUDGET_COLUMNS, "budget_vs_actual");
   const rows: BudgetRow[] = [];
   for (const v of values.slice(1)) {
-    const [month, category, group, priority] = at.slice(0, 4).map((i) => String(v[i] ?? "").trim());
+    const [month, line_item, group, priority] = at.slice(0, 4).map((i) => String(v[i] ?? "").trim());
     const target = Number(v[at[4]]) || 0;
     const actual = Number(v[at[5]]) || 0;
-    if (month && category) rows.push({ month, category, group, priority, target, actual });
+    if (month && line_item) rows.push({ month, line_item, group, priority, target, actual });
   }
   return rows;
 }
 
-/** The period's transactions in these categories, biggest spending first. */
+/** The period's transactions in these Line Items, biggest spending first. */
 // The Budget page's book (budgetview.ts shapes it, in the page and in tests).
-/** The BudgetBook from the Reports tabs budget_vs_actual, daily_actuals, subscription_months and editor_categories. */
+/** The BudgetBook from the Reports tabs budget_vs_actual, daily_actuals, subscription_months and editor_line_items. */
 function budgetBook(
   budgetValues: unknown[][],
   dailyValues: unknown[][],
   recurringValues: unknown[][],
-  categoryValues: unknown[][],
+  lineItemValues: unknown[][],
   lineValues: unknown[][] = [],
   flowValues: unknown[][] = [],
   givingValues: unknown[][] = [],
@@ -190,29 +190,29 @@ function budgetBook(
 ): BudgetBook {
   const book: BudgetBook = { targets: [], days: [], groups: {}, recurring: [], lineTargets: [], income: [] };
   for (const r of parseBudget(budgetValues)) {
-    if (r.group) book.groups[r.category] = r.group;
-    if (r.target) book.targets.push({ month: r.month, category: r.category, priority: r.priority, target: r.target });
+    if (r.group) book.groups[r.line_item] = r.group;
+    if (r.target) book.targets.push({ month: r.month, line_item: r.line_item, priority: r.priority, target: r.target });
   }
-  if (categoryValues.length) {
-    const [category, group] = columnsAt(categoryValues, ["category", "group"], "editor_categories");
-    for (const v of categoryValues.slice(1)) {
-      const c = String(v[category] ?? "").trim();
+  if (lineItemValues.length) {
+    const [line_item, group] = columnsAt(lineItemValues, ["line_item", "group"], "editor_line_items");
+    for (const v of lineItemValues.slice(1)) {
+      const c = String(v[line_item] ?? "").trim();
       if (c && String(v[group] ?? "").trim()) book.groups[c] = String(v[group]).trim();
     }
-    const loan = categoryValues[0].indexOf("loan"); // a Reports tab from before 0.60 has no loan column
+    const loan = lineItemValues[0].indexOf("loan"); // a Reports tab from before 0.60 has no loan column
     if (loan >= 0) {
       book.loans = {};
-      for (const v of categoryValues.slice(1)) {
-        const c = String(v[category] ?? "").trim();
+      for (const v of lineItemValues.slice(1)) {
+        const c = String(v[line_item] ?? "").trim();
         if (c && String(v[loan] ?? "").trim()) book.loans[c] = String(v[loan]).trim();
       }
     }
   }
   if (dailyValues.length) {
-    const [date, category, spend] = columnsAt(dailyValues, ["date", "category", "spend"], "daily_actuals");
+    const [date, line_item, spend] = columnsAt(dailyValues, ["date", "line_item", "spend"], "daily_actuals");
     for (const v of dailyValues.slice(1)) {
       const d = String(v[date] ?? "").slice(0, 10),
-        c = String(v[category] ?? "").trim(),
+        c = String(v[line_item] ?? "").trim(),
         n = Number(v[spend]) || 0;
       if (/^\d{4}-\d{2}-\d{2}$/.test(d) && c && n) book.days.push([d, c, n]);
     }
@@ -221,30 +221,30 @@ function budgetBook(
       book.oneOffs = [];
       for (const v of dailyValues.slice(1)) {
         const n = Number(v[once]) || 0;
-        if (n) book.oneOffs.push([String(v[date] ?? "").slice(0, 10), String(v[category] ?? "").trim(), n]);
+        if (n) book.oneOffs.push([String(v[date] ?? "").slice(0, 10), String(v[line_item] ?? "").trim(), n]);
       }
     }
   }
   if (typeValues.length > 1) {
     // spending asks which budget line, by what was bought (daily_types): absent before types
-    const [date, category, kind, spend, once] = columnsAt(
+    const [date, line_item, kind, spend, once] = columnsAt(
       typeValues,
-      ["date", "category", "type", "spend", "one_off"],
+      ["date", "line_item", "type", "spend", "one_off"],
       "daily_types",
     );
     book.types = [];
     for (const v of typeValues.slice(1)) {
       const d = String(v[date] ?? "").slice(0, 10),
-        c = String(v[category] ?? "").trim(),
+        c = String(v[line_item] ?? "").trim(),
         t = String(v[kind] ?? "").trim(),
         n = Number(v[spend]) || 0;
       if (/^\d{4}-\d{2}-\d{2}$/.test(d) && c && t && n) book.types.push([d, c, t, n, Number(v[once]) || 0]);
     }
   }
   if (recurringValues.length) {
-    const [month, key, category, expected, actual] = columnsAt(
+    const [month, key, line_item, expected, actual] = columnsAt(
       recurringValues,
-      ["month", "key", "category", "expected", "actual"],
+      ["month", "key", "line_item", "expected", "actual"],
       "subscription_months",
     );
     for (const v of recurringValues.slice(1)) {
@@ -252,14 +252,14 @@ function budgetBook(
       book.recurring.push({
         month: String(v[month] ?? ""),
         key: String(v[key] ?? ""),
-        category: String(v[category] ?? ""),
+        line_item: String(v[line_item] ?? ""),
         expected: want === "" ? null : Number(want),
         actual: Number(v[actual]) || 0,
       });
     }
   }
   if (flowValues.length) {
-    // what came in each month, from the flows report's group level: net pay, and other income
+    // what came in each month, from the flows report's Group level: net pay, and other income
     const [period, level, source, target, amount] = columnsAt(
       flowValues,
       ["period", "level", "source", "target", "amount"],
@@ -277,21 +277,21 @@ function budgetBook(
     book.income = Array.from(byMonth.values());
   }
   if (lineValues.length) {
-    const [month, line, category, target] = columnsAt(lineValues, ["month", "line", "category", "target"], "budget_targets");
+    const [month, line, line_item, target] = columnsAt(lineValues, ["month", "line", "line_item", "target"], "budget_targets");
     for (const v of lineValues.slice(1)) {
       const n = Number(v[target]) || 0;
       if (n)
         book.lineTargets!.push({
           month: String(v[month] ?? ""),
           line: String(v[line] ?? ""),
-          category: String(v[category] ?? ""),
+          line_item: String(v[line_item] ?? ""),
           target: n,
         });
     }
   }
   if (fundValues.length) {
     // each annual (sinking fund) line's running balance at each month's end (budget.sinking_funds)
-    const [month, line, category, balance] = columnsAt(fundValues, ["month", "line", "category", "balance"], "sinking_funds");
+    const [month, line, line_item, balance] = columnsAt(fundValues, ["month", "line", "line_item", "balance"], "sinking_funds");
     const head = fundValues[0].map(String);
     const setAside = head.indexOf("set_aside"),
       spentAt = head.indexOf("spent"); // older Reports have the balance only
@@ -302,7 +302,7 @@ function budgetBook(
         book.funds.push({
           month: m,
           line: String(v[line] ?? ""),
-          category: String(v[category] ?? ""),
+          line_item: String(v[line_item] ?? ""),
           balance: Number(v[balance]) || 0,
           ...(setAside >= 0 ? { set_aside: Number(v[setAside]) || 0 } : {}),
           ...(spentAt >= 0 ? { spent: Number(v[spentAt]) || 0 } : {}),
@@ -311,9 +311,9 @@ function budgetBook(
   }
   if (givingValues.length) {
     // each month's gifts by recipient (giving.py), and whether the recipient is deductible
-    const [month, key, name, category, given, gifts, deductible] = columnsAt(
+    const [month, key, name, line_item, given, gifts, deductible] = columnsAt(
       givingValues,
-      ["month", "key", "name", "category", "given", "gifts", "deductible"],
+      ["month", "key", "name", "line_item", "given", "gifts", "deductible"],
       "giving",
     );
     book.giving = [];
@@ -324,7 +324,7 @@ function budgetBook(
         month: String(v[month] ?? ""),
         key: String(v[key] ?? ""),
         name: String(v[name] ?? "") || String(v[key] ?? ""),
-        category: String(v[category] ?? ""),
+        line_item: String(v[line_item] ?? ""),
         given: n,
         gifts: Number(v[gifts]) || 0,
         deductible: String(v[deductible] ?? ""),
@@ -351,14 +351,14 @@ interface AttentionItem {
   title: string;
   detail: string;
   date?: string; // YYYY-MM-DD, worded by the page, when the thing has a day
-  link?: string; // where it opens: "budget:<category>" for a line item's drawer, "charge:<key>" for a charge's
+  link?: string; // where it opens: "budget:<line_item>" for a line item's drawer, "charge:<key>" for a charge's
   under?: string; // what heads it in the list, when the list has headings: a download's institution
   underNote?: string; // what is said once under that heading: the file every account of the institution takes
 }
 
 interface Attention {
   key: string; // the summary count it comes from ("inbox_unread" for inbox files)
-  label: string; // what the count counts, in words ("lines need a category")
+  label: string; // what the count counts, in words ("Transactions need a Line Item")
   count: number;
   note: string; // one sentence more, from the reports ("" when there is nothing to add)
   items: AttentionItem[]; // the things themselves, when the reports list them (each download due)
@@ -394,7 +394,7 @@ interface Status {
   projection: [string, number][]; // scenario, owe (positive) or refund (negative)
   projectionYear: string;
   wiProjection: number | null; // Wisconsin, owed (positive) or refund (negative)
-  categories: { since: string; total: number; segments: Breakdown[] } | null; // how lines were categorized
+  line_items: { since: string; total: number; segments: Breakdown[] } | null; // how lines were categorized
 }
 
 const RUN_LOG_COLUMNS = ["run_id", "computed_at", "stage", "detail"];
@@ -405,8 +405,20 @@ const RUN_NOTES_COLUMNS = ["run_id", "stage", "at", "n", "message"];
 const CHECKS: [string, string, string, string | RegExp, string][] = [
   // a card's action names where it is answered and, after "?", what to find there: the things the card counts,
   // not the whole list (list.ts listFound)
-  ["review_open_lines", "line needs a category", "lines need a category", "categories since", "review?asks=category"],
-  ["review_unowned_lines", "line needs a line item", "lines need a line item", "owners:", "review?asks=owner"],
+  [
+    "review_open_lines",
+    "Transaction needs a Line Item",
+    "Transactions need a Line Item",
+    "Line Items since",
+    "review?asks=line_item",
+  ],
+  [
+    "review_unowned_lines",
+    "Transaction asks who it was for",
+    "Transactions ask who they were for",
+    "owners:",
+    "review?asks=owner",
+  ],
   // a vest or a bonus withheld at another rate than its job's election in force that day (projection.election_checks)
   [
     "vest_rate_mismatches",
@@ -428,8 +440,8 @@ const CHECKS: [string, string, string, string | RegExp, string][] = [
   // a care line counts toward no credit until someone says whether it was so a parent could work (taxuse.py)
   [
     "care_unmarked_lines",
-    "care line is not marked tax eligible or not",
-    "care lines are not marked tax eligible or not",
+    "care Transaction is not marked tax eligible or not",
+    "care Transactions are not marked tax eligible or not",
     "care:",
     "merchants?waiting=yes",
   ],
@@ -448,8 +460,8 @@ const CHECKS: [string, string, string, string | RegExp, string][] = [
   ["pay_not_deposited", "pay stub has no deposit", "pay stubs have no deposit", "paychecks:", ""],
   [
     "possible_duplicates",
-    "transaction may be a duplicate",
-    "transactions may be duplicates",
+    "Transaction may be a duplicate",
+    "Transactions may be duplicates",
     "possible_duplicates:",
     "duplicates",
   ],
@@ -498,7 +510,7 @@ const CHECKS: [string, string, string, string | RegExp, string][] = [
     "view:investments/accounts",
   ],
   ["mismatches", "legacy month disagrees", "legacy months disagree", "legacy check", ""],
-  ["legacy_uncategorized", "legacy line has no category", "legacy lines have no category", "legacy check", ""],
+  ["legacy_uncategorized", "legacy Transaction has no Line Item", "legacy Transactions have no Line Item", "legacy check", ""],
   ["transfers_unmatched", "transfer has no partner", "transfers have no partner", "transfers:", "review"],
   ["alerts_unassigned", "alert has no one to email", "alerts have no one to email", "alerts:", "alerts?unchosen=yes"],
 ];
@@ -526,8 +538,8 @@ function sumOf(counts: unknown): number {
 }
 
 /** Lines since REVIEW_FROM by how they were decided, waiting for a download, and open, biggest first. */
-function categoryBreakdown(summary: Record<string, unknown>): Status["categories"] {
-  const c = summary.categories as
+function lineItemBreakdown(summary: Record<string, unknown>): Status["line_items"] {
+  const c = summary.line_items as
     { since?: string; decided?: Record<string, number>; waiting?: Record<string, number>; open_lines?: number } | undefined;
   if (!c) return null;
   const by = new Map<string, number>();
@@ -601,7 +613,10 @@ function downloadsDue(coverage: unknown[][]): AttentionItem[] {
     const item: AttentionItem = {
       // as a person knows it (an account's id and its last four, a company's name), when the table says
       title: (has("name") && col(v, "name")) || source.charAt(0).toUpperCase() + source.slice(1),
-      detail: reach + (waiting ? `; ${plural(waiting, "line waits", "lines wait")} for it` : "") + (how ? `. ${how}` : ""),
+      detail:
+        reach +
+        (waiting ? `; ${plural(waiting, "Transaction waits", "Transactions wait")} for it` : "") +
+        (how ? `. ${how}` : ""),
     };
     if (headed) item.under = underOf(v);
     if (once) item.underNote = once;
@@ -619,9 +634,9 @@ function reviewNote(review: unknown[][]): string {
   const merchants = of("payee");
   const whose = of("owner", "owner_line"); // who a line of an owned type was for (owners.py)
   return (
-    `${plural(rows.length, "question", "questions")}: ${plural(merchants, "merchant", "merchants")} answered once for all their lines, ` +
-    `${plural(rows.length - merchants - whose, "single line", "single lines")}` +
-    (whose ? `, ${whose} asking which line item` : "") +
+    `${plural(rows.length, "question", "questions")}: ${plural(merchants, "merchant", "merchants")} answered once for all their Transactions, ` +
+    `${plural(rows.length - merchants - whose, "single Transaction", "single Transactions")}` +
+    (whose ? `, ${whose} asking which Line Item` : "") +
     "."
   );
 }
@@ -789,8 +804,11 @@ function parseStatus(
             : thingsOf(compute.summary, key);
       let note = "";
       if (key === "review_open_lines") {
-        const waiting = sumOf((compute.summary.categories as { waiting?: unknown } | undefined)?.waiting);
-        note = [reviewNote(review), waiting ? `${plural(waiting, "more line waits", "more lines wait")} for a download.` : ""]
+        const waiting = sumOf((compute.summary.line_items as { waiting?: unknown } | undefined)?.waiting);
+        note = [
+          reviewNote(review),
+          waiting ? `${plural(waiting, "more Transaction waits", "more Transactions wait")} for a download.` : "",
+        ]
           .filter(Boolean)
           .join(" ");
       }
@@ -835,7 +853,7 @@ function parseStatus(
     projection,
     projectionYear: compute && compute.summary.projection_year ? String(compute.summary.projection_year) : "",
     wiProjection: compute && typeof compute.summary.wi_projection === "number" ? Number(compute.summary.wi_projection) : null,
-    categories: compute ? categoryBreakdown(compute.summary) : null,
+    line_items: compute ? lineItemBreakdown(compute.summary) : null,
   };
 }
 
@@ -867,20 +885,20 @@ interface GiftLine {
   txn_id: string;
   month: string;
   key: string; // the recipient's key, as giving.py sums it
-  category: string;
+  line_item: string;
   from_key: string; // the key it came under when that key was said to be the same recipient, else ""
 }
 
 /** Each gift line's recipient (the Reports gift_lines tab), so a recipient opens to its gifts. */
 function giftLines(values: unknown[][]): GiftLine[] {
   if (!values.length) return [];
-  const at = columnsAt(values, ["txn_id", "month", "key", "category"], "gift_lines");
+  const at = columnsAt(values, ["txn_id", "month", "key", "line_item"], "gift_lines");
   const from = values[0].map(String).indexOf("from_key"); // older Reports have no merges
   return values
     .slice(1)
     .map((v) => {
-      const [txn, month, key, category] = at.map((i) => String(v[i] ?? "").trim());
-      return { txn_id: txn, month: month.slice(0, 7), key, category, from_key: from >= 0 ? String(v[from] ?? "").trim() : "" };
+      const [txn, month, key, line_item] = at.map((i) => String(v[i] ?? "").trim());
+      return { txn_id: txn, month: month.slice(0, 7), key, line_item, from_key: from >= 0 ? String(v[from] ?? "").trim() : "" };
     })
     .filter((g) => g.txn_id);
 }
@@ -888,10 +906,10 @@ function giftLines(values: unknown[][]): GiftLine[] {
 interface TargetInput {
   month: string; // the budget month whose target this works out
   line: string;
-  category: string;
+  line_item: string;
   rule: string; // trailing, lookback or seasonal
   input: string; // a month its average takes in
-  spend: number; // what the category spent there, less the lines marked one-off
+  spend: number; // what the Line Item spent there, less the lines marked one-off
   left_out: number; // what those one-off lines spent
   mean: number;
   spread: number; // the months' standard deviation
@@ -902,7 +920,7 @@ interface TargetInput {
 const TARGET_INPUT_COLUMNS = [
   "month",
   "line",
-  "category",
+  "line_item",
   "rule",
   "input",
   "spend",
@@ -918,13 +936,13 @@ function targetInputs(values: unknown[][]): TargetInput[] | null {
   if (!values.length) return null;
   const at = columnsAt(values, TARGET_INPUT_COLUMNS, "target_inputs");
   return values.slice(1).map((v) => {
-    const [month, line, category, rule, input, spend, leftOut, mean, spread, sigma, value] = at.map((i) =>
+    const [month, line, line_item, rule, input, spend, leftOut, mean, spread, sigma, value] = at.map((i) =>
       String(v[i] ?? "").trim(),
     );
     return {
       month: month.slice(0, 7),
       line,
-      category,
+      line_item,
       rule,
       input: input.slice(0, 7),
       spend: Number(spend) || 0,
@@ -941,13 +959,13 @@ interface BudgetCheck {
   check: string; // its fingerprint: what "Looks right" settles (budget_checks.py)
   kind: string; // price_changed or target_high
   about: string; // the charge's key, or the budget line
-  category: string; // the line item it sits under
+  line_item: string; // the line item it sits under
   label: string; // a few words for the status column
   detail: string; // what it rests on, in a sentence or two
-  open: string; // what to look at: "charge:<key>", "txn:<id>" or "line:<category>"
+  open: string; // what to look at: "charge:<key>", "txn:<id>" or "line:<line_item>"
 }
 
-const BUDGET_CHECK_COLUMNS = ["check", "kind", "about", "category", "label", "detail", "open"];
+const BUDGET_CHECK_COLUMNS = ["check", "kind", "about", "line_item", "label", "detail", "open"];
 
 /** What looks off in the budget (the Reports budget_checks tab), or null before a run has written it. */
 function budgetChecks(values: unknown[][]): BudgetCheck[] | null {
@@ -956,10 +974,10 @@ function budgetChecks(values: unknown[][]): BudgetCheck[] | null {
   return values
     .slice(1)
     .map((v) => {
-      const [check, kind, about, category, label, detail, open] = at.map((i) => String(v[i] ?? "").trim());
-      return { check, kind, about, category, label, detail, open };
+      const [check, kind, about, line_item, label, detail, open] = at.map((i) => String(v[i] ?? "").trim());
+      return { check, kind, about, line_item, label, detail, open };
     })
-    .filter((c) => c.check && c.category);
+    .filter((c) => c.check && c.line_item);
 }
 
 /** The Status page's card for the budget's checks: each one, opening its line item on the Budget page. */
@@ -969,11 +987,11 @@ function checksAttention(checks: BudgetCheck[] | null): Attention | null {
     key: "budget_checks",
     label: checks.length === 1 ? "thing to check on the Budget page" : "things to check on the Budget page",
     count: checks.length,
-    note: "Each is a number that may rest on a wrong input; its line item's drawer shows what to look at.",
+    note: "Each is a number that may rest on a wrong input; its Line Item's drawer shows what to look at.",
     detail: [],
     flags: [],
     action: "view:budget",
-    items: checks.map((c) => ({ title: c.label, detail: c.detail, link: "budget:" + c.category })),
+    items: checks.map((c) => ({ title: c.label, detail: c.detail, link: "budget:" + c.line_item })),
   };
 }
 
@@ -1021,7 +1039,7 @@ function chargeLines(values: unknown[][]): ChargeLine[] {
  *   benefits   what pay bought before it was paid out: cover, care, the spending accounts
  *   savings    what was put away from pay: a retirement plan, an HSA
  *   deductions an older report's deductions, which it doesn't say are benefits or savings
- *   went       where the cash ended up: each category, savings, cash left in the accounts
+ *   went       where the cash ended up: each Line Item, savings, cash left in the accounts
  *   stock      the stock's own lines, in order and signed: vested, less the taxes withheld in shares, the shares
  *              kept; then what the plan's sales brought in, their gain or loss, and whether more was sold than kept
  *   through    the stops on the way (net pay, accounts), each with the amount that passed through
@@ -1074,7 +1092,7 @@ function notEarned(name: string): boolean {
 }
 
 /** The cards from each node's total; detail is the period's detail rows (a node and one of its parts). */
-function flowSummary(totals: NodeTotal[], detail: SankeyRow[] = [], level: string = "category"): FlowSummary {
+function flowSummary(totals: NodeTotal[], detail: SankeyRow[] = [], level: string = "line_item"): FlowSummary {
   const out: FlowSummary = {
     income: [],
     other: [],
@@ -1117,7 +1135,7 @@ function flowSummary(totals: NodeTotal[], detail: SankeyRow[] = [], level: strin
     else if (t.out > 0) (notEarned(n) ? out.other : out.income).push({ name: n, amount: roundCents(t.out) });
     else if (t.into > 0) {
       const amount = roundCents(t.into);
-      // by category, "taxes" is the household's own category of that name: tax paid from the accounts
+      // by Line Item, "taxes" is the household's own Line Item of that name: tax paid from the accounts
       if (TAX_NODES.indexOf(n) >= 0) out.taxes.push({ name: n === "taxes" && !byGroup ? "taxes paid directly" : n, amount });
       else if (n.indexOf(BENEFIT) === 0) out.benefits.push(item(n, n.slice(BENEFIT.length), amount));
       else if (n.indexOf(SAVING) === 0) out.savings.push(item(n, n.slice(SAVING.length), amount));

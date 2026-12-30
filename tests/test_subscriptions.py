@@ -11,14 +11,14 @@ from household.parsers import changes
 from household.parsers.common import ParseError
 
 
-def charge(n, day, key, amount, category="media", text=None):
+def charge(n, day, key, amount, line_item="media", text=None):
     return {
         "txn_id": f"t{n}",
         "date": day,
         "amount": -amount,
         "key": key,
         "era": "ledger",
-        "category": category,
+        "line_item": line_item,
         "payee_raw": key,
         "payee_text": text or key,
     }
@@ -43,7 +43,7 @@ LINES = pd.DataFrame(
     ]
     + [charge(20, "2025-03-01", "QUILL & INK", 60), charge(21, "2026-03-02", "QUILL & INK ANNUAL", 60)]
     + [charge(30 + m, f"2026-{m:02d}-10", "ACME GROCER", 40) for m in range(4, 10)]
-    + [charge(40 + m, f"2026-{m:02d}-15", "WILLOW ST", 20, category="family") for m in range(5, 11)]
+    + [charge(40 + m, f"2026-{m:02d}-15", "WILLOW ST", 20, line_item="family") for m in range(5, 11)]
 )
 DECISIONS = pd.DataFrame(
     [
@@ -109,7 +109,7 @@ def test_a_subscription_edit_is_an_answer_and_a_fresh_change_is_in_the_weekly_em
 
 
 def test_each_subscription_is_its_own_entry_each_month_with_what_its_cadence_expected():
-    groups = pd.DataFrame([{"category": "media", "group": "fun"}, {"category": "hobby", "group": "fun"}])
+    groups = pd.DataFrame([{"line_item": "media", "group": "fun"}, {"line_item": "hobby", "group": "fun"}])
     months = recurring.subscription_months(LINES, DECISIONS, groups, TODAY)
     books = months[months["key"] == "PAGE TURNER BOOKS"].set_index("month")
     assert list(books.index) == [f"2026-{m:02d}" for m in range(1, 11)]
@@ -219,7 +219,7 @@ def test_tracked_charges_set_a_recurring_budget_line_with_its_allowance():
     assert expected[("media", "2026-10")] == (17.99, 2)  # the new price from the month it was charged
     rules = pd.DataFrame(
         [["media", "2026-09-01", "media", "", "", "recurring", "20", "monthly", ""]],
-        columns=["line", "effective", "category", "account", "priority", "rule", "amount", "per", "note"],
+        columns=["line", "effective", "line_item", "account", "priority", "rule", "amount", "per", "note"],
     )
     out = budget.targets(rules, None, "2026-10", expected).set_index("month")
     assert out["target"].to_dict() == {"2026-09": 34.99, "2026-10": 37.99}
@@ -233,10 +233,10 @@ def test_daily_spending_leaves_out_what_is_not_spending():
 
     lines = pd.DataFrame(
         [
-            {"date": "2026-10-05", "category": "media", "amount": -10},
-            {"date": "2026-10-05", "category": "media", "amount": -2.5},
-            {"date": "2026-10-06", "category": "transfer", "amount": -50},
-            {"date": "2026-10-07", "category": "hobby", "amount": 4},
+            {"date": "2026-10-05", "line_item": "media", "amount": -10},
+            {"date": "2026-10-05", "line_item": "media", "amount": -2.5},
+            {"date": "2026-10-06", "line_item": "transfer", "amount": -50},
+            {"date": "2026-10-07", "line_item": "hobby", "amount": 4},
         ]
     )
     out = compute.daily_actuals(lines, {"transfer"})
@@ -248,9 +248,9 @@ def test_daily_spending_carries_the_part_marked_one_off():
 
     lines = pd.DataFrame(
         [
-            {"date": "2026-10-05", "category": "household", "amount": -60, "one_off": "TRUE"},
-            {"date": "2026-10-05", "category": "household", "amount": -20, "one_off": "FALSE"},
-            {"date": "2026-10-06", "category": "food", "amount": -30, "one_off": ""},
+            {"date": "2026-10-05", "line_item": "household", "amount": -60, "one_off": "TRUE"},
+            {"date": "2026-10-05", "line_item": "household", "amount": -20, "one_off": "FALSE"},
+            {"date": "2026-10-06", "line_item": "food", "amount": -30, "one_off": ""},
         ]
     )
     out = compute.daily_actuals(lines)
@@ -333,7 +333,7 @@ def test_a_charge_linked_to_a_budget_line_sets_that_lines_target_alone():
             ["books", "2026-10-01", "media", "", "", "recurring", "", "monthly", ""],
             ["other media", "2026-10-01", "media", "", "", "recurring", "20", "monthly", ""],
         ],
-        columns=["line", "effective", "category", "account", "priority", "rule", "amount", "per", "note"],
+        columns=["line", "effective", "line_item", "account", "priority", "rule", "amount", "per", "note"],
     )
     out = budget.targets(rules, None, "2026-10", expected, by_line).set_index("line")
     assert out["target"].to_dict() == {"books": 12.99, "other media": 25.0}
@@ -401,17 +401,17 @@ def test_budget_averages_learn_from_months_without_one_off_lines():
 
     lines = pd.DataFrame(
         [
-            {**charge(i, f"2026-0{m}-03", "ACME GROCER", 50.0, category="food"), "splits": "", "one_off": "FALSE"}
+            {**charge(i, f"2026-0{m}-03", "ACME GROCER", 50.0, line_item="food"), "splits": "", "one_off": "FALSE"}
             for i, m in enumerate(range(1, 5))
         ]
-        + [{**charge(9, "2026-04-20", "ACME GROCER", 90.0, category="food"), "splits": "", "one_off": "TRUE"}]
+        + [{**charge(9, "2026-04-20", "ACME GROCER", 90.0, line_item="food"), "splits": "", "one_off": "TRUE"}]
     )
     rules = pd.DataFrame(
         [
             {
                 "line": "food",
                 "effective": "2026-01-01",
-                "category": "food",
+                "line_item": "food",
                 "priority": "high",
                 "rule": "trailing",
                 "amount": "50",

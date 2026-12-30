@@ -10,7 +10,7 @@
    "kind": "merchant",
    "key": "QUILL & INK",
    "answer": "every",
-   "category": "gifts"
+   "line_item": "gifts"
   },
   {
    "kind": "owner",
@@ -25,7 +25,7 @@
   {
    "kind": "payee",
    "key": "PAGE TURNER BOOKS",
-   "category": "media"
+   "line_item": "media"
   }
  ],
  "before": {
@@ -33,7 +33,7 @@
    [
     "key",
     "answer",
-    "category",
+    "line_item",
     "filed",
     "owner",
     "lines",
@@ -103,7 +103,7 @@
    [
     "key",
     "answer",
-    "category",
+    "line_item",
     "filed",
     "owner",
     "lines",

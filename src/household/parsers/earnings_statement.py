@@ -125,7 +125,7 @@ def parse(text: str) -> Result:
 
     if gross is None or deductions_total is None or taxes_total is None:
         raise ParseError(f"{NAME}: missing a total row")
-    df = pd.DataFrame(items, columns=["line_item", "kind", "amount", "ytd_amount"])
+    df = pd.DataFrame(items, columns=["stub_line", "kind", "amount", "ytd_amount"])
     checks = []
     for n, (col, period) in enumerate((("amount", "Current"), ("ytd_amount", "YTD"))):
         by_kind = df.groupby("kind")[col].sum()

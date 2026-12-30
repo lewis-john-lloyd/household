@@ -7,13 +7,13 @@ reaches the plan's last age (retirement_plan_to_age, default 95), with both aliv
 While working, each account grows at the year's return and takes the contributions the last 12 months show
 (investment_activity: workplace plans, IRAs and HSAs, each row's money source deciding pre-tax or Roth), and
 the taxable accounts take the household's taxable savings (setting retirement_taxable_savings, else the last
-12 months: what the savings categories took from the bank, less what went into IRAs and 529s, plus the value
+12 months: what the savings Line Items took from the bank, less what went into IRAs and 529s, plus the value
 of shares that vested). Social Security credits each year worked at the last posted year's earnings.
 
 From the retirement year on, each year:
-  1. Spending is what the budget plans to spend, category by category (its targets for the year; a category
-     it has no target for counts at the last 12 months' actual spending), of the categories that are spending
-     (not income, savings, transfers or retirement_leave_out), each category or group replaced from a year on by the
+  1. Spending is what the budget plans to spend, Line Item by Line Item (its targets for the year; a Line Item
+     it has no target for counts at the last 12 months' actual spending), of the Line Items that are spending
+     (not income, savings, transfers or retirement_leave_out), each Line Item or Group replaced from a year on by the
      retirement_spending:<name> settings, less each loan's payments after its payoff, plus health cover:
      retirement_health_pre65 a year for the household (half for each adult under 65), and from 65 Medicare
      Part B, the income-related surcharges (IRMAA, from the return two years before) and

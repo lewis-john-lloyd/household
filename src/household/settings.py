@@ -21,9 +21,9 @@ RECORD_SOURCE = "record"  # a parameters row a record gave (facts.SOURCE): read 
 SETTINGS = {
     "target_refund": "The federal and Wisconsin refund to aim withholding at, in dollars (default 2000)",
     "order_payee": "A store whose order history itemizes its charges, added to the ones built in "
-    "(order_payee:<store> = the pattern its card lines' payee matches)",
+    "(order_payee:<store> = the pattern its card Transactions' payee matches)",
     "transfer_account": "The account a transfer from before an account's history is taken to have been with",
-    "unpaired_transfer_guess": "The category guessed for money sent out as a transfer whose other side never shows",
+    "unpaired_transfer_guess": "The Line Item guessed for money sent out as a transfer whose other side never shows",
     "withholding_tolerance": "How far, in dollars, a projected refund may miss target_refund before the weekly "
     "email says so (default 500)",
     "views_url": "The views' web app link, for links in the weekly email",
@@ -46,11 +46,11 @@ SETTINGS = {
     "dragging a page's tab (default: as built)",
     "part_order": "A page's parts in the order to show them, separated by commas, as part_order:<page>; set by "
     "dragging a part's tab (default: as built)",
-    "group_order": "The groups in the order the pages list them, separated by commas; set by dragging a group on "
-    "Books, Categories, Groups (default: the largest budget first on Budget, by name elsewhere)",
-    "owned_from": "The day the types that ask begin to ask, YYYY-MM-DD: lines before it stay under what they were "
-    "called. Which types ask is kept with the types, on Books, Categories",
-    "default_owner": "The line item a line of a type that asks goes to when no one has said which; left unset, Review "
+    "group_order": "The Groups in the order the pages list them, separated by commas; set by dragging a group on "
+    "Books, Line Items, Groups (default: the largest budget first on Budget, by name elsewhere)",
+    "owned_from": "The day the types that ask begin to ask, YYYY-MM-DD: Transactions before it stay under what they were "
+    "called. Which types ask is kept with the types, on Books, Line Items",
+    "default_owner": "The Line Item a Transaction of a type that asks goes to when no one has said which; left unset, Review "
     "asks",
     "pay_line": "Whether a deduction on a pay stub is a benefit or a saving, where its name doesn't say "
     "(pay_line:<the deduction's name, lower case, other characters as _> = benefit or saving): a retirement "
@@ -82,14 +82,14 @@ SETTINGS = {
     "months' activity)",
     "retirement_roth_contributions": "A person's Roth and after-tax contributions a year while working "
     "(retirement_roth_contributions:<person>; default: the last 12 months' activity)",
-    "retirement_spending": "A category or group's spending in retirement, a year in today's dollars, from a year on: "
-    "retirement_spending:<category or group> = 0 from 2032, or 18000; 9000 from 2040. A name "
-    "that isn't a category or group adds that spending",
-    "retirement_leave_out": "Categories or groups that aren't spending in retirement, separated by commas (default "
+    "retirement_spending": "A Line Item or Group's spending in retirement, a year in today's dollars, from a year on: "
+    "retirement_spending:<Line Item or Group> = 0 from 2032, or 18000; 9000 from 2040. A name "
+    "that isn't a Line Item or Group adds that spending",
+    "retirement_leave_out": "Line Items or Groups that aren't spending in retirement, separated by commas (default "
     "taxes: the plan works out its own)",
     "retirement_health_pre65": "Health cover a year for the household before 65, once retired (default 24000)",
     "retirement_health_supplement": "Medigap and Part D premiums a year a person from 65 (default 3000)",
-    "hsa_spending_categories": "Categories or groups the HSA pays for in retirement, separated by commas (default "
+    "hsa_spending_line_items": "Line Items or Groups the HSA pays for in retirement, separated by commas (default "
     "medical); it pays Medicare premiums too",
     "retirement_monte_carlo_runs": "How many Monte Carlo runs (default 1000)",
     "equity_price_range": "How far Pay's Equity moves the last vest's price up and down, as a share of it "
@@ -223,7 +223,7 @@ def household_values(latest):
     return dict(zip(latest["key"].astype(str), latest["value"].astype(str).str.strip()))
 
 
-# the settings whose value is a list of categories, so a category counted under another is read as that other
+# the settings whose value is a list of Line Items, so a Line Item counted under another is read as that other
 CATEGORY_LISTS = (
     "owned_types",
     "owners",
@@ -240,11 +240,11 @@ CATEGORY_LISTS = (
 
 
 def renamed(params, aliases):
-    """The parameters with every category a list setting names read under the name it has now
-    (category_aliases), so a category renamed or merged is followed by the settings that named it."""
+    """The parameters with every Line Item a list setting names read under the name it has now
+    (line_item_aliases), so a Line Item renamed or merged is followed by the settings that named it."""
     if params is None or params.empty or aliases is None or aliases.empty:
         return params
-    names = dict(zip(aliases["alias"].astype(str).str.strip(), aliases["category"].astype(str).str.strip()))
+    names = dict(zip(aliases["alias"].astype(str).str.strip(), aliases["line_item"].astype(str).str.strip()))
     out = params.copy()
     key = out["key"].astype(str)
     lists = (key.isin(CATEGORY_LISTS) | key.str.startswith((BANK_WORD, STORE_WORD))) & (
@@ -254,7 +254,7 @@ def renamed(params, aliases):
     def now(value):
         seen, said = [], []
         for entry in (n.strip() for n in str(value).split(",")):
-            name, at, day = entry.partition("@")  # a category's own day goes with it under its new name
+            name, at, day = entry.partition("@")  # a Line Item's own day goes with it under its new name
             name = names.get(name.strip(), name.strip())
             if name and name not in seen:
                 seen.append(name)
@@ -278,21 +278,21 @@ RETIRED = {
 MOVED = {
     "vest_rate": "the job's elections, on Pay and on Taxes",
     "property_tax_paid": "the tax bill, on Home",
-    "bank_word": "the category's words, on Books, Categories",
-    "store_word": "the category's words, on Books, Categories",
+    "bank_word": "the Line Item's words, on Books, Line Items",
+    "store_word": "the Line Item's words, on Books, Line Items",
     "loan_split": "the loan's parts, on Home",
-    "types": "the types, on Books, Categories",
-    "owned_types": "the types, on Books, Categories",
-    "tax_care_categories": "the category's own record, on Books, Categories",
-    "tax_mortgage_interest_categories": "the category's own record, on Books, Categories",
-    "tax_property_tax_categories": "the category's own record, on Books, Categories",
-    "tax_interest_categories": "the category's own record, on Books, Categories",
-    "dcfsa_categories": "the category's own record, on Books, Categories",
-    "lpfsa_categories": "the category's own record, on Books, Categories",
-    "medical_categories": "the category's own record, on Books, Categories",
-    "out_of_pocket_categories": "the category's own record, on Books, Categories",
-    "owners": "the category's own record, on Books, Categories",
-    "retired_categories": "the category's own record, on Books, Categories",
+    "types": "the types, on Books, Line Items",
+    "owned_types": "the types, on Books, Line Items",
+    "tax_care_categories": "the Line Item's own record, on Books, Line Items",
+    "tax_mortgage_interest_categories": "the Line Item's own record, on Books, Line Items",
+    "tax_property_tax_categories": "the Line Item's own record, on Books, Line Items",
+    "tax_interest_categories": "the Line Item's own record, on Books, Line Items",
+    "dcfsa_categories": "the Line Item's own record, on Books, Line Items",
+    "lpfsa_categories": "the Line Item's own record, on Books, Line Items",
+    "medical_categories": "the Line Item's own record, on Books, Line Items",
+    "out_of_pocket_categories": "the Line Item's own record, on Books, Line Items",
+    "owners": "the Line Item's own record, on Books, Line Items",
+    "retired_categories": "the Line Item's own record, on Books, Line Items",
     "account_renamed": "the account's record, under Setup",
     "legacy_account": "the account's record, under Setup",
     "transfer_payee": "the account's record, under Setup",
@@ -317,12 +317,12 @@ BANK_WORD, STORE_WORD = "bank_word:", "store_word:"
 
 
 def words(household, prefix):
-    """{word: category} from the settings under a prefix (BANK_WORD, STORE_WORD), the word as symbol_key writes
+    """{word: line_item} from the settings under a prefix (BANK_WORD, STORE_WORD), the word as symbol_key writes
     it, so "Food & Dining" in a download is looked up as food_dining."""
     return {k[len(prefix) :]: v for k, v in (household or {}).items() if k.startswith(prefix) and v}
 
 
-# Where each setting is found in the views' Settings list: a setting belongs to one group, in this order.
+# Where each setting is found in the views' Settings list: a setting belongs to one Group, in this order.
 GROUPS = {
     "Pay and withholding": (
         "target_refund",
@@ -338,7 +338,7 @@ GROUPS = {
         "lpfsa_claim_deadline",
         "fsa_claims_url",
         "fsa_payee_pattern",
-        "hsa_spending_categories",
+        "hsa_spending_line_items",
         "hsa_established",
         "out_of_pocket_max",
         "wash_sale_symbols",
@@ -461,7 +461,7 @@ KIND = {
     "unpaired_transfer_guess": "name",
     "default_owner": "name",
     "group_order": "names",
-    "hsa_spending_categories": "names",
+    "hsa_spending_line_items": "names",
     "retirement_leave_out": "names",
     "home_value_basis": "name",
     "wash_sale_symbols": "text",

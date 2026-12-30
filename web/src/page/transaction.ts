@@ -16,7 +16,7 @@ function loadTransaction(id: string, panel: HTMLElement, done: () => void) {
     function (t) {
       where.remove();
       if (!t) {
-        panel.appendChild(el("p", "No transaction " + id + " in the last compute.", "error"));
+        panel.appendChild(el("p", "No Transaction " + id + " in the last compute.", "error"));
         return;
       }
       transactionEditor(panel, t, done);
@@ -29,11 +29,11 @@ function amountText(cents: number) {
   return (cents / 100).toFixed(2);
 }
 
-// Category, split, note and flags for one line, each kept as its own change.
+// Line Item, split, note and flags for one line, each kept as its own change.
 function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
   var said = t.date + " " + t.payee + " " + cents.format(t.amount);
   var id = el("code", t.id);
-  id.title = "the line's txn_id";
+  id.title = "the Transaction's txn_id";
   // what came from the bank, as it came: never changed here (a correction is kept beside it, not over it)
   facts(panel, [
     ["Date", t.date],
@@ -46,19 +46,19 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
   facts(panel, [
     ["Called", t.payee !== t.payeeRaw ? t.payee : ""],
     ["Merchant key", t.key],
-    ["Category", t.parts.length ? "split" : t.category],
+    ["Line Item", t.parts.length ? "split" : t.line_item],
     // what was bought, where the line is asks which line item and not under what it is
-    ["Type", !t.parts.length && t.type && t.type !== t.category ? t.type : ""],
+    ["Type", !t.parts.length && t.type && t.type !== t.line_item ? t.type : ""],
     ["Owner", OWNER_WORDS[t.ownerBy] || ""],
     ["Event", t.event ? eventName(t.event) : ""],
     ["Decided by", t.decidedBy],
     ["Recurring", t.recurring ? (t.recurringName || t.recurring) + (t.recurringCounts ? "" : " (listed, not counted)") : ""],
     ["Note", t.note],
   ]);
-  // each item's category as it stands, a change not yet saved included; the split below follows them
+  // each item's Line Item as it stands, a change not yet saved included; the split below follows them
   var itemCats = t.items.map(function (i) {
     var s = i.id && edited("item|" + i.id);
-    return s ? (s.edit.category as string) : i.category;
+    return s ? (s.edit.line_item as string) : i.line_item;
   });
   var splitter: { fromItems(): void } | null = null;
   if (t.items.length) {
@@ -66,32 +66,34 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
     var bought = section(
       panel,
       "What it bought",
-      "From the store's order history or receipt. Change an item's category " +
-        "and the split below follows; the category is kept with the item, so this line splits by it once ingest and compute run." +
-        (personSplit ? " This line has a split you set, which wins over its items: keep the split below to replace it." : ""),
+      "From the store's order history or receipt. Change an item's Line Item " +
+        "and the split below follows; the Line Item is kept with the item, so this Transaction splits by it once ingest and compute run." +
+        (personSplit
+          ? " This Transaction has a split you set, which wins over its items: keep the split below to replace it."
+          : ""),
     );
     var list = el("ul", null, "bought");
     t.items.forEach(function (i, n) {
       var li = el("li");
       li.appendChild(el("span", i.name));
       if (i.id) {
-        var pick = categoryChoice(itemCats[n], "(category)");
-        pick.setAttribute("aria-label", "Category for " + i.name);
+        var pick = lineItemChoice(itemCats[n], "(Line Item)");
+        pick.setAttribute("aria-label", "Line Item for " + i.name);
         pick.onchange = function () {
           if (!pick.value) {
             pick.value = itemCats[n];
             return;
           }
           itemCats[n] = pick.value;
-          if (pick.value === i.category) unstage("item|" + i.id);
-          else stage({ kind: "item", item_id: i.id, category: pick.value }, i.name + ": " + pretty(pick.value));
-          li.classList.toggle("changed", pick.value !== i.category);
+          if (pick.value === i.line_item) unstage("item|" + i.id);
+          else stage({ kind: "item", item_id: i.id, line_item: pick.value }, i.name + ": " + pretty(pick.value));
+          li.classList.toggle("changed", pick.value !== i.line_item);
           if (splitter) splitter.fromItems();
         };
-        li.classList.toggle("changed", itemCats[n] !== i.category);
+        li.classList.toggle("changed", itemCats[n] !== i.line_item);
         li.appendChild(pick);
       } else {
-        li.appendChild(el("span", i.category, "support"));
+        li.appendChild(el("span", i.line_item, "support"));
       }
       li.appendChild(el("span", cents.format(i.amount), "n"));
       list.appendChild(li);
@@ -105,28 +107,34 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
 
   var one = section(
     panel,
-    "One category",
-    ownedTypes().length ? "What the line is. Which line item it belongs to is asked below, for the types that ask." : "",
+    "One Line Item",
+    ownedTypes().length ? "What the Transaction is. Which Line Item it belongs to is asked below, for the types that ask." : "",
   );
   var oneForm = el("form", null, "edit");
-  var category = field(oneForm, "Category", categoryChoice(t.parts.length ? "" : t.type || t.category));
+  var line_item = field(oneForm, "Line Item", lineItemChoice(t.parts.length ? "" : t.type || t.line_item));
   var merchant = document.createElement("input");
   merchant.type = "checkbox";
-  if (t.key) field(oneForm, "For every line from " + t.key, merchant);
+  if (t.key) field(oneForm, "For every Transaction from " + t.key, merchant);
   var oneActions = el("div", null, "actions");
   var oneError = el("div", "", "error");
   oneActions.appendChild(
     button(
-      "Keep category",
+      "Keep Line Item",
       function () {
-        if (!category.value) {
-          oneError.textContent = "Pick a category.";
+        if (!line_item.value) {
+          oneError.textContent = "Pick a Line Item.";
           return;
         }
         if (merchant.checked && t.key)
-          stage({ kind: "payee", key: t.key, category: category.value }, "every " + t.key + " line: " + pretty(category.value));
+          stage(
+            { kind: "payee", key: t.key, line_item: line_item.value },
+            "every " + t.key + " Transaction: " + pretty(line_item.value),
+          );
         else
-          stage({ kind: "line", txn_id: t.id, field: "category", value: category.value }, said + ": " + pretty(category.value));
+          stage(
+            { kind: "line", txn_id: t.id, field: "line_item", value: line_item.value },
+            said + ": " + pretty(line_item.value),
+          );
         done();
       },
       "filled",
@@ -139,14 +147,14 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
   var split = section(
     panel,
     "Split",
-    "Give each part a category and an amount. One part may leave its amount blank to take what's left.",
+    "Give each part a Line Item and an amount. One part may leave its amount blank to take what's left.",
   );
   splitter = splitEditor(split, t, said, done, function () {
     return itemCats;
   });
   if (
     itemCats.some(function (c, n) {
-      return c !== t.items[n].category;
+      return c !== t.items[n].line_item;
     })
   )
     splitter!.fromItems();
@@ -182,7 +190,7 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
   );
   moreActions.appendChild(
     button(
-      "Drop this line (a duplicate)",
+      "Drop this Transaction (a duplicate)",
       function () {
         stage({ kind: "line", txn_id: t.id, field: "void", value: "TRUE" }, said + ": dropped");
         done();
@@ -213,28 +221,28 @@ function transactionEditor(panel: HTMLElement, t: Line, done: () => void) {
 var OWNER_WORDS: Record<string, string> = {
   you: "you said",
   merchant: "its merchant's standing answer",
-  default: "the default line item (no one has said)",
+  default: "the default Line Item (no one has said)",
   ask: "no one has said yet: asked in Review",
 };
 
 // Who the line was for and the event it was part of: two facts beside what it is, each its own change. An
 // owner given here holds for this line whatever its type; one for the merchant stands for its lines of an owned
 // type from now on. Taking the answer back leaves the line to its merchant's answer, the default, or Review.
-// What the line was (linetypes.py): its own type, over its merchant's and its category's.
+// What the line was (linetypes.py): its own type, over its merchant's and its Line Item's.
 function typeSection(panel: HTMLElement, t: Line, said: string, done: () => void) {
   var from = (
-    { you: "said for this line", merchant: "from its merchant", category: "from its category" } as Record<string, string>
+    { you: "said for this Transaction", merchant: "from its merchant", line_item: "from its Line Item" } as Record<string, string>
   )[t.typeBy];
   var box = section(
     panel,
     "What it is",
-    "A type describes the thing bought, whatever line item paid. Now: " +
+    "A type describes the thing bought, whatever Line Item paid. Now: " +
       (from ? pretty(t.type) + " (" + from + ")" : "untyped") +
       ".",
   );
   var form = el("form", null, "edit");
   var mine = t.typeBy === "you" ? t.type : "";
-  var pick = field(form, "This line", typeChoice(mine, "(as its merchant or category says)"));
+  var pick = field(form, "This Transaction", typeChoice(mine, "(as its merchant or Line Item says)"));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
   actions.appendChild(
@@ -247,7 +255,7 @@ function typeSection(panel: HTMLElement, t: Line, said: string, done: () => void
         }
         stage(
           { kind: "line", txn_id: t.id, field: "type", value: pick.value },
-          said + ": " + (pick.value ? "is " + pretty(pick.value) : "its type as its merchant or category says"),
+          said + ": " + (pick.value ? "is " + pretty(pick.value) : "its type as its merchant or Line Item says"),
         );
         done();
       },
@@ -261,7 +269,8 @@ function typeSection(panel: HTMLElement, t: Line, said: string, done: () => void
 
 // Whether a care line counts for taxes (taxuse.py): this line's own answer, over its merchant's.
 function taxSection(panel: HTMLElement, t: Line, said: string, done: () => void) {
-  var from = t.taxEligibleBy === "merchant" ? " (from its merchant)" : t.taxEligibleBy === "you" ? " (said for this line)" : "";
+  var from =
+    t.taxEligibleBy === "merchant" ? " (from its merchant)" : t.taxEligibleBy === "you" ? " (said for this Transaction)" : "";
   var box = section(
     panel,
     "Tax eligible",
@@ -272,7 +281,11 @@ function taxSection(panel: HTMLElement, t: Line, said: string, done: () => void)
   );
   var form = el("form", null, "edit");
   var mine = t.taxEligibleBy === "you" ? t.taxEligible : "";
-  var pick = field(form, "This line", choice(["", "yes", "no"], mine, { "": "As its merchant says", yes: "Yes", no: "No" }));
+  var pick = field(
+    form,
+    "This Transaction",
+    choice(["", "yes", "no"], mine, { "": "As its merchant says", yes: "Yes", no: "No" }),
+  );
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
   actions.appendChild(
@@ -307,45 +320,45 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
   var owned = ownedTypes();
   var box = section(
     panel,
-    "Which line item",
+    "Which Line Item",
     owned.length
-      ? "The line item that pays for it. These kinds of spending are filed under who they were for: " +
+      ? "The Line Item that pays for it. These kinds of spending are filed under who they were for: " +
           owned.map(pretty).join(", ") +
-          ". Any other line is its own line item unless you say otherwise here."
-      : "The line item that pays for it, when that is not what the line is.",
+          ". Any other kind of thing is its own Line Item unless you say otherwise here."
+      : "The Line Item that pays for it, when that is not what the Transaction is.",
   );
   var form = el("form", null, "edit");
   var ownerEdit = edited("line|" + t.id + "|owner");
   var owner = field(
     form,
-    "Line item",
-    ownerChoice(ownerEdit ? String(ownerEdit.edit.value) : t.owner, "(no answer for this line)"),
+    "Line Item",
+    ownerChoice(ownerEdit ? String(ownerEdit.edit.value) : t.owner, "(no answer for this Transaction)"),
   );
   var chips = ownerChips(owner, function () {});
   if (chips) form.insertBefore(chips, form.firstChild);
   var merchant = document.createElement("input");
   merchant.type = "checkbox";
-  if (t.key) field(form, "For every line from " + t.key + ", now and later", merchant);
+  if (t.key) field(form, "For every Transaction from " + t.key + ", now and later", merchant);
   var eventEdit = edited("line|" + t.id + "|event");
   var event = field(form, "Part of an event", eventChoice(t.date, eventEdit ? String(eventEdit.edit.value) : t.event));
   var actions = el("div", null, "actions");
   var error = el("div", "", "error");
   actions.appendChild(
     button(
-      "Keep line item and event",
+      "Keep Line Item and event",
       function () {
         var n = 0;
         if (merchant.checked && t.key) {
           if (!owner.value) {
-            error.textContent = "Say who " + t.key + "'s lines are for.";
+            error.textContent = "Say who " + t.key + "'s Transactions are for.";
             return;
           }
-          stage({ kind: "owner", key: t.key, owner: owner.value }, "every " + t.key + " line: for " + pretty(owner.value));
+          stage({ kind: "owner", key: t.key, owner: owner.value }, "every " + t.key + " Transaction: for " + pretty(owner.value));
           n++;
         } else if (owner.value !== (ownerEdit ? String(ownerEdit.edit.value) : t.owner)) {
           stage(
             { kind: "line", txn_id: t.id, field: "owner", value: owner.value },
-            said + ": " + (owner.value ? "for " + pretty(owner.value) : "asked which line item again"),
+            said + ": " + (owner.value ? "for " + pretty(owner.value) : "asked which Line Item again"),
           );
           n++;
         }
@@ -371,10 +384,10 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
     var gone = edited(standing) && !String(edited(standing)!.edit.owner);
     actions.appendChild(
       button(
-        gone ? "Keep " + t.key + "'s standing answer" : "Stop filing " + t.key + "'s lines under " + pretty(t.category),
+        gone ? "Keep " + t.key + "'s standing answer" : "Stop filing " + t.key + "'s Transactions under " + pretty(t.line_item),
         function () {
           if (gone) unstage(standing);
-          else stage({ kind: "owner", key: t.key, owner: "" }, "every " + t.key + " line: asked which line item again");
+          else stage({ kind: "owner", key: t.key, owner: "" }, "every " + t.key + " Transaction: asked which Line Item again");
           done();
         },
         "text",
@@ -386,11 +399,11 @@ function whoseSection(panel: HTMLElement, t: Line, said: string, done: () => voi
   box.appendChild(form);
 }
 
-// Rows of category and amount, adding up live against the line. A part of an owned type can name who it was for;
+// Rows of Line Item and amount, adding up live against the line. A part of an owned type can name who it was for;
 // left blank it takes the line's owner.
-function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, itemCategories?: () => string[]) {
+function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, itemLineItems?: () => string[]) {
   var total = Math.round(Math.abs(t.amount) * 100);
-  var current = edited("line|" + t.id + "|category");
+  var current = edited("line|" + t.id + "|line_item");
   var start =
     current && current.edit.field === "split"
       ? (current.edit.value as string).split("; ").map(function (p) {
@@ -402,7 +415,7 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
             return [p[0], amountText(Math.round(Math.abs(p[1]) * 100))];
           })
         : [
-            [t.type || t.category, ""],
+            [t.type || t.line_item, ""],
             ["", ""],
           ];
   var table = el("div", null, "split-rows");
@@ -410,16 +423,16 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
   var rows: { pick: HTMLSelectElement; much: HTMLInputElement; whose: HTMLSelectElement }[] = [];
   function addRow(named: string, amount: string) {
     var r = el("div", null, "split-row");
-    var category = named.split("@")[0];
-    var pick = categoryChoice(category, "(category)");
-    pick.setAttribute("aria-label", "Category");
+    var line_item = named.split("@")[0];
+    var pick = lineItemChoice(line_item, "(Line Item)");
+    pick.setAttribute("aria-label", "Line Item");
     var much = textInput(amount, "amount", "the rest");
     much.setAttribute("aria-label", "Amount");
-    // who this part was for, where its category is filed that way: blank takes the line's owner
-    var whose = ownerChoice(named.split("@")[1] || "", "(as the line)");
-    whose.setAttribute("aria-label", "Which line item for this part");
+    // who this part was for, where its Line Item is filed that way: blank takes the line's owner
+    var whose = ownerChoice(named.split("@")[1] || "", "(as the Transaction)");
+    whose.setAttribute("aria-label", "Which Line Item for this part");
     var showWhose = function () {
-      var on = categoryUse(pick.value) === "owned";
+      var on = lineItemUse(pick.value) === "owned";
       var holder = (whose.closest(".pick-box") || whose) as HTMLElement;
       holder.hidden = !on;
       if (!on) whose.value = "";
@@ -453,7 +466,7 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
     return rows.map(function (r) {
       var text = r.much.value.trim().replace(/,/g, "").replace(/^-/, "");
       return {
-        category: r.pick.value + (r.pick.value && r.whose.value ? "@" + r.whose.value : ""),
+        line_item: r.pick.value + (r.pick.value && r.whose.value ? "@" + r.whose.value : ""),
         cents: text === "" ? null : isAmount(text) ? Math.round(Number(text) * 100) : NaN,
       };
     });
@@ -468,10 +481,10 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
       return x.cents == null;
     }).length;
     var names = p.map(function (x) {
-      return x.category;
+      return x.line_item;
     });
     if (p.length < 2) wrong = "A split needs two parts or more.";
-    else if (names.indexOf("") >= 0) wrong = "Give every part a category.";
+    else if (names.indexOf("") >= 0) wrong = "Give every part a Line Item.";
     else if (
       names.some(function (n) {
         return !known(n);
@@ -480,13 +493,13 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
       wrong =
         names.filter(function (n) {
           return !known(n);
-        })[0] + " is not a category.";
+        })[0] + " is not a Line Item.";
     else if (
       names.some(function (n, i) {
         return names.indexOf(n) !== i;
       })
     )
-      wrong = "Each category can be one part only, or one part for each line item it belongs to.";
+      wrong = "Each Line Item can be one part only, or one part for each Line Item it belongs to.";
     else if (
       p.some(function (x) {
         return isNaN(x.cents as number);
@@ -514,13 +527,15 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
     status.className = "split-status" + (wrong ? " error" : " ok");
     status.textContent =
       wrong ||
-      "The parts come to the line's " + money2(total) + (blanks ? ", with " + money2(total - given) + " in the blank one." : ".");
+      "The parts come to the Transaction's " +
+        money2(total) +
+        (blanks ? ", with " + money2(total - given) + " in the blank one." : ".");
     keep.disabled = !!wrong;
     return wrong
       ? null
       : p
           .map(function (x) {
-            return x.category + (x.cents == null ? "" : " " + amountText(x.cents));
+            return x.line_item + (x.cents == null ? "" : " " + amountText(x.cents));
           })
           .join("; ");
   }
@@ -529,8 +544,8 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
   }
   function known(n: string) {
     return n.split("@").every(function (half) {
-      return (editor ? editor.categories : []).some(function (c) {
-        return c.category === half;
+      return (editor ? editor.line_items : []).some(function (c) {
+        return c.line_item === half;
       });
     });
   }
@@ -549,26 +564,26 @@ function splitEditor(box: HTMLElement, t: Line, said: string, done: () => void, 
       "text",
     ),
   );
-  // the parts the items' categories make, biggest first; the last takes what's left (tax, shipping, rounding)
+  // the parts the items' Line Items make, biggest first; the last takes what's left (tax, shipping, rounding)
   function fromItems() {
-    var cats = itemCategories
-      ? itemCategories()
+    var cats = itemLineItems
+      ? itemLineItems()
       : t.items.map(function (i) {
-          return i.category;
+          return i.line_item;
         });
-    var byCategory: Record<string, number> = {};
+    var byLineItem: Record<string, number> = {};
     t.items.forEach(function (i, n) {
-      byCategory[cats[n]] = (byCategory[cats[n]] || 0) + Math.round(Math.abs(i.amount) * 100);
+      byLineItem[cats[n]] = (byLineItem[cats[n]] || 0) + Math.round(Math.abs(i.amount) * 100);
     });
-    var names = Object.keys(byCategory)
+    var names = Object.keys(byLineItem)
       .filter(Boolean)
       .sort(function (a, b) {
-        return byCategory[b] - byCategory[a];
+        return byLineItem[b] - byLineItem[a];
       });
     table.textContent = "";
     rows.length = 0;
     names.forEach(function (c, n) {
-      addRow(c, n === names.length - 1 && names.length > 1 ? "" : amountText(byCategory[c]));
+      addRow(c, n === names.length - 1 && names.length > 1 ? "" : amountText(byLineItem[c]));
     });
     check();
   }

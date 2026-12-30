@@ -12,7 +12,7 @@ ACCOUNTS = pd.DataFrame(
 def txns(rows):
     return pd.DataFrame(
         [
-            {"txn_id": f"t{i}", "date": d, "account_id": a, "amount": v, "payee_raw": p, "category": c}
+            {"txn_id": f"t{i}", "date": d, "account_id": a, "amount": v, "payee_raw": p, "line_item": c}
             for i, (d, a, v, p, c) in enumerate(rows)
         ]
     )
@@ -51,13 +51,13 @@ def test_unmatched_lists_own_account_moves_but_not_payments_to_people():
 
 def test_paired_lines_become_transfers_unless_already_categorized():
     t = txns(ROWS)
-    t.loc[t["txn_id"] == "t1", "category"] = "gift"
+    t.loc[t["txn_id"] == "t1", "line_item"] = "gift"
     ids = transfers.paired_ids(transfers.pairs(t, ACCOUNTS))
-    marked = compute.mark_transfers(t, ids).set_index("txn_id")["category"]
+    marked = compute.mark_transfers(t, ids).set_index("txn_id")["line_item"]
     assert marked["t0"] == "transfer" and marked["t1"] == "gift" and marked["t6"] == ""
 
 
-def test_aliases_rename_old_categories_and_leave_the_rest():
+def test_aliases_rename_old_line_items_and_leave_the_rest():
     t = txns(
         [
             ("2001-01-02", "chk", -5.0, "A", "meat"),
@@ -65,8 +65,8 @@ def test_aliases_rename_old_categories_and_leave_the_rest():
             ("2001-01-04", "chk", -7.0, "C", ""),
         ]
     )
-    aliases = pd.DataFrame([{"alias": "meat", "category": "food", "note": ""}])
-    assert list(compute.apply_aliases(t, aliases)["category"]) == ["food", "food", ""]
+    aliases = pd.DataFrame([{"alias": "meat", "line_item": "food", "note": ""}])
+    assert list(compute.apply_aliases(t, aliases)["line_item"]) == ["food", "food", ""]
 
 
 def test_a_transfer_from_before_the_other_accounts_history_is_taken_as_with_that_account():
@@ -94,7 +94,7 @@ def test_a_transfer_from_before_the_other_accounts_history_is_taken_as_with_that
     assert left["txn_id"].tolist() == ["t3"]
     assert transfers.paired_ids(assumed) == {"t0", "t1", "t2"}
     marked = compute.mark_transfers(rows, transfers.paired_ids(assumed))
-    assert (marked.loc[[0, 1, 2], "category"] == compute.TRANSFER).all()
+    assert (marked.loc[[0, 1, 2], "line_item"] == compute.TRANSFER).all()
     none, same = transfers.assume_before_history(lonely, ACCOUNTS, starts, "no_such_account")
     assert none.empty and same.equals(lonely)
 

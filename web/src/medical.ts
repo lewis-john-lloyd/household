@@ -16,7 +16,7 @@ interface MedicalLine {
   year: string;
   account: string;
   payee: string;
-  category: string;
+  line_item: string;
   paid: number;
   status: string; // open, fsa, hsa or other
   stands: string; // where it stands, in words
@@ -25,11 +25,11 @@ interface MedicalLine {
   documented: boolean;
   reimbursedOn: string;
   note: string;
-  split: boolean; // a part of a split charge: its category is changed on its page
+  split: boolean; // a part of a split charge: its Line Item is changed on its page
   papers: MedicalPaper[];
 }
 
-/** Money that came back in the medical categories: a refund, or an FSA reimbursement. */
+/** Money that came back in the medical Line Items: a refund, or an FSA reimbursement. */
 interface MedicalBack {
   txn: string;
   date: string;
@@ -72,8 +72,8 @@ interface MedicalPage {
   back: MedicalBack[]; // newest first
   history: Record<string, MedicalSaid[]>; // by transaction, oldest first
   deducted: string[]; // the years whose return deducted medical expenses
-  categories: string[]; // the medical categories, and those that count toward the plan's maximum
-  oopCategories: string[];
+  line_items: string[]; // the medical Line Items, and those that count toward the plan's maximum
+  oopLineItems: string[];
   year: string; // the year "paid this year" is
 }
 
@@ -107,7 +107,7 @@ function medicalPage(tabs: Record<string, unknown[][]>): MedicalPage {
       year: r.year,
       account: r.account_id,
       payee: r.payee,
-      category: r.category,
+      line_item: r.line_item,
       paid: n(r.paid),
       status: r.status || "open",
       stands: r.stands,
@@ -163,8 +163,8 @@ function medicalPage(tabs: Record<string, unknown[][]>): MedicalPage {
     back,
     history,
     deducted: names(facts.deducted_years),
-    categories: names(facts.categories),
-    oopCategories: names(facts.out_of_pocket_categories),
+    line_items: names(facts.line_items),
+    oopLineItems: names(facts.out_of_pocket_categories),
     year: facts.year || (years[0] ? years[0].year : ""),
   };
 }

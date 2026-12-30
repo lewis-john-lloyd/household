@@ -24,7 +24,7 @@ and every record of records.py, each a whole record as it should stand with the 
                pay, from a day on
   grant_about  whose a grant is, the company's name, a price -> grants
   type         a type, and whether it asks whose a line was   -> types
-  category_word  a bank's or a store's word for a category    -> category_words
+  line_item_word  a bank's or a store's word for a Line Item    -> line_item_words
   home_test_kind  a kind of home test, its level and interval -> home_test_kinds
   tax_paid     the day a year's property tax bill was paid    -> property_tax_payments
 
@@ -395,7 +395,7 @@ def _split_values(e: Edit) -> list[str]:
         return out + ([] if e["from_month"] else ["the opening split can be changed, not taken back"])
     parts = mortgage.pieces(e["parts"])
     if parts is None:
-        return out + ["parts must be category=interest, category=principal or category=amount, separated by commas"]
+        return out + ["parts must be line_item=interest, line_item=principal or line_item=amount, separated by commas"]
     roles = sorted(p for _, p in parts if isinstance(p, str))
     if not e["from_month"] and roles != ["interest", "principal"]:
         out.append("the opening split names interest and principal once each")
@@ -407,18 +407,18 @@ def _split_values(e: Edit) -> list[str]:
 def _split_rows(e: Edit, at: str) -> list[tuple[str, dict[str, str]]]:
     head = {"loan_id": e["loan_id"], "from_month": e["from_month"], "recorded_at": at}
     if not e["parts"]:  # the step taken back: a row that says so stands for it
-        return [("loan_parts", {**head, "category": "", "kind": "removed", "amount": ""})]
+        return [("loan_parts", {**head, "line_item": "", "kind": "removed", "amount": ""})]
     return [
         (
             "loan_parts",
             {
                 **head,
-                "category": category,
+                "line_item": line_item,
                 "kind": part if isinstance(part, str) else "escrow",
                 "amount": "" if isinstance(part, str) else f"{part:g}",
             },
         )
-        for category, part in mortgage.pieces(e["parts"]) or []
+        for line_item, part in mortgage.pieces(e["parts"]) or []
     ]
 
 

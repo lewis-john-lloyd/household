@@ -45,31 +45,31 @@ function choice(options: string[], value: string | null | undefined, labels?: Re
   return s;
 }
 
-// How a category is used (editor_categories.use, owners.py): "owned" for a type asks which budget line,
+// How a Line Item is used (editor_line_items.use, owners.py): "owned" for a type asks which budget line,
 // "retired" for one no longer used, "owner" for a line item offered first when asking which budget line.
-function categoryUse(name: string): string {
-  var row = (editor ? editor.categories : []).filter(function (c) {
-    return c.category === name;
+function lineItemUse(name: string): string {
+  var row = (editor ? editor.line_items : []).filter(function (c) {
+    return c.line_item === name;
   })[0];
   return row ? row.use || "" : "";
 }
 
-/** A category's name in words, an owned type's as what it is with no owner yet. */
+/** A Line Item's name in words, an owned type's as what it is with no owner yet. */
 function ownedTypes(): string[] {
-  return (editor ? editor.categories : [])
+  return (editor ? editor.line_items : [])
     .filter(function (c) {
       return c.use === "owned";
     })
     .map(function (c) {
-      return c.category;
+      return c.line_item;
     });
 }
 
-// The line items a line can be given to: every category but the owned types, the ones no longer used and
+// The line items a line can be given to: every Line Item but the owned types, the ones no longer used and
 // transfer, the household's usual owners first.
 function ownerNames(): string[] {
-  var rows = (editor ? editor.categories : []).filter(function (c) {
-    return c.use !== "owned" && c.use !== "retired" && c.category !== "transfer";
+  var rows = (editor ? editor.line_items : []).filter(function (c) {
+    return c.use !== "owned" && c.use !== "retired" && c.line_item !== "transfer";
   });
   var first = rows.filter(function (c) {
     return c.use === "owner";
@@ -78,7 +78,7 @@ function ownerNames(): string[] {
     return c.use !== "owner";
   });
   return first.concat(rest).map(function (c) {
-    return c.category;
+    return c.line_item;
   });
 }
 
@@ -90,7 +90,7 @@ function ownerChoice(value?: string | null, blank?: string) {
   });
   if (value && names.indexOf(value) < 0) {
     names.push(value);
-    labels[value] = value + " (can't be given a line)";
+    labels[value] = value + " (can't be given a Transaction)";
   }
   var select = choice([""].concat(names), value, labels);
   setTimeout(function () {
@@ -99,9 +99,9 @@ function ownerChoice(value?: string | null, blank?: string) {
   return select;
 }
 
-// The usual owners as buttons, one tap each, over the full list: the categories whose record says they are offered first.
+// The usual owners as buttons, one tap each, over the full list: the Line Items whose record says they are offered first.
 function ownerChips(pick: HTMLSelectElement, chosen: () => void): HTMLElement | null {
-  var usual = (editor ? editor.categories : []).filter(function (c) {
+  var usual = (editor ? editor.line_items : []).filter(function (c) {
     return c.use === "owner";
   });
   if (!usual.length) return null;
@@ -110,20 +110,20 @@ function ownerChips(pick: HTMLSelectElement, chosen: () => void): HTMLElement | 
   box.setAttribute("aria-label", "The usual owners");
   usual.forEach(function (c) {
     var b = button(
-      pretty(c.category),
+      pretty(c.line_item),
       function () {
-        pick.value = c.category;
+        pick.value = c.line_item;
         pick.dispatchEvent(new Event("change"));
         chosen();
       },
       "small chip",
     );
-    b.setAttribute("aria-pressed", String(pick.value === c.category));
+    b.setAttribute("aria-pressed", String(pick.value === c.line_item));
     box.appendChild(b);
   });
   pick.addEventListener("change", function () {
     Array.prototype.forEach.call(box.children, function (b: HTMLElement, n: number) {
-      b.setAttribute("aria-pressed", String(pick.value === usual[n].category));
+      b.setAttribute("aria-pressed", String(pick.value === usual[n].line_item));
     });
   });
   return box;
@@ -276,13 +276,13 @@ function newEventForm(after: HTMLElement, day: string, made: (id: string, name: 
   name.focus();
 }
 
-function categoryChoice(value?: string | null, blank?: string) {
-  var names = (editor ? editor.categories : [])
+function lineItemChoice(value?: string | null, blank?: string) {
+  var names = (editor ? editor.line_items : [])
     .filter(function (c) {
-      return c.use !== "retired"; // a category no longer used is not offered (owners.py)
+      return c.use !== "retired"; // a Line Item no longer used is not offered (owners.py)
     })
     .map(function (c) {
-      return c.category;
+      return c.line_item;
     });
   // each shown by its name in words; its value stays the key the ledger keeps
   var labels: Record<string, string> = { "": blank || "(choose)" };
@@ -290,9 +290,9 @@ function categoryChoice(value?: string | null, blank?: string) {
     labels[n] = pretty(n);
   });
   if (value && names.indexOf(value) < 0) {
-    // shown as it is, so a name that isn't a category is seen, not dropped
+    // shown as it is, so a name that isn't a Line Item is seen, not dropped
     names.push(value);
-    labels[value] = value + " (not a category)";
+    labels[value] = value + " (not a Line Item)";
   }
   var select = choice([""].concat(names), value, labels);
   // once it is on the page, a box to type part of a name into stands over it (typeToChoose)
@@ -316,7 +316,7 @@ function typeToChoose(select: HTMLSelectElement) {
   input.setAttribute("aria-autocomplete", "list");
   input.setAttribute("aria-expanded", "false");
   var label = select.closest("label");
-  input.setAttribute("aria-label", label && label.firstChild ? String(label.firstChild.textContent).trim() : "Category");
+  input.setAttribute("aria-label", label && label.firstChild ? String(label.firstChild.textContent).trim() : "Line Item");
   var menu = el("div", null, "pick-menu");
   menu.setAttribute("role", "listbox");
   menu.hidden = true;
@@ -819,7 +819,7 @@ function periodChip(
   );
 }
 
-/** A chip in a query bar: what it filters or groups by, the value, a class ("" or "group"), and what removing it
+/** A chip in a query bar: what it filters or Groups by, the value, a class ("" or "group"), and what removing it
  * and choosing it do. */
 interface BarChip {
   text: string;
@@ -836,7 +836,7 @@ interface QueryBarOptions {
   ariaLabel: string;
   empty: string; // the box's words with nothing in force
   fields: SearchBarField[];
-  named: string[]; // fields whose values are categories or groups, shown as the pages name them
+  named: string[]; // fields whose values are Line Items or Groups, shown as the pages name them
   state: { draft: string; typed: string }; // the field waiting for its value, and what is typed
   suggest: (text: string, draft: string) => SearchOption[];
   chips: () => BarChip[];
@@ -943,7 +943,7 @@ function queryBar(parent: HTMLElement, o: QueryBarOptions) {
       row.setAttribute("role", "option");
       row.setAttribute("aria-selected", String(i === hi));
       var what = el("div", null, "what");
-      // a category or group offered by itself shows as the pages name it
+      // a Line Item or Group offered by itself shows as the pages name it
       var named = opt.kind === "value" && o.named.indexOf(opt.field) >= 0 && opt.label.indexOf(" is ") < 0;
       what.appendChild(el("span", named ? pretty(opt.label) : opt.label));
       if (opt.detail) what.appendChild(el("span", opt.detail));

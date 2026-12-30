@@ -57,7 +57,7 @@
   {
    "kind": "line",
    "txn_id": "m6",
-   "field": "category",
+   "field": "line_item",
    "value": "food"
   },
   {
@@ -76,7 +76,7 @@
     "year",
     "account_id",
     "payee",
-    "category",
+    "line_item",
     "paid",
     "status",
     "stands",
@@ -454,7 +454,7 @@
     "2000"
    ],
    [
-    "categories",
+    "line_items",
     "dental, medical, vision"
    ],
    [
@@ -476,7 +476,7 @@
     "year",
     "account_id",
     "payee",
-    "category",
+    "line_item",
     "paid",
     "status",
     "stands",
@@ -860,7 +860,7 @@
     "2000"
    ],
    [
-    "categories",
+    "line_items",
     "dental, medical, vision"
    ],
    [

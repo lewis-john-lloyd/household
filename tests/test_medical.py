@@ -7,7 +7,7 @@ LINES = list(schema.table(schema.LEDGER, "medical_lines").columns)
 PAPERS = list(schema.table(schema.LEDGER, "medical_documents").columns)
 
 
-def line(txn, date, amount, category="medical", payee="QUILL & INK", splits=""):
+def line(txn, date, amount, line_item="medical", payee="QUILL & INK", splits=""):
     return {
         "txn_id": txn,
         "date": date,
@@ -15,7 +15,7 @@ def line(txn, date, amount, category="medical", payee="QUILL & INK", splits=""):
         "amount": amount,
         "payee_raw": payee,
         "payee_text": payee,
-        "category": category,
+        "line_item": line_item,
         "splits": splits,
     }
 
@@ -83,7 +83,7 @@ def test_each_medical_payment_says_where_it_stands_and_the_total_is_what_the_hsa
         "t6": "paid back from the HSA",
         "t9": "documented",
     }
-    assert (got.at["t9", "paid"], got.at["t9", "category"], got.at["t9", "papers"]) == (10.0, "medical", "bill, eob")
+    assert (got.at["t9", "paid"], got.at["t9", "line_item"], got.at["t9", "papers"]) == (10.0, "medical", "bill, eob")
     assert "t10" not in got.index and "t5" not in got.index  # not medical; money back is not a payment
     assert len(papers) == 6  # the removed one and the row it removed are gone
     by = years.set_index("year")
@@ -155,7 +155,7 @@ def test_a_split_with_two_medical_parts_is_one_line_and_money_back_is_listed_wit
     args = (pd.DataFrame(STANDS, columns=LINES), pd.DataFrame(PAPER, columns=PAPERS), params(**SET), "2001-06-01")
     lines, _, years = medical.build(books, *args)
     mine = lines.set_index("txn_id").loc["t12"]
-    assert (mine["paid"], mine["category"], mine["split"]) == (90.0, "medical, dental", "yes")  # one set of papers
+    assert (mine["paid"], mine["line_item"], mine["split"]) == (90.0, "medical, dental", "yes")  # one set of papers
     assert lines.set_index("txn_id").at["t1", "split"] == ""
     assert years.set_index("year").at["2001", "paid"] == 260 + 90
     back = medical.money_back(books, params(**SET)).set_index("txn_id")
@@ -194,7 +194,7 @@ def test_the_views_get_what_a_lines_standing_rests_on():
     assert got == {
         "established": "2001-01-01",
         "deducted_years": "2000",
-        "categories": "medical, therapy",
+        "line_items": "medical, therapy",
         "out_of_pocket_categories": "medical",
         "year": "2001",
     }

@@ -62,12 +62,12 @@ LUMPY_MIN, LUMPY_SHARE = 5_000, 0.6
 
 
 def baseline(
-    actuals: DataFrame | None, categories: DataFrame, today: str, leave_out: Sequence[str] = ("taxes",)
+    actuals: DataFrame | None, line_items: DataFrame, today: str, leave_out: Sequence[str] = ("taxes",)
 ) -> tuple[dict[str, float], dict[str, str], list[str], dict[str, float]]:
-    """(spending by category over the last 12 full months, {category: group}, the months used, {category: the
+    """(spending by Line Item over the last 12 full months, {line_item: group}, the months used, {line_item: the
     share of its spending in its two biggest months} for the lumpy ones)."""
     month = today[:7]
-    groups = dict(zip(categories["category"].astype(str), categories["group"].astype(str))) if len(categories) else {}
+    groups = dict(zip(line_items["line_item"].astype(str), line_items["group"].astype(str))) if len(line_items) else {}
     if actuals is None or actuals.empty:
         return {}, groups, [], {}
     a = actuals.assign(spend=_num(actuals["spend"]), month=actuals["month"].astype(str))
@@ -76,15 +76,15 @@ def baseline(
     skip = {"", "transfer"} | set(leave_out)
     keep = [
         c
-        for c in a["category"].astype(str).unique()
+        for c in a["line_item"].astype(str).unique()
         if c not in skip and groups.get(c, "") not in ({"income", "savings", "transfer"} | set(leave_out))
     ]
-    kept = a[a["category"].isin(keep)]
-    by = kept.groupby("category")["spend"].sum()
+    kept = a[a["line_item"].isin(keep)]
+    by = kept.groupby("line_item")["spend"].sum()
     scale = 12 / len(months) if months else 1
-    # a category whose year came mostly in a month or two (a renovation, a year's tuition) may not recur
+    # a Line Item whose year came mostly in a month or two (a renovation, a year's tuition) may not recur
     lumpy: dict[str, float] = {}
-    for c, g in kept.groupby("category"):
+    for c, g in kept.groupby("line_item"):
         total = g["spend"].sum()
         top = g["spend"].nlargest(2).sum()
         if total > LUMPY_MIN and top > LUMPY_SHARE * total:
@@ -95,7 +95,7 @@ def baseline(
 def budget_year(
     targets: DataFrame | None, groups: dict[str, str], year: str, leave_out: Sequence[str] = ("taxes",)
 ) -> dict[str, float]:
-    """{category: what the budget plans to spend on it in a year}: its targets averaged over the months of the
+    """{line_item: what the budget plans to spend on it in a year}: its targets averaged over the months of the
     year the budget covers, times twelve. Money that is not spending is left out as baseline leaves it out."""
     if targets is None or targets.empty:
         return {}
@@ -104,9 +104,9 @@ def budget_year(
         return {}
     skip = {"", "transfer"} | set(leave_out)
     out_of = {"income", "savings", "transfer"} | set(leave_out)
-    t = t[~t["category"].astype(str).map(lambda c: c in skip or groups.get(c, "") in out_of)]
+    t = t[~t["line_item"].astype(str).map(lambda c: c in skip or groups.get(c, "") in out_of)]
     months = t["month"].astype(str).nunique()
-    by = _num(t["target"]).groupby(t["category"].astype(str)).sum()
+    by = _num(t["target"]).groupby(t["line_item"].astype(str)).sum()
     return {str(c): float(v) / months * 12 for c, v in by.items() if months}
 
 
@@ -117,7 +117,7 @@ def spending_path(
     changes: dict[str, Steps],
     loans: dict[str, tuple[int, float]],
 ) -> tuple[dict[int, float], list[dict[str, Any]]]:
-    """({year: spending}, the adjustment rows): each category's last-12-months amount, a category or group
+    """({year: spending}, the adjustment rows): each Line Item's last-12-months amount, a Line Item or Group
     named in changes replaced by its steps from their years, a new name added, each loan's payments taken
     off after its payoff year."""
     rows: list[dict[str, Any]] = []
@@ -150,7 +150,7 @@ def spending_path(
                 "key": name,
                 "now": now,
                 "steps": "; ".join(f"{v:,.0f}" + (f" from {s}" if s else "") for s, v in steps),
-                "basis": "a category" if name in base else ("a group" if members else "added"),
+                "basis": "a Line Item" if name in base else ("a Group" if members else "added"),
             }
         )
     for loan_id, (payoff_year, yearly) in loans.items():
@@ -190,7 +190,7 @@ def _step(steps: Steps, year: int, current: float) -> float:
 
 
 def _group_at(changes: dict[str, Steps], base: dict[str, float], members: list[str], year: int) -> float:
-    """A group's spending in a year: each category as its setting has it, or as it is now."""
+    """A Group's spending in a year: each Line Item as its setting has it, or as it is now."""
     return sum(_step(changes[c], year, base[c]) if c in changes else base[c] for c in members)
 
 
@@ -200,11 +200,11 @@ def _loan_at(payoff_year: int, yearly: float, year: int) -> float:
 
 
 def budget_table(h: Household, retire_year: int) -> pd.DataFrame:
-    """The Retirement page's Budget: each group, each category in it, each added line and each loan's end, with
+    """The Retirement page's Budget: each Group, each Line Item in it, each added line and each loan's end, with
     what it is now (the budget's targets for the year where it has any, else the last 12 months, a year; the
     note says which), in the plan's first year and in the retirement year, and its
     retirement_spending setting (is_set when the ledger has one, blank or not, so an edit knows what it replaces).
-    A category whose group has a setting is counted in the group's line (its
+    A Line Item whose Group has a setting is counted in the Group's line (its
     first_year and at_retirement are blank). The lines' amounts add up to h.spending in those years."""
     b = h.budget or {}
     base, groups, changes = b.get("base", {}), b.get("groups", {}), b.get("changes", {})
@@ -250,15 +250,15 @@ def budget_table(h: Household, retire_year: int) -> pd.DataFrame:
             row(g, g, "group", now, partial(_group_at, changes, base, members), starts(members))
         for c in members:
             if members == [g]:
-                continue  # a group of one category of its name is one line
+                continue  # a Group of one Line Item of its name is one line
             covered = g in changes and c not in changes and g not in base
             row(
                 c,
                 g,
-                "category",
+                "line_item",
                 base[c],
                 None if covered else partial(_step, changes.get(c, []), current=base[c]),
-                "counted in its group's setting" if covered else starts([c]),
+                "counted in its Group's setting" if covered else starts([c]),
             )
     for name in sorted(changes):
         if name not in base and name not in by_group:
@@ -502,13 +502,13 @@ def _saving(activity: DataFrame | None, accounts: DataFrame, adults: list[str], 
 class _Spent:
     """Spending now and as the settings change it, and what came in."""
 
-    base: dict[str, float]  # spending now, a year, by category: the budget's target, or what was spent
-    spent: dict[str, float]  # the last 12 full months, a year, by category
-    budgeted: list[str]  # the categories counted at the budget's targets
-    groups: dict[str, str]  # {category: group}
+    base: dict[str, float]  # spending now, a year, by Line Item: the budget's target, or what was spent
+    spent: dict[str, float]  # the last 12 full months, a year, by Line Item
+    budgeted: list[str]  # the Line Items counted at the budget's targets
+    groups: dict[str, str]  # {line_item: group}
     months: list[str]  # the months base covers
-    lumpy: dict[str, float]  # {category: the share of it in its two biggest months}, for the lumpy ones
-    leave_out: list[str]  # categories and groups not counted as spending
+    lumpy: dict[str, float]  # {line_item: the share of it in its two biggest months}, for the lumpy ones
+    leave_out: list[str]  # Line Items and groups not counted as spending
     came_in: float  # income into the bank, a year
     left_out: float  # spending on what is left out, a year
     vested: float  # shares that vested, a year
@@ -521,7 +521,7 @@ class _Spent:
 def _spending(
     cfg: _Settings,
     actuals: DataFrame | None,
-    categories: DataFrame,
+    line_items: DataFrame,
     vests: Optional[DataFrame],
     schedule: Optional[DataFrame],
     today: str,
@@ -531,11 +531,11 @@ def _spending(
     targets: Optional[DataFrame] = None,
 ) -> _Spent:
     """Spending now, as the settings change it year by year, less each loan's payments once it is paid off; and
-    what came in and vested, for the taxable savings. Spending now is the budget's: a category the budget has a
+    what came in and vested, for the taxable savings. Spending now is the budget's: a Line Item the budget has a
     target for counts at its year's targets, since the budget is where the household says what it means to
-    spend. A category with spending and no target counts at what the last 12 full months spent, and is said."""
+    spend. A Line Item with spending and no target counts at what the last 12 full months spent, and is said."""
     leave_out = cfg.names("retirement_leave_out", "taxes")
-    spent, groups, months, lumpy = baseline(actuals, categories, today, leave_out)
+    spent, groups, months, lumpy = baseline(actuals, line_items, today, leave_out)
     budgeted = budget_year(targets, groups, today[:4], leave_out)
     base = {**spent, **budgeted}
     came_in = left_out = 0.0
@@ -543,9 +543,11 @@ def _spending(
         a = actuals.assign(spend=_num(actuals["spend"]))
         a = a[a["month"].astype(str).isin(months)]
         scale = 12 / len(months)
-        came_in = -float(a[a["category"].map(lambda c: groups.get(str(c)) == "income")]["spend"].sum()) * scale
+        came_in = -float(a[a["line_item"].map(lambda c: groups.get(str(c)) == "income")]["spend"].sum()) * scale
         left_out = (
-            float(a[a["category"].map(lambda c: str(c) in leave_out or groups.get(str(c)) in leave_out)]["spend"].sum())
+            float(
+                a[a["line_item"].map(lambda c: str(c) in leave_out or groups.get(str(c)) in leave_out)]["spend"].sum()
+            )
             * scale
         )
     vested = 0.0
@@ -621,7 +623,7 @@ def build(
     activity: pd.DataFrame | None,
     lots: pd.DataFrame | None,
     actuals: pd.DataFrame | None,
-    categories: pd.DataFrame,
+    line_items: pd.DataFrame,
     schedule: pd.DataFrame | None,
     vests: pd.DataFrame | None,
     allocation_share: float | None,
@@ -631,7 +633,7 @@ def build(
 ) -> tuple[Household | None, list[str], pd.DataFrame]:
     """(Household, notes, assumption rows) from the ledger and Reports frames; Household None when an adult's
     birth date is missing. targets: the budget's targets (budget_targets), which say what the household means
-    to spend on each category it budgets.
+    to spend on each Line Item it budgets.
 
     The household is assembled from its parts: the people (_people), today's balances (_balances), what the
     last 12 months saved (_saving), spending now and as the settings change it (_spending) and the returns to
@@ -648,7 +650,7 @@ def build(
     saved = _saving(activity, accounts, adults, today)
     start = int(today[:4]) + 1
     end = max(p.born.year for p in people) + int(cfg.number("retirement_plan_to_age", DEFAULTS["plan_to_age"]))
-    sp = _spending(cfg, actuals, categories, vests, schedule, today, saved.since, range(start, end + 1), notes, targets)
+    sp = _spending(cfg, actuals, line_items, vests, schedule, today, saved.since, range(start, end + 1), notes, targets)
     # what working leaves for taxable accounts: pay and other income into the bank and the shares that vest,
     # less spending as the settings have it from next year, the taxes paid and what goes to IRAs and 529s
     derived = sp.came_in + sp.vested - sp.path.get(start, 0.0) - sp.left_out - saved.into_ira_529
@@ -661,7 +663,7 @@ def build(
         for kind, key in (("pre_plan", "retirement_pre_tax_contributions"), ("roth", "retirement_roth_contributions")):
             if cfg.value(f"{key}:{a}"):
                 contributions[a][kind] = cfg.number(f"{key}:{a}", contributions[a][kind])
-    hsa_names = cfg.names("hsa_spending_categories", "medical")
+    hsa_names = cfg.names("hsa_spending_line_items", "medical")
     hsa_spending = sum(v for c, v in sp.base.items() if c in hsa_names or sp.groups.get(c) in hsa_names)
     cagrs = _cagrs(cfg, notes)
     stock = cfg.number("retirement_stock_share", allocation_share if allocation_share is not None else 0.7)
@@ -780,7 +782,7 @@ def _note_spending(assume: _Assumptions, sp: _Spent) -> None:
                 f"; {lumpy[c]:.0%} of it in two months, so it may not recur" if c in lumpy else ""
             )
         assume.note("spending", c, f"{groups.get(c, '')}: {c}", round(base[c], 2), basis, f"retirement_spending:{c}")
-    assume.note("spending", "total", "Spending now, a year", round(sum(base.values()), 2), "the categories above")
+    assume.note("spending", "total", "Spending now, a year", round(sum(base.values()), 2), "the Line Items above")
     for r in sp.adjust:
         assume.note(
             "changes",
@@ -821,8 +823,8 @@ def _note_model(
         "hsa_spending",
         "Spending the HSA pays (medical)",
         round(hsa_spending, 2),
-        "categories or groups named in hsa_spending_categories (default medical)",
-        "hsa_spending_categories",
+        "Line Items or Groups named in hsa_spending_line_items (default medical)",
+        "hsa_spending_line_items",
     )
     assume.note(
         "returns",

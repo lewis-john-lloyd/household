@@ -1,12 +1,12 @@
-// Transactions' parts: review, payee rules, categories, settings, withholding, duplicates.
+// Transactions' parts: review, payee rules, Line Items, settings, withholding, duplicates.
 
 // --- the tabs ---------------------------------------------------------------------------------------
-// A merchant question split into its lines leaves the list once each of those lines has a category
+// A merchant question split into its lines leaves the list once each of those lines has a Line Item
 // waiting to be saved; undoing one brings the question back. splits: question key -> its open line ids.
 var splits: Record<string, string[]> = {};
 function splitAnswered(r: Row) {
   var ids = splits[r.key];
-  var field = reviewWho(r) ? "owner" : "category";
+  var field = reviewWho(r) ? "owner" : "line_item";
   return !!(
     ids &&
     ids.length &&
@@ -38,7 +38,7 @@ var reviewKept: { targets: string[]; words: string; key: string } | null = null;
 function reviewTarget(r: Row) {
   if (r.kind === "owner_line") return "line|" + whoKey(r) + "|owner";
   if (r.kind === "owner") return "owner|" + whoKey(r).toUpperCase();
-  return r.kind === "line" ? "line|" + r.key + "|category" : "payee|" + r.key.toUpperCase();
+  return r.kind === "line" ? "line|" + r.key + "|line_item" : "payee|" + r.key.toUpperCase();
 }
 
 function reviewAnswered(r: Row) {
@@ -98,10 +98,10 @@ function reviewAlike(r: Row): Row[] {
   });
 }
 
-// The answer's control: the usual list of categories, the guess chosen. Typing a category's first letters
+// The answer's control: the usual list of Line Items, the guess chosen. Typing a Line Item's first letters
 // picks it, Enter keeps the answer and Shift+Enter passes to the next question.
 function reviewPick(form: HTMLFormElement, label: string, value: string, skip: () => void, control?: HTMLSelectElement) {
-  var pick = field(form, label, control || categoryChoice(value));
+  var pick = field(form, label, control || lineItemChoice(value));
   pick.onkeydown = function (e) {
     if (e.key !== "Enter") return;
     e.preventDefault();
@@ -197,7 +197,7 @@ function reviewKeep(r: Row, edits: { edit: Edit; text: string }[], words: string
   reviewMoveOn(r.key, done);
 }
 
-// What a long review is found by: the merchant, the category guessed, the account, the amount, and the kind of
+// What a long review is found by: the merchant, the Line Item guessed, the account, the amount, and the kind of
 // question; grouping by the guess answers a run of alike questions together.
 var REVIEW_FIELDS: ListField<Row>[] = [
   {
@@ -212,7 +212,7 @@ var REVIEW_FIELDS: ListField<Row>[] = [
   {
     key: "guess",
     label: "Guess",
-    hint: "the category guessed",
+    hint: "the Line Item guessed",
     kind: "text",
     group: true,
     of: function (r) {
@@ -241,27 +241,27 @@ var REVIEW_FIELDS: ListField<Row>[] = [
   {
     key: "asks",
     label: "Asks for",
-    hint: "a category, or which line item",
+    hint: "a Line Item, or which Line Item",
     kind: "choice",
     group: true,
     choices: [
-      ["category", "A category"],
-      ["owner", "A line item"],
+      ["line_item", "A Line Item"],
+      ["owner", "A Line Item"],
     ],
     of: function (r) {
-      return reviewWho(r) ? "owner" : "category";
+      return reviewWho(r) ? "owner" : "line_item";
     },
   },
   {
     key: "kind",
     label: "Kind",
-    hint: "a merchant, a single line, or which line item something belongs to",
+    hint: "a merchant, a single Transaction, or which Line Item something belongs to",
     kind: "choice",
     group: true,
     choices: [
       ["payee", "Merchant"],
-      ["line", "Single line"],
-      ["owner", "Which line item"],
+      ["line", "Single Transaction"],
+      ["owner", "Which Line Item"],
     ],
     of: function (r) {
       return reviewWho(r) ? "owner" : r.kind === "line" ? "line" : "payee";
@@ -287,22 +287,22 @@ function drawReview(body: HTMLElement) {
     },
     sub: function (r) {
       return (
-        (reviewOne(r) ? "one line, " + r.first : r.lines === "1" ? "1 line" : r.lines + " lines") +
+        (reviewOne(r) ? "one Transaction, " + r.first : r.lines === "1" ? "1 Transaction" : r.lines + " Transactions") +
         ", " +
         cents.format(Number(r.total) || 0) +
         (reviewWho(r) ? ", " + pretty(r.guessed_by) : r.guess ? ", guess " + r.guess : "")
       );
     },
     section: function (r) {
-      return reviewWho(r) ? "Which line item" : r.kind === "line" ? "Single lines" : "Merchants";
+      return reviewWho(r) ? "Which Line Item" : r.kind === "line" ? "Single Transactions" : "Merchants";
     },
     staged: function (r) {
       return changeNote(reviewTarget(r));
     },
     empty:
-      "Choose a question on the left to answer it. A merchant is answered once for all its lines; a single line can also be split. " +
+      "Choose a question on the left to answer it. A merchant is answered once for all its Transactions; a single Transaction can also be split. " +
       "Each answer opens the next question, so Enter after Enter goes through the list.",
-    none: "No questions: every line is filed.",
+    none: "No questions: every Transaction is filed.",
     detail: function (r, panel, done) {
       reviewLast(panel, done, "phone");
       if (reviewWho(r)) reviewWhose(r, panel, done);
@@ -340,7 +340,7 @@ function drawReview(body: HTMLElement) {
 
 function reviewMerchant(r: Row, panel: HTMLElement, done: () => void) {
   facts(panel, [
-    ["Lines", r.lines],
+    ["Transactions", r.lines],
     ["Total", cents.format(Number(r.total) || 0)],
     ["Dates", r.first === r.last ? r.first : r.first + " to " + r.last],
     ["Accounts", r.accounts],
@@ -352,7 +352,7 @@ function reviewMerchant(r: Row, panel: HTMLElement, done: () => void) {
   var now = edited(target) ? edited(target)!.edit : null;
   var form = el("form", null, "edit");
   var key = field(form, "Merchant (shorten it to cover more spellings)", textInput(now ? (now.key as string) : r.key, "wide"));
-  var pick = reviewPick(form, "Category", now ? (now.category as string) : r.guess, function () {
+  var pick = reviewPick(form, "Line Item", now ? (now.line_item as string) : r.guess, function () {
     reviewMoveOn(r.key, done);
   });
   // whom the answer is for: the merchant, now and later, or only the lines asked about now
@@ -360,9 +360,15 @@ function reviewMerchant(r: Row, panel: HTMLElement, done: () => void) {
   scope.appendChild(el("legend", "This answer is for"));
   var n = Number(r.lines) || 0;
   var scopes: [string, string][] = [
-    ["merchant", "Every " + r.key + " line, now and later"],
-    ["lines", (n === 1 ? "Only this line" : "Only these " + n + " lines") + "; the next one from it is asked about again"],
-    ["ask", (n === 1 ? "This line" : "These " + n + " lines") + ", and ask about each of its lines from now on"],
+    ["merchant", "Every " + r.key + " Transaction, now and later"],
+    [
+      "lines",
+      (n === 1 ? "Only this Transaction" : "Only these " + n + " Transactions") + "; the next one from it is asked about again",
+    ],
+    [
+      "ask",
+      (n === 1 ? "This Transaction" : "These " + n + " Transactions") + ", and ask about each of its Transactions from now on",
+    ],
   ];
   var radios = scopes.map(function (s, i) {
     var label = el("label");
@@ -385,23 +391,23 @@ function reviewMerchant(r: Row, panel: HTMLElement, done: () => void) {
     e.preventDefault();
     if (!radios[0].checked) {
       if (!pick.value) {
-        error.textContent = "Choose a category.";
+        error.textContent = "Choose a Line Item.";
         return;
       }
       reviewOnlyLines(r, pick.value, error, done, radios[2].checked);
       return;
     }
     if (!pick.value || !key.value.trim()) {
-      error.textContent = "Give the merchant and a category.";
+      error.textContent = "Give the merchant and a Line Item.";
       return;
     }
     unstage(target);
-    var words = "every " + key.value.trim() + " line: " + pretty(pick.value);
-    reviewKeep(r, [{ edit: { kind: "payee", key: key.value.trim(), category: pick.value }, text: words }], words, done);
+    var words = "every " + key.value.trim() + " Transaction: " + pretty(pick.value);
+    reviewKeep(r, [{ edit: { kind: "payee", key: key.value.trim(), line_item: pick.value }, text: words }], words, done);
   };
   reviewActions(form, r, done, [
     button(
-      "Split into its lines",
+      "Split into its Transactions",
       function () {
         form.remove();
         splitIntoLines(r, panel, done);
@@ -428,7 +434,7 @@ function reviewLine(r: Row, panel: HTMLElement, done: () => void) {
   var target = reviewTarget(r);
   var now = edited(target) ? edited(target)!.edit : null;
   var form = el("form", null, "edit");
-  var pick = reviewPick(form, "Category", now ? (now.value as string) : r.guess, function () {
+  var pick = reviewPick(form, "Line Item", now ? (now.value as string) : r.guess, function () {
     reviewMoveOn(r.key, done);
   });
   // what the money was for, kept on the line itself (its note), for this line alone
@@ -448,12 +454,12 @@ function reviewLine(r: Row, panel: HTMLElement, done: () => void) {
     var n = ticks.filter(function (t) {
       return t[1].checked;
     }).length;
-    keep.textContent = n ? "Keep for " + (n + 1) + " lines" : "Keep";
+    keep.textContent = n ? "Keep for " + (n + 1) + " Transactions" : "Keep";
   }
   if (alike.length) {
     var same = el("fieldset", null, "review-alike");
     same.appendChild(
-      el("legend", alike.length === 1 ? "1 more line reads the same" : alike.length + " more lines read the same"),
+      el("legend", alike.length === 1 ? "1 more Transaction reads the same" : alike.length + " more Transactions read the same"),
     );
     same.appendChild(
       el("p", "From the same account, differing only in their numbers. Tick the ones this answer is also for.", "support"),
@@ -520,7 +526,7 @@ function reviewLine(r: Row, panel: HTMLElement, done: () => void) {
   form.onsubmit = function (e) {
     e.preventDefault();
     if (!pick.value) {
-      error.textContent = "Choose a category.";
+      error.textContent = "Choose a Line Item.";
       return;
     }
     var rows = [r].concat(
@@ -534,7 +540,7 @@ function reviewLine(r: Row, panel: HTMLElement, done: () => void) {
     );
     var edits = rows.map(function (q) {
       return {
-        edit: { kind: "line", txn_id: q.key, field: "category", value: pick.value } as Edit,
+        edit: { kind: "line", txn_id: q.key, field: "line_item", value: pick.value } as Edit,
         text: reviewText(q) + " " + q.first + ": " + pretty(pick.value),
       };
     });
@@ -545,13 +551,13 @@ function reviewLine(r: Row, panel: HTMLElement, done: () => void) {
       });
     var words =
       rows.length > 1
-        ? rows.length + " lines reading " + reviewText(r) + ": " + pretty(pick.value)
+        ? rows.length + " Transactions reading " + reviewText(r) + ": " + pretty(pick.value)
         : reviewText(r) + " " + r.first + ": " + pretty(pick.value);
     reviewKeep(r, edits, words, done);
   };
   keep = reviewActions(form, r, done, [
     button(
-      "Open the whole line",
+      "Open the whole Transaction",
       function () {
         form.remove();
         loadTransaction(r.key, panel, done);
@@ -563,7 +569,7 @@ function reviewLine(r: Row, panel: HTMLElement, done: () => void) {
   panel.appendChild(form);
 }
 
-// A merchant question's lines, each with its own category: the answers are line edits, so the merchant
+// A merchant question's lines, each with its own Line Item: the answers are line edits, so the merchant
 // stays unanswered and its later lines are asked again. With every line answered the question leaves
 // the list (splits); with some left on (choose) it stays, for the rest.
 // A merchant's open lines, less those asked about one by one (they are questions of their own).
@@ -607,7 +613,7 @@ function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
           ["What it is", pretty(r.guessed_by)],
         ]
       : [
-          ["Lines", r.lines],
+          ["Transactions", r.lines],
           ["Total", cents.format(Number(r.total) || 0)],
           ["Dates", r.first === r.last ? r.first : r.first + " to " + r.last],
           ["Accounts", r.accounts],
@@ -622,7 +628,7 @@ function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
   var held = now ? String(one ? now.value : now.owner) : "";
   var pick = reviewPick(
     form,
-    "Which line item?",
+    "Which Line Item?",
     held,
     function () {
       reviewMoveOn(r.key, done);
@@ -644,8 +650,12 @@ function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
     scope.appendChild(el("legend", "This answer is for"));
     (
       [
-        ["merchant", "Every " + name + " line, now and later"],
-        ["lines", (n === 1 ? "Only this line" : "Only these " + n + " lines") + "; the next one from it is asked about again"],
+        ["merchant", "Every " + name + " Transaction, now and later"],
+        [
+          "lines",
+          (n === 1 ? "Only this Transaction" : "Only these " + n + " Transactions") +
+            "; the next one from it is asked about again",
+        ],
       ] as [string, string][]
     ).forEach(function (s, i) {
       var label = el("label");
@@ -665,7 +675,7 @@ function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
   form.onsubmit = function (e) {
     e.preventDefault();
     if (!pick.value) {
-      error.textContent = "Choose the line item.";
+      error.textContent = "Choose the Line Item.";
       return;
     }
     var owner = pick.value;
@@ -686,16 +696,16 @@ function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
     }
     if (radios[0].checked) {
       unstage(target);
-      var words = "every " + name + " line: for " + pretty(owner);
+      var words = "every " + name + " Transaction: for " + pretty(owner);
       reviewKeep(r, [{ edit: { kind: "owner", key: name, owner: owner }, text: words }], words, done);
       return;
     }
-    error.textContent = "Getting its lines…";
+    error.textContent = "Getting its Transactions…";
     reviewLinesOf(
       r,
       function (lines) {
         if (!lines.length) {
-          error.textContent = "No lines of " + name + " are waiting in the latest compute.";
+          error.textContent = "No Transactions of " + name + " are waiting in the latest compute.";
           return;
         }
         error.textContent = "";
@@ -710,14 +720,14 @@ function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
         splits[r.key] = lines.map(function (l) {
           return l.id;
         });
-        var which = lines.length === 1 ? "the " + name + " line" : "the " + lines.length + " " + name + " lines";
+        var which = lines.length === 1 ? "the " + name + " Transaction" : "the " + lines.length + " " + name + " Transactions";
         reviewKept = { targets: targets, words: which + " only: for " + pretty(owner), key: r.key };
         selected[editTab] = next;
         reviewFocus = true;
         done();
       },
       function (why) {
-        error.textContent = "Could not get its lines: " + why;
+        error.textContent = "Could not get its Transactions: " + why;
       },
     );
   };
@@ -728,7 +738,7 @@ function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
     one
       ? [
           button(
-            "Open the whole line",
+            "Open the whole Transaction",
             function () {
               form.remove();
               loadTransaction(name, panel, done);
@@ -738,7 +748,7 @@ function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
         ]
       : [
           button(
-            "Answer each line",
+            "Answer each Transaction",
             function () {
               form.remove();
               whoseLines(r, panel, done);
@@ -755,7 +765,7 @@ function reviewWhose(r: Row, panel: HTMLElement, done: () => void) {
 // left on (choose) stays a question.
 function whoseLines(r: Row, panel: HTMLElement, done: () => void) {
   var name = whoKey(r);
-  var box = el("div", "Loading its lines…", "support");
+  var box = el("div", "Loading its Transactions…", "support");
   box.id = "split-lines";
   panel.appendChild(box);
   reviewLinesOf(
@@ -764,13 +774,13 @@ function whoseLines(r: Row, panel: HTMLElement, done: () => void) {
       box.textContent = "";
       box.className = "";
       if (!lines.length) {
-        empty(box, "No lines of " + name + " are waiting in the latest compute.");
+        empty(box, "No Transactions of " + name + " are waiting in the latest compute.");
         return;
       }
       section(
         box,
-        lines.length === 1 ? "1 line" : lines.length + " lines",
-        "Say which line item each line belongs to, and the event it was part of if any; a line left on (choose) stays a question.",
+        lines.length === 1 ? "1 Transaction" : lines.length + " Transactions",
+        "Say which Line Item each Transaction belongs to, and the event it was part of if any; a Transaction left on (choose) stays a question.",
       );
       var form = el("form", null, "edit");
       // each line its facts on one row and its two answers under them, so a phone shows both
@@ -785,7 +795,7 @@ function whoseLines(r: Row, panel: HTMLElement, done: () => void) {
         var answers = el("div", null, "whose-answers");
         var now = edited("line|" + l.id + "|owner");
         var pick = ownerChoice(now ? String(now.edit.value) : "");
-        pick.setAttribute("aria-label", "Which line item for " + l.payee + " on " + l.date);
+        pick.setAttribute("aria-label", "Which Line Item for " + l.payee + " on " + l.date);
         answers.appendChild(pick);
         var tag = edited("line|" + l.id + "|event");
         var event = eventChoice(l.date, tag ? String(tag.edit.value) : "");
@@ -806,7 +816,7 @@ function whoseLines(r: Row, panel: HTMLElement, done: () => void) {
               return p.pick.value;
             });
             if (!chosen.length) {
-              error.textContent = "Say the line item for at least one line.";
+              error.textContent = "Say the Line Item for at least one Transaction.";
               return;
             }
             chosen.forEach(function (p) {
@@ -835,7 +845,7 @@ function whoseLines(r: Row, panel: HTMLElement, done: () => void) {
       box.appendChild(form);
     },
     function (why) {
-      box.textContent = "Could not get its lines: " + why;
+      box.textContent = "Could not get its Transactions: " + why;
       box.className = "error";
     },
   );
@@ -857,17 +867,17 @@ function reviewKeyPattern(key: string) {
   );
 }
 
-// A merchant's answer for its lines asked about now, and not for the merchant: each line gets the category as
+// A merchant's answer for its lines asked about now, and not for the merchant: each line gets the Line Item as
 // a line's own correction, so the merchant's next line is asked about again. With ask, a payee rule that asks
-// about each of the merchant's lines from today, the category its guess, so it is never answered for the
+// about each of the merchant's lines from today, the Line Item its guess, so it is never answered for the
 // merchant as a whole.
-function reviewOnlyLines(r: Row, category: string, error: HTMLElement, done: () => void, ask?: boolean) {
-  error.textContent = "Getting its lines…";
+function reviewOnlyLines(r: Row, line_item: string, error: HTMLElement, done: () => void, ask?: boolean) {
+  error.textContent = "Getting its Transactions…";
   reviewLinesOf(
     r,
     function (lines) {
       if (!lines.length) {
-        error.textContent = "No open lines for " + r.key + " in the latest compute.";
+        error.textContent = "No open Transactions for " + r.key + " in the latest compute.";
         return;
       }
       error.textContent = "";
@@ -875,15 +885,15 @@ function reviewOnlyLines(r: Row, category: string, error: HTMLElement, done: () 
       unstage(reviewTarget(r));
       var targets = lines.map(function (l) {
         return stage(
-          { kind: "line", txn_id: l.id, field: "category", value: category },
-          l.payee + " " + l.date + ": " + pretty(category),
+          { kind: "line", txn_id: l.id, field: "line_item", value: line_item },
+          l.payee + " " + l.date + ": " + pretty(line_item),
         );
       });
       splits[r.key] = lines.map(function (l) {
         return l.id;
       });
-      var which = lines.length === 1 ? "the " + r.key + " line" : "the " + lines.length + " " + r.key + " lines";
-      var words = which + " only: " + pretty(category);
+      var which = lines.length === 1 ? "the " + r.key + " Transaction" : "the " + lines.length + " " + r.key + " Transactions";
+      var words = which + " only: " + pretty(line_item);
       if (ask) {
         var pattern = reviewKeyPattern(r.key);
         var held = editor!.payeeRules.filter(function (p) {
@@ -894,16 +904,16 @@ function reviewOnlyLines(r: Row, category: string, error: HTMLElement, done: () 
             {
               kind: "payee_rule",
               pattern: pattern,
-              category: category,
+              line_item: line_item,
               effective: today(),
               precedence: held ? held.precedence : "",
               ask: "TRUE",
               was: held ? ruleWas(held) : null,
             },
-            "payee rule " + pattern + ": asks about each line, guessing " + pretty(category),
+            "payee rule " + pattern + ": asks about each Transaction, guessing " + pretty(line_item),
           ),
         );
-        words = which + ": " + pretty(category) + ", and each of its lines asked about from now on";
+        words = which + ": " + pretty(line_item) + ", and each of its Transactions asked about from now on";
       }
       reviewKept = { targets: targets, words: words, key: r.key };
       selected[editTab] = next;
@@ -911,13 +921,13 @@ function reviewOnlyLines(r: Row, category: string, error: HTMLElement, done: () 
       done();
     },
     function (why) {
-      error.textContent = "Could not get its lines: " + why;
+      error.textContent = "Could not get its Transactions: " + why;
     },
   );
 }
 
 function splitIntoLines(r: Row, panel: HTMLElement, done: () => void) {
-  var box = el("div", "Loading its lines…", "support");
+  var box = el("div", "Loading its Transactions…", "support");
   box.id = "split-lines";
   panel.appendChild(box);
   var alone = editor!.review
@@ -937,13 +947,13 @@ function splitIntoLines(r: Row, panel: HTMLElement, done: () => void) {
         return alone.indexOf(l.id) < 0;
       });
       if (!lines.length) {
-        empty(box, "No open lines for " + r.key + " in the latest compute.");
+        empty(box, "No open Transactions for " + r.key + " in the latest compute.");
         return;
       }
       section(
         box,
-        lines.length === 1 ? "1 line" : lines.length + " lines",
-        "Give each line its own category; a line left on (choose) stays a question.",
+        lines.length === 1 ? "1 Transaction" : lines.length + " Transactions",
+        "Give each Transaction its own Line Item; a Transaction left on (choose) stays a question.",
       );
       var form = el("form", null, "edit");
       var table = el("table", null, "split-lines");
@@ -953,9 +963,9 @@ function splitIntoLines(r: Row, panel: HTMLElement, done: () => void) {
         cell(row, l.payee);
         cell(row, l.account);
         cell(row, cents.format(l.amount), "num");
-        var now = edited("line|" + l.id + "|category");
-        var pick = categoryChoice(now ? (now.edit.value as string) : r.guess || "");
-        pick.setAttribute("aria-label", "Category for " + l.payee + " on " + l.date);
+        var now = edited("line|" + l.id + "|line_item");
+        var pick = lineItemChoice(now ? (now.edit.value as string) : r.guess || "");
+        pick.setAttribute("aria-label", "Line Item for " + l.payee + " on " + l.date);
         row.appendChild(el("td")).appendChild(pick);
         table.appendChild(row);
         return [l, pick] as [ReviewLine, HTMLSelectElement];
@@ -971,13 +981,13 @@ function splitIntoLines(r: Row, panel: HTMLElement, done: () => void) {
               return p[1].value;
             });
             if (!chosen.length) {
-              error.textContent = "Choose a category for at least one line.";
+              error.textContent = "Choose a Line Item for at least one Transaction.";
               return;
             }
             chosen.forEach(function (p) {
               var l = p[0];
               stage(
-                { kind: "line", txn_id: l.id, field: "category", value: p[1].value },
+                { kind: "line", txn_id: l.id, field: "line_item", value: p[1].value },
                 l.payee + " " + l.date + ": " + pretty(p[1].value),
               );
             });
@@ -1010,18 +1020,18 @@ var RULE_FIELDS: ListField<Row>[] = [
     },
   },
   {
-    key: "category",
-    label: "Category",
+    key: "line_item",
+    label: "Line Item",
     hint: "",
     kind: "text",
     group: true,
     of: function (r) {
-      return r.category || "";
+      return r.line_item || "";
     },
   },
   {
     key: "asks",
-    label: "Asks each line",
+    label: "Asks each Transaction",
     hint: "yes or no",
     kind: "choice",
     choices: [
@@ -1047,7 +1057,7 @@ function drawRules(body: HTMLElement) {
       return r.pattern;
     },
     sub: function (r) {
-      return (r.category || "no guess") + (r.ask === "TRUE" ? ", asks each line" : "") + ", since " + r.effective;
+      return (r.line_item || "no guess") + (r.ask === "TRUE" ? ", asks each Transaction" : "") + ", since " + r.effective;
     },
     section: function (r) {
       return r.status === "stopped" ? "Stopped" : "In force";
@@ -1066,10 +1076,10 @@ function drawRules(body: HTMLElement) {
     ],
     detail: function (r, panel, done) {
       facts(panel, [
-        ["Category", r.category || "(none)"],
+        ["Line Item", r.line_item || "(none)"],
         ["Precedence", r.precedence],
         ["Since", r.effective],
-        ["Asks each line", r.ask === "TRUE" ? "yes" : "no"],
+        ["Asks each Transaction", r.ask === "TRUE" ? "yes" : "no"],
         ["Status", r.status],
       ]);
       section(panel, "Change the rule").appendChild(ruleForm(r, done));
@@ -1078,8 +1088,8 @@ function drawRules(body: HTMLElement) {
   });
 }
 
-// The groups the settings are listed under, in the engine's order (settings.GROUPS); one with no group yet
-// (a run before groups were published) falls under Other.
+// The Groups the settings are listed under, in the engine's order (settings.GROUPS); one with no Group yet
+// (a run before Groups were published) falls under Other.
 var SETTING_GROUPS = [
   "Pay and withholding",
   "Taxes and benefits",
@@ -1092,7 +1102,7 @@ var SETTING_GROUPS = [
   "Other",
 ];
 // Settings kept where the thing they describe is, and so left out of the list: a bank's or a store's word for a
-// category is on that category (Books, Categories).
+// Line Item is on that Line Item (Books, Line Items).
 var SETTINGS_ELSEWHERE = ["bank_word:", "store_word:"];
 
 function settingGroup(p: Row): string {
@@ -1127,9 +1137,9 @@ function drawSettings(body: HTMLElement) {
     },
     empty:
       "Household settings, such as the account transfers come from, the links in the weekly email and " +
-      "the FSA claim deadlines. Choose one to change it. A fact about a job, a grant, an account, a category, " +
+      "the FSA claim deadlines. Choose one to change it. A fact about a job, a grant, an account, a Line Item, " +
       "a person or a fund is not a setting: it is changed where it shows, on Pay, Setup's Accounts and " +
-      "Household, Books' Categories and Wealth's Investments.",
+      "Household, Books' Line Items and Wealth's Investments.",
     add: [
       {
         label: "New setting",
@@ -1482,7 +1492,7 @@ function drawTransactionPage(body: HTMLElement) {
     );
   }
   if (!txnPage) {
-    page.appendChild(el("p", "Open a transaction from Budget against actual.", "support"));
+    page.appendChild(el("p", "Open a Transaction from Budget against actual.", "support"));
     body.appendChild(page);
     return;
   }

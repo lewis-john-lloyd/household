@@ -14,7 +14,7 @@ migration, the legacy workbook ID). This module gathers what the notebook and th
 from .books import (  # noqa: F401
     categorize_books,
     read_books,
-    with_item_categories,
+    with_item_line_items,
 )
 from .ledgerio import (  # noqa: F401
     LedgerReading,

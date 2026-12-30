@@ -49,19 +49,19 @@ function drawer(title: string, sub?: string) {
   return d;
 }
 
-// A category's drawer: its spending and history, and its budget lines to change. With only, one budget line
-// of a category that has several: its own section, under its name (spending is the category's, shared).
-function openLine(category: string, v: BudgetView, only?: string) {
+// A Line Item's drawer: its spending and history, and its budget lines to change. With only, one budget line
+// of a Line Item that has several: its own section, under its name (spending is the Line Item's, shared).
+function openLine(line_item: string, v: BudgetView, only?: string) {
   var l: ViewLine | null = null;
   v.groups.forEach(function (g) {
     g.lines.forEach(function (x) {
-      if (x.category === category) l = x;
+      if (x.line_item === line_item) l = x;
     });
   });
   var line: ViewLine = l || {
-    // a category with no line in the view
-    category: category,
-    group: budget.data!.book.groups[category] || "",
+    // a Line Item with no line in the view
+    line_item: line_item,
+    group: budget.data!.book.groups[line_item] || "",
     priority: "",
     target: 0,
     actual: 0,
@@ -77,8 +77,8 @@ function openLine(category: string, v: BudgetView, only?: string) {
       })[0]
     : null;
   var d = drawer(
-    pretty(only ? only : category),
-    (only ? pretty(category) + (part ? ", its target " + money.format(part.target) + " of the category's" : "") + ". " : "") +
+    pretty(only ? only : line_item),
+    (only ? pretty(line_item) + (part ? ", its target " + money.format(part.target) + " of the Line Item's" : "") + ". " : "") +
       (line.group ? pretty(line.group) + ". " : "") +
       periodName(v.period) +
       (v.sameWeeks ? " so far" : "") +
@@ -92,20 +92,20 @@ function openLine(category: string, v: BudgetView, only?: string) {
       ".",
   );
   lineChecks(d, line, v);
-  var inForce = linesFor(category);
-  var pace = yearPaced(inForce) ? yearPace(v, category, inForce) : null;
+  var inForce = linesFor(line_item);
+  var pace = yearPaced(inForce) ? yearPace(v, line_item, inForce) : null;
   if (pace) d.appendChild(yearWords(pace));
-  lineHistory(d, category, v, !!pace);
+  lineHistory(d, line_item, v, !!pace);
   var txns = el("div", null, "drawer-section");
   var show = button(
-    "Show its transactions",
+    "Show its Transactions",
     function () {
       show.remove();
       txns.appendChild(el("div", "Loading…", "support"));
       txns.id = "drawer-txns";
       call(
         "getTransactions",
-        [v.period, [category], v.sameWeeks ? v.through : ""],
+        [v.period, [line_item], v.sameWeeks ? v.through : ""],
         function (list) {
           var draw = function () {
             txns.textContent = "";
@@ -119,7 +119,7 @@ function openLine(category: string, v: BudgetView, only?: string) {
                   });
             txns.appendChild(lineList(shown, draw)); // each line with its fixes (evidence.ts)
             var days = periodDays(v.period);
-            txns.appendChild(searchLink("category", category, days[0], v.sameWeeks && v.through ? v.through : days[1]));
+            txns.appendChild(searchLink("line_item", line_item, days[0], v.sameWeeks && v.through ? v.through : days[1]));
           };
           draw();
         },
@@ -130,21 +130,21 @@ function openLine(category: string, v: BudgetView, only?: string) {
   );
   txns.appendChild(show);
   d.appendChild(txns);
-  var lines = linesFor(category).filter(function (bl) {
+  var lines = linesFor(line_item).filter(function (bl) {
     return !only || bl.line === only;
   });
   var redraw = function () {
     drawBudgetPage();
   };
   if (!lines.length) {
-    section(d, "Budget line", "No budget line pays for " + category + " yet. Add one: it counts from the month it starts.");
-    d.appendChild(budgetForm(null, redraw, category));
+    section(d, "Budget", "No budget pays for " + line_item + " yet. Add one: it counts from the month it starts.");
+    d.appendChild(budgetForm(null, redraw, line_item));
     return;
   }
   lines.forEach(function (bl) {
     section(
       d,
-      lines.length > 1 || only ? "Budget line: " + bl.line : "Budget line",
+      lines.length > 1 || only ? "Budget: " + bl.line : "Budget",
       bl.in_force === "ended"
         ? "Ended " + bl.effective + "."
         : "Since " + longDay(bl.effective) + ": " + bl.in_words + "." + (bl.scheduled ? " Scheduled: " + bl.scheduled + "." : ""),
@@ -168,20 +168,20 @@ function openLine(category: string, v: BudgetView, only?: string) {
       );
       d.appendChild(to);
     }
-    d.appendChild(lineChange(bl, redraw, category));
+    d.appendChild(lineChange(bl, redraw, line_item));
   });
 }
 
 // A budget line's form behind one Change, so the drawer leads with the line in words and its evidence: what
 // most visits are for. Opened, it stays open while the drawer is (a second amount can be scheduled at once);
-// Cancel or closing the drawer puts it away. A line naming no category opens with it, its note in view.
-function lineChange(bl: Row, redraw: () => void, category: string) {
+// Cancel or closing the drawer puts it away. A line naming no Line Item opens with it, its note in view.
+function lineChange(bl: Row, redraw: () => void, line_item: string) {
   var box = el("div", null, "line-change");
-  var named = bl.category || bl.spends_from;
+  var named = bl.line_item || bl.spends_from;
   var broken =
     !!named &&
-    !(editor!.categories || []).some(function (c) {
-      return c.category === named;
+    !(editor!.line_items || []).some(function (c) {
+      return c.line_item === named;
     });
   var chosen = budget.formOpen && budget.formOpen[bl.line];
   var open = chosen === undefined ? broken : chosen;
@@ -194,11 +194,11 @@ function lineChange(bl: Row, redraw: () => void, category: string) {
       "Change",
       function () {
         set(true);
-        box.replaceWith(lineChange(bl, redraw, category));
+        box.replaceWith(lineChange(bl, redraw, line_item));
       },
       "small",
     );
-    change.setAttribute("aria-label", "Change budget line " + bl.line);
+    change.setAttribute("aria-label", "Change budget " + bl.line);
     var acts = el("div", null, "actions");
     acts.appendChild(change);
     if (bl.in_force !== "scheduled only") {
@@ -206,7 +206,7 @@ function lineChange(bl: Row, redraw: () => void, category: string) {
         button(
           "Rename",
           function () {
-            box.replaceWith(renameForm(bl, redraw, category));
+            box.replaceWith(renameForm(bl, redraw, line_item));
           },
           "text",
         ),
@@ -216,7 +216,7 @@ function lineChange(bl: Row, redraw: () => void, category: string) {
           button(
             "Merge into…",
             function () {
-              box.replaceWith(lineMergeForm(bl, redraw, category));
+              box.replaceWith(lineMergeForm(bl, redraw, line_item));
             },
             "text",
           ),
@@ -227,13 +227,13 @@ function lineChange(bl: Row, redraw: () => void, category: string) {
     if (renamed) box.appendChild(el("p", renamed, "staged-note"));
     return box;
   }
-  box.appendChild(budgetForm(bl, redraw, category));
+  box.appendChild(budgetForm(bl, redraw, line_item));
   box.appendChild(
     button(
       "Cancel",
       function () {
         set(false);
-        box.replaceWith(lineChange(bl, redraw, category));
+        box.replaceWith(lineChange(bl, redraw, line_item));
       },
       "text",
     ),
@@ -242,7 +242,7 @@ function lineChange(bl: Row, redraw: () => void, category: string) {
 }
 
 function openNewLine() {
-  var d = drawer("New budget line", "A new line counts from the month it starts.");
+  var d = drawer("New budget", "A new budget counts from the month it starts.");
   d.appendChild(
     budgetForm(
       null,
@@ -277,7 +277,7 @@ function yearWords(p: YearPace) {
 // A line's twelve months up to the period's last: what it spent each month (red past its target, unless it is
 // judged on its year) and the target as a dashed step line. The period's own months are drawn full, the others
 // lighter.
-function lineHistory(d: HTMLElement, category: string, v: BudgetView, yearly?: boolean) {
+function lineHistory(d: HTMLElement, line_item: string, v: BudgetView, yearly?: boolean) {
   var NS = "http://www.w3.org/2000/svg";
   var book = budget.data!.book;
   var lastMonth = periodDays(v.period)[1].slice(0, 7);
@@ -286,10 +286,10 @@ function lineHistory(d: HTMLElement, category: string, v: BudgetView, yearly?: b
   var spent: Record<string, number> = {},
     target: Record<string, number> = {};
   book.days.forEach(function (x) {
-    if (x[1] === category) spent[x[0].slice(0, 7)] = (spent[x[0].slice(0, 7)] || 0) + x[2];
+    if (x[1] === line_item) spent[x[0].slice(0, 7)] = (spent[x[0].slice(0, 7)] || 0) + x[2];
   });
   book.targets.forEach(function (t) {
-    if (t.category === category) target[t.month] = (target[t.month] || 0) + t.target;
+    if (t.line_item === line_item) target[t.month] = (target[t.month] || 0) + t.target;
   });
   var hi = 0;
   months.forEach(function (m) {
@@ -323,7 +323,7 @@ function lineHistory(d: HTMLElement, category: string, v: BudgetView, yearly?: b
   svg.setAttribute("role", "img");
   svg.setAttribute(
     "aria-label",
-    category + ": spending each month against its target, " + periodName(months[0]) + " to " + periodName(lastMonth),
+    line_item + ": spending each month against its target, " + periodName(months[0]) + " to " + periodName(lastMonth),
   );
   var add = function (name: string, attrs: Record<string, string | number>, text?: string) {
     var e = document.createElementNS(NS, name);
@@ -387,7 +387,7 @@ function lineHistory(d: HTMLElement, category: string, v: BudgetView, yearly?: b
 // rests on, and "Looks right" for one that was looked at and is right (a looks_right edit: it settles this
 // evidence only, so the check comes back if the evidence changes). One settled here says so until a run.
 function lineChecks(d: HTMLElement, l: ViewLine, v: BudgetView) {
-  checksFor(l, linesFor(l.category)).forEach(function (x) {
+  checksFor(l, linesFor(l.line_item)).forEach(function (x) {
     var c = x.c,
       t = "looks_right|" + c.check;
     var box = el("div", null, "alert check" + (x.settled ? " settled" : ""));
@@ -419,7 +419,7 @@ function lineChecks(d: HTMLElement, l: ViewLine, v: BudgetView) {
         button(
           CHECK_OPENS[what] || "Open",
           function () {
-            openCheck(c.open, l.category, v);
+            openCheck(c.open, l.line_item, v);
           },
           "text",
         ),
@@ -433,9 +433,9 @@ function lineChecks(d: HTMLElement, l: ViewLine, v: BudgetView) {
           else
             stage(
               { kind: "looks_right", check: c.check, looks_right: x.settled ? "no" : "yes" },
-              pretty(l.category) + ": " + c.label + (x.settled ? ", check again" : ", looks right"),
+              pretty(l.line_item) + ": " + c.label + (x.settled ? ", check again" : ", looks right"),
             );
-          budget.open = { category: l.category };
+          budget.open = { line_item: l.line_item };
           drawBudgetPage(); // the row's status follows, and the drawer opens again where it was
         },
         "text",
@@ -461,7 +461,7 @@ function lineNamesTaken(): string[] {
 }
 
 // A line's new name: its history, scheduled amounts and the charges it pays go with it (decisions.line_names).
-function renameForm(bl: Row, redraw: () => void, category: string) {
+function renameForm(bl: Row, redraw: () => void, line_item: string) {
   var form = el("form", null, "edit line-change");
   form.appendChild(el("p", "Its history, scheduled amounts and the charges it pays keep the new name.", "support"));
   var name = field(form, "New name", textInput(bl.line, "wide"));
@@ -471,19 +471,19 @@ function renameForm(bl: Row, redraw: () => void, category: string) {
     button("Keep", function () {
       var next = name.value.trim();
       var why = !next
-        ? "Name the line."
+        ? "Name the budget."
         : next.length > 60
           ? "A name is at most 60 characters."
           : next === bl.line
             ? "That is its name now."
             : lineNamesTaken().indexOf(next) >= 0
-              ? "A line is already called " + next + ": merge the two instead."
+              ? "A budget is already called " + next + ": merge the two instead."
               : "";
       if (why) {
         error.textContent = why;
         return;
       }
-      stage({ kind: "budget_line_name", line: bl.line, name: next }, "budget line " + bl.line + ": renamed " + next);
+      stage({ kind: "budget_line_name", line: bl.line, name: next }, "budget " + bl.line + ": renamed " + next);
       redraw();
     }),
   );
@@ -491,7 +491,7 @@ function renameForm(bl: Row, redraw: () => void, category: string) {
     button(
       "Cancel",
       function () {
-        form.replaceWith(lineChange(bl, redraw, category));
+        form.replaceWith(lineChange(bl, redraw, line_item));
       },
       "text",
     ),
@@ -501,16 +501,16 @@ function renameForm(bl: Row, redraw: () => void, category: string) {
   return form;
 }
 
-// The lines one could be merged into: the others in force, its own category's first.
+// The lines one could be merged into: the others in force, its own Line Item's first.
 function mergeTargets(bl: Row): Row[] {
-  var own = bl.category || bl.spends_from;
+  var own = bl.line_item || bl.spends_from;
   return (editor!.budgetLines || [])
     .filter(function (l) {
       return l.line !== bl.line && l.in_force === "yes";
     })
     .sort(function (a, b) {
-      var x = (a.category || a.spends_from) === own ? 0 : 1,
-        y = (b.category || b.spends_from) === own ? 0 : 1;
+      var x = (a.line_item || a.spends_from) === own ? 0 : 1,
+        y = (b.line_item || b.spends_from) === own ? 0 : 1;
       return x - y || a.line.localeCompare(b.line);
     });
 }
@@ -518,7 +518,7 @@ function mergeTargets(bl: Row): Row[] {
 // Two lines become one: this one ends on a date and the line it joins carries the amount both should have from
 // then (the two added up when they budget the same way, else the other's own), and the charges this one pays
 // pay the other. Before the date each keeps its own; a date at the lines' start makes them one all along.
-function lineMergeForm(bl: Row, redraw: () => void, category: string) {
+function lineMergeForm(bl: Row, redraw: () => void, line_item: string) {
   var form = el("form", null, "edit line-change");
   var targets = mergeTargets(bl);
   var labels: Record<string, string> = {};
@@ -572,7 +572,7 @@ function lineMergeForm(bl: Row, redraw: () => void, category: string) {
       if (!isDate(from.value)) error.textContent = "Pick the date they become one.";
       else if (much && !isAmount(much)) error.textContent = "The amount is not a number.";
       else if (!much && (t.rule === "fixed" || t.rule === "billed" || t.rule === "sinking_fund"))
-        error.textContent = "A " + t.rule + " line needs an amount.";
+        error.textContent = "A " + t.rule + " budget needs an amount.";
       else {
         stage(
           {
@@ -580,7 +580,7 @@ function lineMergeForm(bl: Row, redraw: () => void, category: string) {
             line: t.line,
             effective: from.value,
             rule: t.rule,
-            category: t.category,
+            line_item: t.line_item,
             account: t.account,
             priority: t.priority,
             amount: much,
@@ -588,18 +588,11 @@ function lineMergeForm(bl: Row, redraw: () => void, category: string) {
             note: t.note,
             was: budgetWas(t),
           },
-          "budget line " +
-            t.line +
-            ": " +
-            bl.line +
-            " merged in, " +
-            (much ? much + " " + t.per + " " : "") +
-            "from " +
-            from.value,
+          "budget " + t.line + ": " + bl.line + " merged in, " + (much ? much + " " + t.per + " " : "") + "from " + from.value,
         );
         stage(
           { kind: "budget_line", line: bl.line, effective: from.value, rule: "end", was: budgetWas(bl) },
-          "budget line " + bl.line + ": merged into " + t.line + " from " + from.value,
+          "budget " + bl.line + ": merged into " + t.line + " from " + from.value,
         );
         (editor!.subscriptions || []).forEach(function (r) {
           if (chargeLine(r.key) === bl.line) linkCharge(r, t.line);
@@ -613,7 +606,7 @@ function lineMergeForm(bl: Row, redraw: () => void, category: string) {
     button(
       "Cancel",
       function () {
-        form.replaceWith(lineChange(bl, redraw, category));
+        form.replaceWith(lineChange(bl, redraw, line_item));
       },
       "text",
     ),

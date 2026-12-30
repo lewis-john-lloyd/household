@@ -33,11 +33,11 @@ def ledger_reader(**tables):
 
 
 LEDGER = dict(
-    categories=table(
-        "categories",
-        {"category": "food", "group": "living", "priority": "high"},
-        {"category": "kids", "group": "family", "priority": "high"},
-        {"category": "hobby", "group": "fun", "priority": "low"},
+    line_items=table(
+        "line_items",
+        {"line_item": "food", "group": "living", "priority": "high"},
+        {"line_item": "kids", "group": "family", "priority": "high"},
+        {"line_item": "hobby", "group": "fun", "priority": "low"},
     ),
     transactions=table(
         "transactions",
@@ -56,7 +56,7 @@ LEDGER = dict(
         {
             "line": "groceries",
             "effective": "2025-01-01",
-            "category": "food",
+            "line_item": "food",
             "priority": "high",
             "rule": "fixed",
             "amount": 500,
@@ -65,7 +65,7 @@ LEDGER = dict(
     ),
     payee_rules=table(
         "payee_rules",
-        {"pattern": "ACME GROCER", "category": "food", "precedence": "10", "effective": "2025-01-01", "ask": "FALSE"},
+        {"pattern": "ACME GROCER", "line_item": "food", "precedence": "10", "effective": "2025-01-01", "ask": "FALSE"},
     ),
     parameters=table("parameters", {"jurisdiction": "household", "key": "transfer_account", "value": "checking"}),
     order_items=table(
@@ -85,7 +85,7 @@ LEDGER = dict(
 
 GROCERIES_WAS = {
     "effective": "2025-01-01",
-    "category": "food",
+    "line_item": "food",
     "account": "",
     "priority": "high",
     "rule": "fixed",
@@ -93,17 +93,17 @@ GROCERIES_WAS = {
     "per": "monthly",
     "note": "",
 }
-RULE_WAS = {"category": "food", "precedence": "10", "effective": "2025-01-01", "ask": "FALSE"}
+RULE_WAS = {"line_item": "food", "precedence": "10", "effective": "2025-01-01", "ask": "FALSE"}
 
 EVERY_KIND = [
-    {"kind": "payee", "key": "ACME GROCER", "category": "food"},
+    {"kind": "payee", "key": "ACME GROCER", "line_item": "food"},
     {"kind": "line", "txn_id": "t1", "field": "split", "value": "food 30; kids"},
     {
         "kind": "budget_line",
         "line": "groceries",
         "effective": "2026-02-01",
         "rule": "fixed",
-        "category": "food",
+        "line_item": "food",
         "priority": "high",
         "amount": "600",
         "per": "monthly",
@@ -114,12 +114,12 @@ EVERY_KIND = [
         "line": "camp",
         "effective": "2026-06-01",
         "rule": "scheduled",
-        "category": "kids",
+        "line_item": "kids",
         "amount": "90",
     },
-    {"kind": "payee_rule", "pattern": "ACME GROCER", "category": "", "effective": "2026-02-01", "was": RULE_WAS},
-    {"kind": "category", "category": "gifts", "group": "family", "priority": "medium", "was": None},
-    {"kind": "alias", "alias": "presents", "category": "gifts", "was": None},
+    {"kind": "payee_rule", "pattern": "ACME GROCER", "line_item": "", "effective": "2026-02-01", "was": RULE_WAS},
+    {"kind": "line_item", "line_item": "gifts", "group": "family", "priority": "medium", "was": None},
+    {"kind": "alias", "alias": "presents", "line_item": "gifts", "was": None},
     {"kind": "parameter", "key": "transfer_account", "value": "savings", "was": {"value": "checking"}},
     {"kind": "explanation", "jurisdiction": "federal", "stub_id": "s1", "note": "extra withholding asked for"},
     {"kind": "not_duplicate", "txn_a": "t2", "txn_b": "t1"},
@@ -131,7 +131,7 @@ def test_every_kind_becomes_its_ledger_row():
     result.check(ledger_reader(**LEDGER))
     t = result.tables
     assert t["proposal_decisions"][["proposal_key", "kind", "decision", "note"]].values.tolist() == [
-        ["payee:ACME GROCER", "category", "approve", "food"],
+        ["payee:ACME GROCER", "line_item", "approve", "food"],
         ["federal:s1", "withholding", "approve", "extra withholding asked for"],
         ["t1|t2", "duplicate", "reject", "web"],
     ]
@@ -142,10 +142,10 @@ def test_every_kind_becomes_its_ledger_row():
         ["groceries", "fixed", "600"],
         ["camp", "scheduled", "90"],
     ]
-    assert t["payee_rules"]["category"].tolist() == [""]
+    assert t["payee_rules"]["line_item"].tolist() == [""]
     # what the edit does not say of a later column is left to the row it replaces, marked until it is staged
-    assert t["categories"].values.tolist() == [["gifts", "family", "medium", *[schema.CARRY] * 3]]
-    assert t["category_aliases"].values.tolist() == [["presents", "gifts", ""]]
+    assert t["line_items"].values.tolist() == [["gifts", "family", "medium", *[schema.CARRY] * 3]]
+    assert t["line_item_aliases"].values.tolist() == [["presents", "gifts", ""]]
     assert t["parameters"].values.tolist() == [
         ["", "household", "transfer_account", "savings", "web 2026-01-31"]
     ]  # the day it was saved
@@ -158,7 +158,7 @@ def test_every_kind_becomes_its_ledger_row():
 def test_sniff_knows_a_change_set_and_nothing_else():
     assert identify(doc(EVERY_KIND[0])) is changes
     assert not changes.sniff('{"format": "something_else"}')
-    assert not changes.sniff("category,group,priority\nfood,living,high\n")
+    assert not changes.sniff("line_item,group,priority\nfood,living,high\n")
 
 
 def refused(text, read=None):
@@ -176,14 +176,14 @@ def test_shape_problems_are_all_listed_and_nothing_is_written():
                 "line": "camp",
                 "effective": "June",
                 "rule": "scheduled",
-                "category": "kids",
+                "line_item": "kids",
                 "was": {"amount": "1"},
             },
-            {"kind": "payee_rule", "pattern": "ACME (", "category": "food", "effective": "2026-01-01"},
+            {"kind": "payee_rule", "pattern": "ACME (", "line_item": "food", "effective": "2026-01-01"},
             {"kind": "line", "txn_id": "t1", "field": "payee_raw", "value": "x"},
-            {"kind": "category", "category": "Big Spend"},
+            {"kind": "line_item", "line_item": "Big Spend"},
             {"kind": "explode"},
-            {"kind": "payee", "key": "ACME", "category": "food", "extra": "1"},
+            {"kind": "payee", "key": "ACME", "line_item": "food", "extra": "1"},
         )
     )
     for reason in (
@@ -192,7 +192,7 @@ def test_shape_problems_are_all_listed_and_nothing_is_written():
         "was must give every field the edit replaces",
         "edit 2 (payee_rule ACME (): pattern",
         "field must be one of",
-        "category 'Big Spend': use lower case",
+        "Line Item 'Big Spend': use lower case",
         "unknown kind 'explode'",
         "unknown field extra",
     ):
@@ -208,11 +208,11 @@ def test_shape_problems_are_all_listed_and_nothing_is_written():
         (doc(EVERY_KIND[0], created_at="2026-01-31 12:00"), "created_at must be a date and time with its zone"),
         (doc(), "at least one edit"),
         (doc(EVERY_KIND[0], author="alex"), "unknown field author"),
-        (doc({"kind": "payee", "key": "ACME", "category": 3}), "category must be a string"),
-        (doc({"kind": "payee", "key": "ACME", "category": "food "}), "spaces at its ends"),
-        (doc({"kind": "payee", "key": "x" * 501, "category": "food"}), "longer than 500"),
+        (doc({"kind": "payee", "key": "ACME", "line_item": 3}), "line_item must be a string"),
+        (doc({"kind": "payee", "key": "ACME", "line_item": "food "}), "spaces at its ends"),
+        (doc({"kind": "payee", "key": "x" * 501, "line_item": "food"}), "longer than 500"),
         (
-            doc({"kind": "payee_rule", "pattern": "A" * 201, "category": "food", "effective": "2026-01-01"}),
+            doc({"kind": "payee_rule", "pattern": "A" * 201, "line_item": "food", "effective": "2026-01-01"}),
             "longer than 200",
         ),
         (doc({"kind": "parameter", "key": "order_payee:books", "value": "PAGE TURNER ("}), "value 'PAGE TURNER ('"),
@@ -233,11 +233,11 @@ def test_a_change_set_too_big_or_too_long_is_refused(monkeypatch):
 def test_one_thing_edited_twice_in_one_change_set_is_refused():
     why = refused(
         doc(
-            {"kind": "line", "txn_id": "t1", "field": "category", "value": "food"},
+            {"kind": "line", "txn_id": "t1", "field": "line_item", "value": "food"},
             {"kind": "line", "txn_id": "t1", "field": "split", "value": "food 20; kids"},
         )
     )
-    assert "edit 2 (line t1): edits the same thing as edit 1" in why
+    assert "edit 2 (Transaction t1): edits the same thing as edit 1" in why
 
 
 def test_a_pair_either_way_round_is_one_target():
@@ -257,7 +257,7 @@ def test_a_scheduled_amount_is_one_per_line_and_date():
             "line": "camp",
             "effective": effective,
             "rule": "scheduled",
-            "category": "kids",
+            "line_item": "kids",
             "amount": amount,
             "was": None,
         }
@@ -270,30 +270,30 @@ def test_a_scheduled_amount_is_one_per_line_and_date():
 def test_edits_that_do_not_fit_the_ledger_are_refused_with_every_reason():
     why = refused(
         doc(
-            {"kind": "line", "txn_id": "t9", "field": "category", "value": "food"},
+            {"kind": "line", "txn_id": "t9", "field": "line_item", "value": "food"},
             {"kind": "line", "txn_id": "t1", "field": "split", "value": "food 30; kids 20"},
-            {"kind": "line", "txn_id": "t2", "field": "category", "value": "petrol"},
-            {"kind": "payee", "key": "BLUE PUMP FUEL", "category": "petrol"},
+            {"kind": "line", "txn_id": "t2", "field": "line_item", "value": "petrol"},
+            {"kind": "payee", "key": "BLUE PUMP FUEL", "line_item": "petrol"},
             {"kind": "explanation", "jurisdiction": "wi", "stub_id": "s9", "note": "moved"},
             {"kind": "not_duplicate", "txn_a": "t1", "txn_b": "t9"},
         )
     )
     for reason in (
-        "edit 1 (line t9): no such transaction",
-        "the parts come to 50.00, the line is 40.00",
-        "edit 3 (line t2): not a category: petrol",
-        "edit 4 (payee BLUE PUMP FUEL): not a category",
+        "edit 1 (Transaction t9): no such Transaction",
+        "the parts come to 50.00, the Transaction is 40.00",
+        "edit 3 (Transaction t2): not a Line Item: petrol",
+        "edit 4 (payee BLUE PUMP FUEL): not a Line Item",
         "edit 5 (explanation s9): no such pay stub",
-        "no such transaction t9",
+        "no such Transaction t9",
     ):
         assert reason in why
 
 
-def test_a_category_added_in_the_change_set_can_be_used_in_it():
+def test_a_line_item_added_in_the_change_set_can_be_used_in_it():
     result = changes.parse(
         doc(
-            {"kind": "category", "category": "petrol", "group": "commute", "was": None},
-            {"kind": "line", "txn_id": "t2", "field": "category", "value": "petrol"},
+            {"kind": "line_item", "line_item": "petrol", "group": "commute", "was": None},
+            {"kind": "line", "txn_id": "t2", "field": "line_item", "value": "petrol"},
         )
     )
     result.check(ledger_reader(**LEDGER))
@@ -305,14 +305,14 @@ def test_an_edit_made_on_an_older_view_of_a_setting_is_refused():
         "line": "groceries",
         "effective": "2026-02-01",
         "rule": "fixed",
-        "category": "food",
+        "line_item": "food",
         "amount": "600",
         "was": GROCERIES_WAS | {"amount": "450"},
     }
     assert "changed in the ledger since you edited it (amount is '500')" in refused(doc(stale))
-    new_but_exists = {"kind": "category", "category": "food", "group": "living", "was": None}
+    new_but_exists = {"kind": "line_item", "line_item": "food", "group": "living", "was": None}
     assert "the ledger already has it" in refused(doc(new_but_exists))
-    gone = {"kind": "alias", "alias": "nosh", "category": "food", "was": {"category": "food", "note": ""}}
+    gone = {"kind": "alias", "alias": "nosh", "line_item": "food", "was": {"line_item": "food", "note": ""}}
     assert "replaces a row the ledger does not have" in refused(doc(gone))
     # a scheduled amount on a date with none yet is new, even on a line that exists
     changes.parse(
@@ -322,7 +322,7 @@ def test_an_edit_made_on_an_older_view_of_a_setting_is_refused():
                 "line": "groceries",
                 "effective": "2026-12-01",
                 "rule": "scheduled",
-                "category": "food",
+                "line_item": "food",
                 "amount": "80",
             }
         )
@@ -339,7 +339,7 @@ def test_the_setting_in_force_is_the_last_row_for_it():
                     {
                         "line": "groceries",
                         "effective": "2025-01-15",
-                        "category": "food",
+                        "line_item": "food",
                         "rule": "fixed",
                         "amount": "550",
                         "per": "monthly",
@@ -360,10 +360,10 @@ def test_the_setting_in_force_is_the_last_row_for_it():
     assert "amount is '550'" in refused(doc(edit | {"was": edit["was"] | {"amount": "500"}}), ledger_reader(**later))
 
 
-CAMP = {"line": "camp", "effective": "2026-06-01", "category": "kids", "rule": "scheduled", "amount": "90"}
+CAMP = {"line": "camp", "effective": "2026-06-01", "line_item": "kids", "rule": "scheduled", "amount": "90"}
 CAMP_WAS = {
     "effective": "2026-06-01",
-    "category": "kids",
+    "line_item": "kids",
     "account": "",
     "priority": "",
     "rule": "scheduled",
@@ -383,7 +383,7 @@ def test_a_scheduled_amount_replaces_the_one_on_its_date_and_says_what_it_replac
         "line": "camp",
         "effective": "2026-06-01",
         "rule": "scheduled",
-        "category": "kids",
+        "line_item": "kids",
         "amount": "100",
         "was": CAMP_WAS,
     }
@@ -405,7 +405,7 @@ def test_a_later_budget_row_in_the_same_month_wins_and_a_scheduled_zero_cancels(
         {
             "line": "groceries",
             "effective": "2026-01-01",
-            "category": "food",
+            "line_item": "food",
             "rule": "fixed",
             "amount": "500",
             "per": "monthly",
@@ -413,43 +413,43 @@ def test_a_later_budget_row_in_the_same_month_wins_and_a_scheduled_zero_cancels(
         {
             "line": "groceries",
             "effective": "2026-01-01",
-            "category": "food",
+            "line_item": "food",
             "rule": "fixed",
             "amount": "600",
             "per": "monthly",
         },
-        {"line": "camp", "effective": "2026-01-10", "category": "kids", "rule": "scheduled", "amount": "90"},
-        {"line": "camp", "effective": "2026-01-10", "category": "kids", "rule": "scheduled", "amount": "0"},
-        {"line": "camp", "effective": "2026-01-20", "category": "kids", "rule": "scheduled", "amount": "20"},
+        {"line": "camp", "effective": "2026-01-10", "line_item": "kids", "rule": "scheduled", "amount": "90"},
+        {"line": "camp", "effective": "2026-01-10", "line_item": "kids", "rule": "scheduled", "amount": "0"},
+        {"line": "camp", "effective": "2026-01-20", "line_item": "kids", "rule": "scheduled", "amount": "20"},
     )
-    out = budget.targets(rules, pd.DataFrame(columns=["month", "category", "spend"]), "2026-01").set_index("line")
+    out = budget.targets(rules, pd.DataFrame(columns=["month", "line_item", "spend"]), "2026-01").set_index("line")
     assert out.at["groceries", "target"] == 600
     assert out.at["camp", "target"] == 20
 
 
-def test_a_payee_rule_row_with_no_category_stops_it_and_a_later_row_on_one_date_wins():
+def test_a_payee_rule_row_with_no_line_item_stops_it_and_a_later_row_on_one_date_wins():
     rules = categorize._rules(
         table(
             "payee_rules",
-            {"pattern": "ACME", "category": "food", "effective": "2025-01-01"},
-            {"pattern": "ACME", "category": "", "effective": "2026-01-01"},
-            {"pattern": "QUILL", "category": "hobby", "effective": "2025-01-01"},
-            {"pattern": "QUILL", "category": "gifts", "effective": "2025-01-01"},
+            {"pattern": "ACME", "line_item": "food", "effective": "2025-01-01"},
+            {"pattern": "ACME", "line_item": "", "effective": "2026-01-01"},
+            {"pattern": "QUILL", "line_item": "hobby", "effective": "2025-01-01"},
+            {"pattern": "QUILL", "line_item": "gifts", "effective": "2025-01-01"},
         )
     )
-    assert categorize.rule_for("ACME GROCER", "2025-06-01", rules)["category"] == "food"
+    assert categorize.rule_for("ACME GROCER", "2025-06-01", rules)["line_item"] == "food"
     assert categorize.rule_for("ACME GROCER", "2026-02-01", rules) is None
-    assert categorize.rule_for("QUILL & INK", "2025-06-01", rules)["category"] == "gifts"
+    assert categorize.rule_for("QUILL & INK", "2025-06-01", rules)["line_item"] == "gifts"
 
 
 def test_latest_keeps_the_last_row_per_key():
     df = table(
-        "categories",
-        {"category": "food", "group": "living"},
-        {"category": "kids", "group": "family"},
-        {"category": "food ", "group": "groceries"},
+        "line_items",
+        {"line_item": "food", "group": "living"},
+        {"line_item": "kids", "group": "family"},
+        {"line_item": "food ", "group": "groceries"},
     )
-    assert compute.latest(df, ["category"])[["category", "group"]].values.tolist() == [
+    assert compute.latest(df, ["line_item"])[["line_item", "group"]].values.tolist() == [
         ["kids", "family"],
         ["food ", "groceries"],
     ]
@@ -462,7 +462,7 @@ def test_latest_keeps_the_last_row_per_key():
 def box(monkeypatch):
     drive, ledger = FakeDrive(), FakeSpreadsheet("ledger")
     sheets.ensure_tables(ledger, schema.LEDGER)
-    for name in ("categories", "transactions", "paystubs", "budget_rules", "payee_rules", "parameters"):
+    for name in ("line_items", "transactions", "paystubs", "budget_rules", "payee_rules", "parameters"):
         sheets.append_rows(ledger, schema.table(schema.LEDGER, name), LEDGER[name])
     inbox_id = drive.folder("inbox")
     record = drive.folder("record_store")
@@ -494,11 +494,11 @@ def test_a_refused_change_set_stays_with_its_reason_and_writes_nothing(box):
         drive,
         edits,
         "changes_2026-01-31T120000Z.json",
-        doc(EVERY_KIND[0], {"kind": "line", "txn_id": "t9", "field": "category", "value": "food"}),
+        doc(EVERY_KIND[0], {"kind": "line", "txn_id": "t9", "field": "line_item", "value": "food"}),
     )
     [summary] = inbox.process(ledger, drive, "root")
     assert summary["status"] == "failed"
-    assert "edit 2 (line t9): no such transaction" in summary["reason"]
+    assert "edit 2 (Transaction t9): no such Transaction" in summary["reason"]
     assert drive.names_in(edits) == ["changes_2026-01-31T120000Z.json"]
     assert len(rows(ledger, "proposal_decisions")) == before
 
@@ -521,7 +521,7 @@ def test_two_people_editing_the_same_line_the_second_is_refused(box):
         "line": "groceries",
         "effective": "2026-02-01",
         "rule": "fixed",
-        "category": "food",
+        "line_item": "food",
         "amount": "600",
         "per": "monthly",
         "priority": "high",
@@ -567,7 +567,7 @@ def test_a_change_set_saved_by_a_page_from_before_a_field_keeps_what_the_ledger_
     }
     seen = {f: "" for f in rowkinds.ACCOUNT_WAS if f not in rowkinds.ACCOUNT_FACTS} | {"type": "ira"}
     account = {"kind": "account", "account_id": "plan", "type": "ira", "owner": "alex", "was": seen}
-    category = {"kind": "category", "category": "food", "group": "living", "priority": "low"}
+    line_item = {"kind": "line_item", "line_item": "food", "group": "living", "priority": "low"}
     was_food = {"group": "living", "priority": "high"}
     save(
         drive,
@@ -577,7 +577,7 @@ def test_a_change_set_saved_by_a_page_from_before_a_field_keeps_what_the_ledger_
             person | {"was": old_was},
             child,
             account,
-            category | {"was": was_food},
+            line_item | {"was": was_food},
             renamed | {"was": {"name": "Lake", "date": "2026-07-04"}},
         ),
     )
@@ -598,7 +598,7 @@ def test_a_change_set_saved_by_a_page_from_before_a_field_keeps_what_the_ledger_
     assert (stands["owner"], stands["shown_as"]) == ("alex", "a_plan")
     happening = owners.events_in_force(sheets.read_table(ledger, events_)).iloc[0]
     assert happening[["name", "date", "ends"]].tolist() == ["The lake", "2026-07-04", "2026-07-08"]  # still five days
-    for t in (people_, accounts_, events_, schema.table(schema.LEDGER, "categories")):
+    for t in (people_, accounts_, events_, schema.table(schema.LEDGER, "line_items")):
         assert not (sheets.read_table(ledger, t).astype(str) == schema.CARRY).any().any()  # the mark is never written
 
 
@@ -608,15 +608,15 @@ def test_a_was_must_give_every_field_the_edit_replaces():
         "line": "groceries",
         "effective": "2026-02-01",
         "rule": "fixed",
-        "category": "food",
+        "line_item": "food",
         "amount": "600",
-        "was": {"effective": "2025-01-01", "rule": "fixed", "amount": "500", "per": "monthly", "category": "food"},
+        "was": {"effective": "2025-01-01", "rule": "fixed", "amount": "500", "per": "monthly", "line_item": "food"},
     }
     assert "was must give every field the edit replaces; missing account, priority, note" in refused(doc(partial))
     assert "was has fields this edit does not replace: line" in refused(
         doc(partial | {"was": GROCERIES_WAS | {"line": "groceries"}})
     )
-    alias = {"kind": "alias", "alias": "presents", "category": "gifts", "was": {"category": "hobby"}}
+    alias = {"kind": "alias", "alias": "presents", "line_item": "gifts", "was": {"line_item": "hobby"}}
     assert "missing note" in refused(doc(alias))
 
 
@@ -631,7 +631,7 @@ def test_a_change_to_any_field_since_the_page_loaded_makes_the_edit_stale():
                     {
                         "line": "groceries",
                         "effective": "2025-01-01",
-                        "category": "food",
+                        "line_item": "food",
                         "priority": "high",
                         "rule": "fixed",
                         "amount": "500",
@@ -648,7 +648,7 @@ def test_a_change_to_any_field_since_the_page_loaded_makes_the_edit_stale():
         "line": "groceries",
         "effective": "2026-02-01",
         "rule": "fixed",
-        "category": "food",
+        "line_item": "food",
         "amount": "600",
         "per": "monthly",
         "was": GROCERIES_WAS,
@@ -656,19 +656,19 @@ def test_a_change_to_any_field_since_the_page_loaded_makes_the_edit_stale():
     assert "account is 'savings'" in refused(doc(edit), ledger_reader(**moved))
 
 
-def test_an_item_s_category_becomes_an_item_categories_row_and_is_checked():
-    result = changes.parse(doc({"kind": "item", "item_id": "i1", "category": "kids"}))
+def test_an_item_s_line_item_becomes_an_item_line_items_row_and_is_checked():
+    result = changes.parse(doc({"kind": "item", "item_id": "i1", "line_item": "kids"}))
     result.check(ledger_reader(**LEDGER))
-    assert result.tables["item_categories"][["item_id", "category", "source"]].values.tolist() == [
+    assert result.tables["item_line_items"][["item_id", "line_item", "source"]].values.tolist() == [
         ["i1", "kids", "web"]
     ]
     why = refused(
         doc(
-            {"kind": "item", "item_id": "i9", "category": "kids"},
-            {"kind": "item", "item_id": "i1", "category": "petrol"},
+            {"kind": "item", "item_id": "i9", "line_item": "kids"},
+            {"kind": "item", "item_id": "i1", "line_item": "petrol"},
         )
     )
-    assert "edit 1 (item i9): no such item" in why and "edit 2 (item i1): not a category: petrol" in why
+    assert "edit 1 (item i9): no such item" in why and "edit 2 (item i1): not a Line Item: petrol" in why
 
 
 def test_two_saves_in_one_second_stay_in_order(box):
@@ -699,7 +699,7 @@ def test_two_people_scheduling_the_same_date_from_one_view_the_second_is_refused
         "line": "camp",
         "effective": "2026-06-01",
         "rule": "scheduled",
-        "category": "kids",
+        "line_item": "kids",
         "amount": "120",
         "was": CAMP_WAS,
     }
@@ -714,7 +714,7 @@ def test_two_people_scheduling_the_same_date_from_one_view_the_second_is_refused
     assert first["status"] == "ingested"
     assert second["status"] == "failed" and "amount is '120'" in second["reason"]
     target = budget.targets(
-        rows(ledger, "budget_rules"), pd.DataFrame(columns=["month", "category", "spend"]), "2026-06"
+        rows(ledger, "budget_rules"), pd.DataFrame(columns=["month", "line_item", "spend"]), "2026-06"
     )
     assert target.set_index(["month", "line"]).at[("2026-06", "camp"), "target"] == 120
 
@@ -760,7 +760,7 @@ def test_a_refused_change_set_is_not_marked_written(box):
         drive,
         edits,
         "changes_2026-01-31T120000Z.json",
-        doc({"kind": "line", "txn_id": "t9", "field": "category", "value": "food"}),
+        doc({"kind": "line", "txn_id": "t9", "field": "line_item", "value": "food"}),
     )
     [summary] = inbox.process(ledger, drive, "root")
     assert summary["status"] == "failed" and "written" not in summary
@@ -814,7 +814,7 @@ def test_a_job_becomes_a_comp_events_row_and_is_checked():
 
 def test_a_change_set_from_the_future_is_refused():
     # its rows would outrank every real edit of the same settings until that day
-    later = doc({"kind": "payee", "key": "ACME GROCER", "category": "food"}, created_at="2999-01-01T00:00:00Z")
+    later = doc({"kind": "payee", "key": "ACME GROCER", "line_item": "food"}, created_at="2999-01-01T00:00:00Z")
     with pytest.raises(ParseError, match="is in the future"):
         changes.parse(later)
 
@@ -1078,7 +1078,9 @@ def test_a_home_test_and_a_medical_lines_standing_and_papers_become_their_rows()
     )
     got.check(reader)
     assert "home test home radon, the basement 2026-02-03: 3.1" in got.notes
-    assert "medical line t1: hsa on 2026-03-01" in got.notes and "medical line t1: eob attached" in got.notes
+    assert (
+        "medical Transaction t1: hsa on 2026-03-01" in got.notes and "medical Transaction t1: eob attached" in got.notes
+    )
     tests = got.tables["home_tests"]
     assert tests[["date", "test", "location", "result", "removed"]].values.tolist() == [
         ["2026-02-03", "radon", "the basement", "3.1", ""],
@@ -1121,8 +1123,8 @@ def test_a_home_test_and_a_medical_edit_are_checked_alone_and_against_the_ledger
     paper = {"kind": "medical_document", "txn_id": "t1", "document": "bill", "link": "https://example.com/b"}
     with pytest.raises(changes.ParseError, match="document must be one of"):
         changes.parse(doc(paper | {"document": "invoice"}))
-    assert "no such transaction" in refused(doc(line | {"txn_id": "t99"}), reader)
-    assert "no such transaction" in refused(doc(paper | {"txn_id": "t99"}), reader)
+    assert "no such Transaction" in refused(doc(line | {"txn_id": "t99"}), reader)
+    assert "no such Transaction" in refused(doc(paper | {"txn_id": "t99"}), reader)
 
 
 def test_work_on_a_home_names_a_home_the_ledger_has_and_a_receipt_it_can_open():
@@ -1135,7 +1137,7 @@ def test_work_on_a_home_names_a_home_the_ledger_has_and_a_receipt_it_can_open():
         "work": "capital",
     }
     assert "no home cabin" in refused(doc(base | {"cost": "90", "property_id": "cabin"}), reader)
-    assert "is neither a transaction nor an https link" in refused(doc(base | {"cost": "90", "receipt": "t9"}), reader)
+    assert "is neither a Transaction nor an https link" in refused(doc(base | {"cost": "90", "receipt": "t9"}), reader)
     assert "receipt link must be https" in refused(doc(base | {"cost": "90", "receipt": "http://x.test"}), reader)
     assert "cost '' is not a number" in refused(doc(base), reader)
     assert "work must be one of" in refused(doc(base | {"cost": "90", "work": "fancy"}), reader)
@@ -1181,13 +1183,13 @@ def test_a_budget_line_is_renamed_by_a_dated_answer_and_read_under_its_new_name_
         "line": "food shop",
         "effective": "2026-02-01",
         "rule": "fixed",
-        "category": "food",
+        "line_item": "food",
         "amount": "600",
         "was": GROCERIES_WAS,
     }
     changes.parse(doc(change)).check(ledger_reader(**renamed))
     # a name another line has is a merge, not a rename; a line that isn't there can't be renamed
-    camp = table("budget_rules", {"line": "camp", "effective": "2026-01-01", "category": "kids", "rule": "fixed"})
+    camp = table("budget_rules", {"line": "camp", "effective": "2026-01-01", "line_item": "kids", "rule": "fixed"})
     two = dict(renamed, budget_rules=pd.concat([LEDGER["budget_rules"], camp]))
     assert "a budget line is already named food shop: merge the two instead" in refused(
         doc({"kind": "budget_line_name", "line": "camp", "name": "food shop"}), ledger_reader(**two)
@@ -1216,6 +1218,34 @@ OWNED = table(
     {"jurisdiction": "household", "key": "owned_types", "value": "hobby"},
     {"jurisdiction": "household", "key": "owned_from", "value": "2026-01-01"},
 )
+
+
+def test_a_change_set_written_in_the_names_from_before_is_read_as_the_names_of_now():
+    """A page left open across the release, or a file saved before it, uses the old word for a Line Item: its
+    kinds, its fields and the two values that carried the word are read as the ones the engine has now."""
+    was_called = "category"
+    old = doc(
+        {"kind": was_called, was_called: "gifts", "group": "family", "priority": "medium", "was": None},
+        {"kind": "payee", "key": "ACME", was_called: "gifts"},
+        {"kind": "line", "txn_id": "t1", "field": was_called, "value": "food"},
+        {"kind": was_called + "_type", was_called: "food", "type": "food"},
+        {"kind": "parameter", "key": "hsa_spending_categories", "value": "family"},
+    )
+    new = doc(
+        {"kind": "line_item", "line_item": "gifts", "group": "family", "priority": "medium", "was": None},
+        {"kind": "payee", "key": "ACME", "line_item": "gifts"},
+        {"kind": "line", "txn_id": "t1", "field": "line_item", "value": "food"},
+        {"kind": "line_item_type", "line_item": "food", "type": "food"},
+        {"kind": "parameter", "key": "hsa_spending_line_items", "value": "family"},
+    )
+    was, now = changes.parse(old), changes.parse(new)
+    assert set(was.tables) == set(now.tables)
+    for name in now.tables:
+        assert was.tables[name].values.tolist() == now.tables[name].values.tolist(), name
+    assert was.notes == now.notes
+    # and the rows say it in the words of now
+    assert now.tables["txn_corrections"]["field"].tolist() == ["line_item"]
+    assert "line_item" in now.tables["proposal_decisions"]["kind"].tolist()
 
 
 def test_owners_events_and_tags_become_their_ledger_rows():
@@ -1266,8 +1296,8 @@ def test_owners_events_and_tags_become_their_ledger_rows():
 def test_a_merchant_edit_becomes_its_decisions_and_is_checked():
     result = changes.parse(
         doc(
-            {"kind": "merchant", "key": "acme  grocer", "answer": "every", "category": "food", "sweep": "TRUE"},
-            {"kind": "merchant", "key": "QUILL & INK", "answer": "ask", "category": "hobby"},
+            {"kind": "merchant", "key": "acme  grocer", "answer": "every", "line_item": "food", "sweep": "TRUE"},
+            {"kind": "merchant", "key": "QUILL & INK", "answer": "ask", "line_item": "hobby"},
             {"kind": "merchant", "key": "BLUE PUMP FUEL", "answer": "ask"},
             {"kind": "merchant", "key": "WILLOW ST", "answer": "none"},
             {"kind": "merchant_merge", "key": "PAGE TURNER", "same_as": "page turner books"},
@@ -1277,20 +1307,20 @@ def test_a_merchant_edit_becomes_its_decisions_and_is_checked():
     result.check(ledger_reader(**LEDGER))
     got = result.tables["proposal_decisions"]
     assert got[["proposal_key", "kind", "decision", "note"]].values.tolist() == [
-        ["payee:ACME GROCER", "category", "approve", "food"],
+        ["payee:ACME GROCER", "line_item", "approve", "food"],
         ["merchant_ask:ACME GROCER", "merchant_ask", "reject", ""],
         ["merchant_sweep:ACME GROCER", "merchant_sweep", "approve", "2026-01-31T12:00:00.000+00:00"],
-        ["payee:QUILL & INK", "category", "approve", "hobby"],
+        ["payee:QUILL & INK", "line_item", "approve", "hobby"],
         ["merchant_ask:QUILL & INK", "merchant_ask", "approve", ""],
         ["merchant_ask:BLUE PUMP FUEL", "merchant_ask", "approve", ""],
-        ["payee:WILLOW ST", "category", "reject", ""],
+        ["payee:WILLOW ST", "line_item", "reject", ""],
         ["merchant_ask:WILLOW ST", "merchant_ask", "reject", ""],
         ["merchant_merge:PAGE TURNER", "merchant_merge", "approve", "PAGE TURNER BOOKS"],
         ["merchant_merge:ACME WIDGETS", "merchant_merge", "reject", ""],
     ]
     for note in (
-        "merchant acme  grocer: every line food, its lines' own answers too",
-        "merchant QUILL & INK: asked line by line",
+        "merchant acme  grocer: every Transaction food, its Transactions' own answers too",
+        "merchant QUILL & INK: asked Transaction by Transaction",
         "merchant WILLOW ST: no standing answer",
         "merchant PAGE TURNER: the same as page turner books",
         "merchant ACME WIDGETS: on its own",
@@ -1300,21 +1330,21 @@ def test_a_merchant_edit_becomes_its_decisions_and_is_checked():
         doc(
             {"kind": "merchant", "key": "ACME GROCER", "answer": "every"},
             {"kind": "merchant", "key": "QUILL & INK", "answer": "ask", "sweep": "TRUE"},
-            {"kind": "merchant", "key": "WILLOW ST", "answer": "none", "category": "food"},
+            {"kind": "merchant", "key": "WILLOW ST", "answer": "none", "line_item": "food"},
             {"kind": "merchant", "key": "BLUE PUMP FUEL", "answer": "sometimes"},
             {"kind": "merchant_merge", "key": "PAGE TURNER", "same_as": "page turner"},
         )
     )
     for reason in (
-        "an answer for every line needs a category",
-        "sweep is TRUE with an answer for every line, or left out",
-        "no standing answer has no category",
+        "an answer for every Transaction needs a Line Item",
+        "sweep is TRUE with an answer for every Transaction, or left out",
+        "no standing answer has no Line Item",
         "answer 'sometimes' is not every, ask or none",
         "same_as must be another key",
     ):
         assert reason in why
-    assert "not a category: media" in refused(
-        doc({"kind": "merchant", "key": "WILLOW ST", "answer": "every", "category": "media"})
+    assert "not a Line Item: media" in refused(
+        doc({"kind": "merchant", "key": "WILLOW ST", "answer": "every", "line_item": "media"})
     )
     # a merge that would go round in a circle, with one already in the ledger or one in the same change set
     merged = table(
@@ -1363,30 +1393,30 @@ def test_tax_eligible_for_a_merchant_and_for_a_line_become_their_rows():
     assert "eligible must be yes, no or blank" in why and "tax_eligible must be yes, no or blank" in why
 
 
-def test_a_type_said_of_a_category_a_merchant_or_a_line_is_checked_against_the_list():
+def test_a_type_said_of_a_line_item_a_merchant_or_a_line_is_checked_against_the_list():
     kept = table("parameters", {"jurisdiction": "household", "key": "types", "value": "media, petrol"})
     reader = ledger_reader(**(LEDGER | {"parameters": kept}))
     result = changes.parse(
         doc(
-            {"kind": "category_type", "category": "food", "type": "media"},
-            {"kind": "category_type", "category": "hobby", "type": ""},
+            {"kind": "line_item_type", "line_item": "food", "type": "media"},
+            {"kind": "line_item_type", "line_item": "hobby", "type": ""},
             {"kind": "merchant_type", "key": "blue  pump fuel", "type": "petrol"},
             {"kind": "type_merge", "type": "films", "same_as": "media"},
             {"kind": "line", "txn_id": "t1", "field": "type", "value": "petrol"},
             {"kind": "parameter", "key": "types", "value": "media, petrol, gifts", "was": {"value": "media, petrol"}},
-            {"kind": "category_type", "category": "kids", "type": "gifts"},  # added by this change set
+            {"kind": "line_item_type", "line_item": "kids", "type": "gifts"},  # added by this change set
         )
     )
     result.check(reader)
     assert result.tables["proposal_decisions"][["proposal_key", "kind", "decision", "note"]].values.tolist() == [
-        ["category_type:food", "category_type", "approve", "media"],
-        ["category_type:hobby", "category_type", "reject", ""],
+        ["line_item_type:food", "line_item_type", "approve", "media"],
+        ["line_item_type:hobby", "line_item_type", "reject", ""],
         ["merchant_type:BLUE PUMP FUEL", "merchant_type", "approve", "petrol"],
         ["type_merge:films", "type_merge", "approve", "media"],
-        ["category_type:kids", "category_type", "approve", "gifts"],
+        ["line_item_type:kids", "line_item_type", "approve", "gifts"],
     ]
     assert result.tables["txn_corrections"][["txn_id", "field", "value"]].values.tolist() == [["t1", "type", "petrol"]]
-    assert "category food: its lines are usually media" in result.notes
+    assert "Line Item food: its Transactions are usually media" in result.notes
     shape = refused(
         doc(
             {"kind": "merchant_type", "key": "WILLOW ST", "type": "Books"},
@@ -1398,14 +1428,14 @@ def test_a_type_said_of_a_category_a_merchant_or_a_line_is_checked_against_the_l
     assert "a type is counted as another type, or as none" in shape
     why = refused(
         doc(
-            {"kind": "category_type", "category": "food", "type": "gifts"},
-            {"kind": "category_type", "category": "nowhere", "type": "media"},
+            {"kind": "line_item_type", "line_item": "food", "type": "gifts"},
+            {"kind": "line_item_type", "line_item": "nowhere", "type": "media"},
             {"kind": "type_merge", "type": "films", "same_as": "games"},
             {"kind": "line", "txn_id": "t1", "field": "type", "value": "gifts"},
         ),
         reader,
     )
-    for reason in ("not a type: gifts", "not a category: nowhere", "not a type: games"):
+    for reason in ("not a type: gifts", "not a Line Item: nowhere", "not a type: games"):
         assert reason in why
     assert why.count("not a type: gifts") == 2  # the category's and the line's
 
@@ -1449,7 +1479,7 @@ def test_a_person_becomes_a_people_row_and_is_checked():
     ):
         assert reason in why
     why = refused(doc({"kind": "person", "person_id": "alex", "name": "Alex", "role": "adult", "line_items": "media"}))
-    assert "edit 1 (person alex): not a category: media" in why
+    assert "edit 1 (person alex): not a Line Item: media" in why
     twice = {"kind": "person", "person_id": "alex", "name": "Alex", "role": "adult"}
     assert "alex" in refused(doc(twice, twice | {"name": "Al"}))  # one change to a person in a change set
 
@@ -1467,11 +1497,11 @@ def test_an_owner_or_an_event_that_does_not_fit_is_refused():
         ledger_reader(**(LEDGER | {"parameters": OWNED})),
     )
     for reason in (
-        "edit 1 (owner ACME GROCER): not a line item to give it to: hobby",  # an owned type is not an owner
-        "edit 2 (line t1): not a line item to give it to: petrol",
-        "edit 3 (line t1): no such event: 2026-07-04_lake",
-        "split: not a line item to give it to: hobby",
-        "edit 6 (line t2): no such event: 2026-08-01_fair",  # removed in the same change set
+        "edit 1 (owner ACME GROCER): not a Line Item to give it to: hobby",  # an owned type is not an owner
+        "edit 2 (Transaction t1): not a Line Item to give it to: petrol",
+        "edit 3 (Transaction t1): no such event: 2026-07-04_lake",
+        "split: not a Line Item to give it to: hobby",
+        "edit 6 (Transaction t2): no such event: 2026-08-01_fair",  # removed in the same change set
     ):
         assert reason in why
     why = refused(

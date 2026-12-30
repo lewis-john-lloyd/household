@@ -1,17 +1,17 @@
-// The Lines tab's three views of one period, as the mockups drew them: A (the table by group, budget.ts's
-// budgetTable), B (the line items by kind: what is spoken for, then what floats) and C (a card per group).
+// The Lines tab's three views of one period, as the mockups drew them: A (the table by Group, budget.ts's
+// budgetTable), B (the line items by kind: what is spoken for, then what floats) and C (a card per Group).
 // B and C are drawn here from the same line items as A and open the same drawer.
 
 interface BudgetItem {
   name: string;
-  group: string; // the group's name, shown
+  group: string; // the Group's name, shown
   groupId: string; // its name in the ledger
   kind: string; // Recurring, Floating, Annual, Fixed, Mixed or Unplanned
   how: string; // how its budget is set, in a few words
   status: LineStatus | null;
   target: number;
   actual: number;
-  category: string; // the category whose drawer it opens, or "" for a loan's parts together
+  line_item: string; // the Line Item whose drawer it opens, or "" for a loan's parts together
   loan: string; // the loan whose parts it rolls up, or ""
   balance: number | null; // an annual line item's fund at the period's last month so far
   judged: Judged; // whether it is over, by its own measure (its year for a line set per year)
@@ -25,13 +25,13 @@ interface BudgetItemGroup {
 }
 
 var LAYOUTS: [string, string][] = [
-  ["group", "By group"],
+  ["group", "By Group"],
   ["kind", "By kind"],
   ["cards", "Cards"],
 ];
 
-// Every line item in the period, by group, as the three views show them. A loan's parts (its loan_split
-// setting's categories) are one item when two or more are in the period.
+// Every line item in the period, by Group, as the three views show them. A loan's parts (its loan_split
+// setting's Line Items) are one item when two or more are in the period.
 // The line items of a view, worked out once a draw: the head, the cards and the kind view all read them.
 var itemsCache: { v: BudgetView; gen: number; items: BudgetItemGroup[] } | null = null;
 var budgetDrawGen = 0; // counts the page's draws, so a change staged since is seen
@@ -44,18 +44,18 @@ function budgetItems(v: BudgetView): BudgetItemGroup[] {
 }
 
 function budgetItemsNow(v: BudgetView): BudgetItemGroup[] {
-  var loanOf = budget.data!.book.loans || {}; // category -> loan id, from compute
+  var loanOf = budget.data!.book.loans || {}; // Line Item -> loan id, from compute
   return v.groups.map(function (g) {
     var items: BudgetItem[] = [];
     var parts: Record<string, BudgetItem[]> = {};
     g.lines.forEach(function (l) {
-      var lines = linesFor(l.category).filter(function (x) {
+      var lines = linesFor(l.line_item).filter(function (x) {
         return x.in_force !== "ended";
       });
       var recurringRule = lines.length === 1 && lines[0].rule === "recurring";
       var how =
         lines.length > 1
-          ? lines.length + " budget lines"
+          ? lines.length + " budgets"
           : recurringRule && l.recurring.length
             ? countOf(l.recurring.length, "recurring charge", "recurring charges")
             : lines.length
@@ -67,7 +67,7 @@ function budgetItemsNow(v: BudgetView): BudgetItemGroup[] {
       if (!st && l.recipients.length && v.deductible)
         st = { text: money.format(v.deductible.given) + " deductible in " + v.deductible.year, tone: "" };
       var item: BudgetItem = {
-        name: lines.length === 1 ? pretty(lines[0].line) : pretty(l.category),
+        name: lines.length === 1 ? pretty(lines[0].line) : pretty(l.line_item),
         group: pretty(g.name),
         groupId: g.name,
         kind: kindOf(lines) || (l.target ? "Fixed" : "Unplanned"),
@@ -75,12 +75,12 @@ function budgetItemsNow(v: BudgetView): BudgetItemGroup[] {
         status: st,
         target: l.target,
         actual: l.actual,
-        category: l.category,
+        line_item: l.line_item,
         loan: "",
         balance: l.balance,
         judged: judgeLine(v, l, lines),
       };
-      var id = loanOf[l.category];
+      var id = loanOf[l.line_item];
       if (id) (parts[id] = parts[id] || []).push(item);
       else items.push(item);
     });
@@ -107,7 +107,7 @@ function budgetItemsNow(v: BudgetView): BudgetItemGroup[] {
             return t + x.actual;
           }, 0),
         ),
-        category: "",
+        line_item: "",
         loan: id,
         balance: null,
         judged: { actual: 0, target: 0, yearly: false, over: false }, // set below, from its parts' sums
@@ -127,7 +127,7 @@ function budgetItemsNow(v: BudgetView): BudgetItemGroup[] {
   });
 }
 
-// Open an item: a line item's drawer, or for a loan the table by group with its parts open.
+// Open an item: a line item's drawer, or for a loan the table by Group with its parts open.
 function openItem(item: BudgetItem, v: BudgetView) {
   if (item.loan) {
     budget.layout = "group";
@@ -138,8 +138,8 @@ function openItem(item: BudgetItem, v: BudgetView) {
     redrawKeeping("loan:" + item.loan);
     return;
   }
-  budget.open = { category: item.category };
-  openLine(item.category, v);
+  budget.open = { line_item: item.line_item };
+  openLine(item.line_item, v);
 }
 
 function itemRow(item: BudgetItem, v: BudgetView, middle: HTMLElement | null, sub: string) {
@@ -170,8 +170,8 @@ var KIND_PANELS: [string, string, string][] = [
   ["Floating", "Floating", "Budget from what these usually cost"],
   ["Annual", "Annual", "Set aside monthly, judged on the year"],
   ["Fixed", "Fixed", "A set amount each period"],
-  ["Mixed", "Mixed", "Budget lines of more than one kind"],
-  ["Unplanned", "Unplanned", "Spending with no budget line"],
+  ["Mixed", "Mixed", "Budgets of more than one kind"],
+  ["Unplanned", "Unplanned", "Spending with no budget"],
 ];
 
 function kindCards(groups: BudgetItemGroup[]) {
@@ -202,7 +202,7 @@ function kindCards(groups: BudgetItemGroup[]) {
         ),
       ),
     );
-    c.appendChild(el("span", countOf(items.length, "line item", "line items"), "a2-small"));
+    c.appendChild(el("span", countOf(items.length, "Line Item", "Line Items"), "a2-small"));
     cards.appendChild(c);
   });
   return cards;
@@ -234,7 +234,7 @@ function kindView(v: BudgetView) {
     panel.appendChild(head);
     items.forEach(function (x) {
       var middle: HTMLElement | null = null;
-      if (x.status && x.status.tone === "check") middle = statusTag(x.status, checkAction(x.status, x.category, v));
+      if (x.status && x.status.tone === "check") middle = statusTag(x.status, checkAction(x.status, x.line_item, v));
       else if (x.balance != null) {
         middle = statusTag(fundText(x.balance));
         if (x.status) middle.title = x.status.text;
@@ -247,7 +247,7 @@ function kindView(v: BudgetView) {
   return wrap;
 }
 
-// C: a card per group, each line item marked by its kind.
+// C: a card per Group, each line item marked by its kind.
 function cardsView(v: BudgetView) {
   var wrap = el("div", null, "group-cards");
   budgetItems(v).forEach(function (g) {
@@ -283,7 +283,7 @@ function cardsView(v: BudgetView) {
               : x.how,
       );
       if (x.status && x.status.tone === "check")
-        row.querySelector(".item-names")!.appendChild(statusTag(x.status, checkAction(x.status, x.category, v)));
+        row.querySelector(".item-names")!.appendChild(statusTag(x.status, checkAction(x.status, x.line_item, v)));
       var mark = kindMark(x.kind);
       mark.removeAttribute("aria-hidden");
       mark.title = x.kind;
@@ -297,7 +297,7 @@ function cardsView(v: BudgetView) {
 }
 
 // The views' switch, above the period's head.
-// The view shown: the one chosen, else the table by group, or on a phone the cards, since the table's numbers sit
+// The view shown: the one chosen, else the table by Group, or on a phone the cards, since the table's numbers sit
 // past the screen's edge there.
 function layoutNow() {
   return budget.layout || (window.matchMedia && window.matchMedia("(max-width: 600px)").matches ? "cards" : "group");

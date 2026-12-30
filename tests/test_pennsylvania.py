@@ -62,7 +62,7 @@ def stub(stub_id, pa, gross=5_000.0, gtl=10.0, medical=100.0, k401=500.0, fsa=20
         ("FSA Dependent", "pre_tax", fsa),
         ("PA State Income Tax", "tax", pa),
     ]
-    return [{**common, "line_item": a, "kind": k, "amount": v, "ytd_amount": v} for a, k, v in rows]
+    return [{**common, "stub_line": a, "kind": k, "amount": v, "ytd_amount": v} for a, k, v in rows]
 
 
 def test_withholding_taxes_401k_but_not_section_125_benefits():

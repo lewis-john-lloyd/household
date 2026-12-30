@@ -7,12 +7,12 @@ import pandas as pd
 from household import giving
 from household.parsers import changes
 
-CATEGORIES = pd.DataFrame(
-    [["gifts", "giving", "low"], ["food", "food", "high"]], columns=["category", "group", "priority"]
+LINE_ITEMS = pd.DataFrame(
+    [["gifts", "giving", "low"], ["food", "food", "high"]], columns=["line_item", "group", "priority"]
 )
 
 
-def line(txn_id, date, amount, payee, category, key="", splits=""):
+def line(txn_id, date, amount, payee, line_item, key="", splits=""):
     return {
         "txn_id": txn_id,
         "date": date,
@@ -20,7 +20,7 @@ def line(txn_id, date, amount, payee, category, key="", splits=""):
         "payee_raw": payee,
         "payee_text": payee,
         "key": key,
-        "category": category,
+        "line_item": line_item,
         "splits": splits,
     }
 
@@ -49,7 +49,7 @@ def decisions(*answers):
 
 def test_gifts_are_summed_per_month_and_recipient_with_the_latest_answer():
     said = decisions(("QUILL & INK", "reject", "2026-01-01"), ("QUILL & INK", "approve", "2026-02-01"))
-    out = giving.by_recipient(CATEGORIZED, CATEGORIES, said)
+    out = giving.by_recipient(CATEGORIZED, LINE_ITEMS, said)
     rows = out[["month", "key", "given", "gifts", "deductible"]].values.tolist()
     assert rows == [
         ["2025-12", "WILLOW ST", 60.0, 1, ""],
@@ -63,7 +63,7 @@ def test_gifts_are_summed_per_month_and_recipient_with_the_latest_answer():
 
 
 def test_no_giving_group_means_no_gifts():
-    out = giving.by_recipient(CATEGORIZED, CATEGORIES.assign(group="food"), None)
+    out = giving.by_recipient(CATEGORIZED, LINE_ITEMS.assign(group="food"), None)
     assert out.empty and list(out.columns) == giving.COLUMNS
 
 
@@ -111,12 +111,12 @@ def test_a_recipient_edit_must_say_yes_or_no():
 
 def test_a_gift_with_no_payee_is_kept_under_no_payee():
     blank = pd.DataFrame([line("t9", "2026-05-01", -20.0, "", "gifts")])
-    out = giving.by_recipient(blank, CATEGORIES, None)
+    out = giving.by_recipient(blank, LINE_ITEMS, None)
     assert out[["key", "name", "given"]].values.tolist() == [["", "No payee", 20.0]]
 
 
 def test_each_gift_line_names_its_recipient_so_the_views_can_list_a_recipients_gifts():
-    out = giving.gift_lines(CATEGORIZED, CATEGORIES)
+    out = giving.gift_lines(CATEGORIZED, LINE_ITEMS)
     assert list(out.columns) == giving.LINE_COLUMNS
     assert out.values.tolist() == [
         ["t6", "2025-12", "WILLOW ST", "gifts", ""],
@@ -127,9 +127,9 @@ def test_each_gift_line_names_its_recipient_so_the_views_can_list_a_recipients_g
     ]
     # a line with no merchant key gets the recipient its gifts are summed under, the same one by_recipient uses
     keyless = pd.DataFrame([line("t9", "2026-05-01", -20.0, "WILLOW ST FUND", "gifts")])
-    summed = giving.by_recipient(keyless, CATEGORIES, None)
-    assert giving.gift_lines(keyless, CATEGORIES)["key"].tolist() == summed["key"].tolist()
-    assert giving.gift_lines(pd.DataFrame(), CATEGORIES).empty
+    summed = giving.by_recipient(keyless, LINE_ITEMS, None)
+    assert giving.gift_lines(keyless, LINE_ITEMS)["key"].tolist() == summed["key"].tolist()
+    assert giving.gift_lines(pd.DataFrame(), LINE_ITEMS).empty
 
 
 def merged(*answers):
@@ -144,15 +144,15 @@ def merged(*answers):
 
 def test_two_keys_that_are_one_recipient_count_as_one_and_each_gift_keeps_its_own_key():
     same = merged(("WILLOW ST", "QUILL & INK", "approve", "2026-01-01"))
-    out = giving.by_recipient(CATEGORIZED, CATEGORIES, same)
+    out = giving.by_recipient(CATEGORIZED, LINE_ITEMS, same)
     march = out[out["month"] == "2026-03"][["key", "given", "gifts"]].values.tolist()
     assert march == [["QUILL & INK", 115.0, 3]]  # its own two gifts and WILLOW ST's one
-    lines = giving.gift_lines(CATEGORIZED, CATEGORIES, same)
+    lines = giving.gift_lines(CATEGORIZED, LINE_ITEMS, same)
     assert lines[lines["txn_id"] == "t3"][["key", "from_key"]].values.tolist() == [["QUILL & INK", "WILLOW ST"]]
     assert lines[lines["txn_id"] == "t1"][["key", "from_key"]].values.tolist() == [["QUILL & INK", ""]]
     # separated again (a blank same_as is a reject), it is on its own
     apart = merged(("WILLOW ST", "QUILL & INK", "approve", "2026-01-01"), ("WILLOW ST", "", "reject", "2026-02-01"))
-    assert "WILLOW ST" in set(giving.by_recipient(CATEGORIZED, CATEGORIES, apart)["key"])
+    assert "WILLOW ST" in set(giving.by_recipient(CATEGORIZED, LINE_ITEMS, apart)["key"])
     # a cycle merges nothing
     loop = merged(
         ("WILLOW ST", "QUILL & INK", "approve", "2026-01-01"), ("QUILL & INK", "WILLOW ST", "approve", "2026-01-02")

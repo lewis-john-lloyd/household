@@ -147,7 +147,7 @@ function accountForm(a: Row | null, done: () => void) {
       "p",
       a
         ? "Lower case letters, digits and _. A new name shows everywhere from the next run; the ledger's rows keep the id they were written with."
-        : "Lower case letters, digits and _: the name its lines carry everywhere.",
+        : "Lower case letters, digits and _: the name its Transactions carry everywhere.",
       "support",
     ),
   );
@@ -176,7 +176,11 @@ function accountForm(a: Row | null, done: () => void) {
   last4.inputMode = "numeric";
   last4.maxLength = 4;
   form.appendChild(
-    el("p", "The last four digits are how a card's lines and files are matched to it. Leave blank when it has none.", "support"),
+    el(
+      "p",
+      "The last four digits are how a card's Transactions and files are matched to it. Leave blank when it has none.",
+      "support",
+    ),
   );
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");

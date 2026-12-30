@@ -98,7 +98,7 @@ function drawPeople(body: HTMLElement) {
         ["Role", unrunMark(who, p.unrun)],
         ["Born", p.born ? born : "Not given"],
         ["Email", p.email || "Not given"],
-        ["Their own line items", p.lineItems.map(pretty).join(", ") || "None"],
+        ["Their own Line Items", p.lineItems.map(pretty).join(", ") || "None"],
       ]);
       var change = section(panel, "Change what is recorded");
       change.appendChild(memberForm(p, done));
@@ -132,14 +132,14 @@ function lineItemsPicker(chosen: string[], others: string[]) {
     });
     chips.hidden = !chosen.length;
   };
-  var pick = categoryChoice("", "Add a line item…");
+  var pick = lineItemChoice("", "Add a Line Item…");
   Array.prototype.slice.call(pick.options).forEach(function (o: HTMLOptionElement) {
     if (others.indexOf(o.value) >= 0) pick.removeChild(o);
   });
-  pick.setAttribute("aria-label", "Add a line item");
+  pick.setAttribute("aria-label", "Add a Line Item");
   setTimeout(function () {
     var typed = box.querySelector("input.pick-input"); // the box typeToChoose puts over the picker
-    if (typed) typed.setAttribute("aria-label", "Add a line item");
+    if (typed) typed.setAttribute("aria-label", "Add a Line Item");
   }, 0);
   pick.addEventListener("change", function () {
     if (pick.value && chosen.indexOf(pick.value) < 0) chosen.push(pick.value);
@@ -170,15 +170,15 @@ function memberForm(p: PersonAfter | null, done: () => void) {
   everyone.forEach(function (o) {
     if (!p || o.id !== p.id) taken = taken.concat(o.lineItems);
   });
-  // a group, not a label: a label around the chips would pass a tap on one chip's x to the first chip's
+  // a Group, not a label: a label around the chips would pass a tap on one chip's x to the first chip's
   var theirs = el("div", null, "field-group");
   theirs.setAttribute("role", "group");
-  theirs.setAttribute("aria-label", "Their own line items");
-  theirs.appendChild(el("span", "Their own line items"));
+  theirs.setAttribute("aria-label", "Their own Line Items");
+  theirs.appendChild(el("span", "Their own Line Items"));
   theirs.appendChild(lineItemsPicker(mine, taken));
   form.appendChild(theirs);
   form.appendChild(
-    el("p", "The line items that are this person's alone, so a line filed under one is known to be theirs.", "support"),
+    el("p", "The Line Items that are this person's alone, so a Transaction filed under one is known to be theirs.", "support"),
   );
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");

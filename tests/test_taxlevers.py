@@ -8,12 +8,12 @@ from test_projection import stubs_through, vest_stub
 
 FACTS = pd.DataFrame(columns=["year", "kind", "key", "person", "value", "source_doc"])
 SALES = pd.DataFrame(columns=["sale_date", "gain", "term"])
-CATEGORIES = pd.DataFrame({"category": ["gifts"], "group": ["giving"], "priority": [""]})
-TARGETS = pd.DataFrame({"month": ["2026-01", "2026-02"], "category": ["gifts", "gifts"], "target": [50, 50]})
+LINE_ITEMS = pd.DataFrame({"line_item": ["gifts"], "group": ["giving"], "priority": [""]})
+TARGETS = pd.DataFrame({"month": ["2026-01", "2026-02"], "line_item": ["gifts", "gifts"], "target": [50, 50]})
 
 
 def named(rows, income):
-    return [{**r, "line_item": income} if r["kind"] == "income" else r for r in rows]
+    return [{**r, "stub_line": income} if r["kind"] == "income" else r for r in rows]
 
 
 def year_of_stubs():
@@ -39,7 +39,7 @@ def overview(facts=FACTS, sales=SALES, had=None):
     flat, _ = projection.inputs_for(2026, stubs, sales, facts, {"stock_price": 0.0})
     paid = taxlevers.one_off(2026, stubs, withholding.backtest(stubs))
     plans = projection.elections(2026, stubs)
-    table = taxlevers.table(2026, i, flat, None, pos, paid, had or {}, TARGETS, CATEGORIES, plans)
+    table = taxlevers.table(2026, i, flat, None, pos, paid, had or {}, TARGETS, LINE_ITEMS, plans)
     return table.set_index("key"), i, flat, pos, paid
 
 
@@ -128,10 +128,10 @@ def test_status_counts_the_years_care_lines_no_one_has_marked_and_lists_their_me
     c = SimpleNamespace(log=lambda line: said.append(str(line)), things={})
     assert stage_compute._care_waiting(c, 2026, {"care_lines": lines}) == 3
     assert c.things["care_unmarked_lines"] == [
-        {"title": "PAGE TURNER", "detail": "2 lines, " + "$" + "90", "link": "merchant:PAGE TURNER"},
+        {"title": "PAGE TURNER", "detail": "2 Transactions, " + "$" + "90", "link": "merchant:PAGE TURNER"},
         {"title": "WILLOW ST", "detail": "$" + "10", "link": "txn:t6", "date": "2026-05-01"},
     ]
-    assert "3 of 2026's care lines" in said[-1] and "at 1 merchant: PAGE TURNER (2, 90)" in said[-1]
+    assert "3 of 2026's care Transactions" in said[-1] and "at 1 merchant: PAGE TURNER (2, 90)" in said[-1]
     assert stage_compute._care_waiting(c, 2026, {"care_lines": lines.iloc[2:3]}) == 0
     assert stage_compute._care_waiting(c, 2026, {}) == 0
     # the lines that wait are the same ones wherever they are asked for

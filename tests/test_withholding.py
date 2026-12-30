@@ -44,7 +44,7 @@ def stub(pay_date, stub_id, base, fit, gtl=0.0, start="2025-01-01", end="2025-01
     if gtl:
         rows.append(("Group Term Life", "income", gtl))
         rows[0] = ("Regular Pay", "income", base)
-    return [{**common, "line_item": a, "kind": k, "amount": v, "ytd_amount": 0} for a, k, v in rows]
+    return [{**common, "stub_line": a, "kind": k, "amount": v, "ytd_amount": 0} for a, k, v in rows]
 
 
 def test_backtest_explains_settings_flat_rates_and_flags_one_offs():

@@ -44,7 +44,7 @@ def line(i, date, payee, amount):
         "account_id": "card",
         "amount": amount,
         "payee_raw": payee,
-        "category": "",
+        "line_item": "",
         "note": "",
         "era": "ledger",
         "source": "ofx",
@@ -69,7 +69,7 @@ def test_an_audible_purchase_is_media_by_its_order_and_a_renewal_waits_for_nothi
 
 def test_a_purchase_its_order_itemizes_is_not_a_renewal_but_a_membership_is():
     def charge(i, date, amount, items=""):
-        return {**line(i, date, "Audible*X", amount), "key": "AUDIBLE", "category": "media", "items": items}
+        return {**line(i, date, "Audible*X", amount), "key": "AUDIBLE", "line_item": "media", "items": items}
 
     book = json.dumps([["media", "Paper Lanterns", 6.30, "x1"]])
     plan = json.dumps([["media", "Audible Premium Plus - 2 Credits", 21.00, "x2"]])

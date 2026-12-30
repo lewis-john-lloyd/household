@@ -10,14 +10,14 @@ DUPLICATE_WINDOW_DAYS = 3
 def effective_transactions(transactions, corrections=None):
     """Apply superseding corrections (latest recorded_at per txn_id and field wins).
 
-    A `split` correction divides a line among categories ("kids 20; hobby 15.50;
-    family", categorize.parse_split); a line's category and its split replace
+    A `split` correction divides a line among Line Items ("kids 20; hobby 15.50;
+    family", categorize.parse_split); a line's Line Item and its split replace
     each other, so whichever was recorded later stands, in the `split` column.
     An `owner` correction says who the line was for and an `event` correction tags it with an event
     (owners.py); a blank value takes either back. A `tax_eligible` correction (yes or no) says whether the
     line counts for taxes (taxuse.py), and blank takes that back too. A `type` correction says what the line
     was (linetypes.py), kept in own_type until the types are settled.
-    answered_at is when the category or split that stands was recorded ("" for a line no one answered), so
+    answered_at is when the Line Item or split that stands was recorded ("" for a line no one answered), so
     an answer for the line's whole merchant given later can replace it (categorize.merchant_sweeps).
     A `void` correction with value TRUE removes the transaction, which is how a
     confirmed duplicate leaves the books without deleting a ledger row; a later
@@ -32,12 +32,12 @@ def effective_transactions(transactions, corrections=None):
         latest = (
             corrections.sort_values("recorded_at", kind="stable").groupby(["txn_id", "field"], as_index=False).last()
         )
-        either = latest["field"].isin(("category", "split"))
+        either = latest["field"].isin(("line_item", "split"))
         later = latest[either].sort_values("recorded_at", kind="stable").groupby("txn_id").tail(1)
         latest = pd.concat([latest[~either], later])
         said = later[later["value"].astype(str).str.strip() != ""].set_index("txn_id")["recorded_at"].astype(str)
         df["answered_at"] = df["txn_id"].map(said).fillna("")
-        for field in ("category", "split", "one_off", "note", "owner", "event", "tax_eligible", "type"):
+        for field in ("line_item", "split", "one_off", "note", "owner", "event", "tax_eligible", "type"):
             patch = latest[latest["field"] == field].set_index("txn_id")["value"]
             mask = df["txn_id"].isin(patch.index)
             df.loc[mask, "own_type" if field == "type" else field] = df.loc[mask, "txn_id"].map(patch)
@@ -48,7 +48,7 @@ def effective_transactions(transactions, corrections=None):
 
 def latest(df, keys):
     """The last row per key, in sheet order: a later row for the same thing supersedes an earlier one
-    (a category regrouped, an alias pointed elsewhere)."""
+    (a Line Item regrouped, an alias pointed elsewhere)."""
     if df is None or df.empty:
         return df
     key = df[keys].astype(str).apply(lambda c: c.str.strip())
@@ -59,20 +59,20 @@ TRANSFER = "transfer"
 
 
 def mark_transfers(transactions, ids):
-    """Give paired transfer lines the category "transfer", unless a person already categorized them."""
+    """Give paired transfer lines the Line Item "transfer", unless a person already categorized them."""
     df = transactions.copy()
-    hit = df["txn_id"].isin(ids) & (df["category"].astype(str).str.strip() == "")
-    df.loc[hit, "category"] = TRANSFER
+    hit = df["txn_id"].isin(ids) & (df["line_item"].astype(str).str.strip() == "")
+    df.loc[hit, "line_item"] = TRANSFER
     return df
 
 
 def apply_aliases(transactions, aliases):
-    """Rename old categories to the categories they now count as (category_aliases)."""
+    """Rename old Line Items to the Line Items they now count as (line_item_aliases)."""
     df = transactions.copy()
     if aliases is None or aliases.empty:
         return df
-    names = dict(zip(aliases["alias"].astype(str).str.strip(), aliases["category"].astype(str).str.strip()))
-    df["category"] = df["category"].map(lambda c: names.get(str(c).strip(), c))
+    names = dict(zip(aliases["alias"].astype(str).str.strip(), aliases["line_item"].astype(str).str.strip()))
+    df["line_item"] = df["line_item"].map(lambda c: names.get(str(c).strip(), c))
     return df
 
 
@@ -113,20 +113,20 @@ def possible_duplicates(transactions, dismissed=(), window_days=DUPLICATE_WINDOW
 
 
 def monthly_actuals(transactions):
-    """Spend per category per month. Spend is positive for outflows."""
+    """Spend per Line Item per month. Spend is positive for outflows."""
     df = transactions.copy()
     df["amount"] = pd.to_numeric(df["amount"])
     df["month"] = df["date"].astype(str).str[:7]
-    out = df.groupby(["month", "category"], as_index=False).agg(
+    out = df.groupby(["month", "line_item"], as_index=False).agg(
         spend=("amount", lambda s: round(-s.sum(), 2)), txn_count=("amount", "size")
     )
-    return out.sort_values(["month", "category"]).reset_index(drop=True)
+    return out.sort_values(["month", "line_item"]).reset_index(drop=True)
 
 
 def daily_actuals(transactions, leave_out=()):
-    """Spend per category per day (positive for outflows), without the categories in leave_out, and the part
+    """Spend per Line Item per day (positive for outflows), without the Line Items in leave_out, and the part
     of it from lines marked one-off (one_off), which the spending chart can leave out."""
-    df = transactions[~transactions["category"].astype(str).str.strip().isin(set(leave_out))].copy()
+    df = transactions[~transactions["line_item"].astype(str).str.strip().isin(set(leave_out))].copy()
     df["amount"] = pd.to_numeric(df["amount"])
     df["date"] = df["date"].astype(str).str[:10]
     marked = (
@@ -135,22 +135,22 @@ def daily_actuals(transactions, leave_out=()):
         else pd.Series(False, index=df.index)
     )
     df["once"] = df["amount"].where(marked, 0.0)
-    out = df.groupby(["date", "category"], as_index=False).agg(
+    out = df.groupby(["date", "line_item"], as_index=False).agg(
         spend=("amount", lambda s: round(-s.sum(), 2)), one_off=("once", lambda s: round(-s.sum(), 2))
     )
-    return out[out["spend"] != 0].sort_values(["date", "category"]).reset_index(drop=True)
+    return out[out["spend"] != 0].sort_values(["date", "line_item"]).reset_index(drop=True)
 
 
 def daily_types(transactions, leave_out=()):
-    """Spending whose type is not its line item, per day: spend that sits under category in daily_actuals and
+    """Spending whose type is not its line item, per day: spend that sits under Line Item in daily_actuals and
     is of type (owners.py), so a view by type takes it off the one and adds it to the other. Lines whose type
     is their line item are left out, which is most of them."""
-    columns = ["date", "category", "type", "spend", "one_off"]
+    columns = ["date", "line_item", "type", "spend", "one_off"]
     if "type" not in transactions or transactions.empty:
         return pd.DataFrame(columns=columns)
     df = transactions.copy()
-    df["category"], df["type"] = df["category"].astype(str).str.strip(), df["type"].astype(str).str.strip()
-    df = df[(df["type"] != "") & (df["type"] != df["category"]) & ~df["category"].isin(set(leave_out))]
+    df["line_item"], df["type"] = df["line_item"].astype(str).str.strip(), df["type"].astype(str).str.strip()
+    df = df[(df["type"] != "") & (df["type"] != df["line_item"]) & ~df["line_item"].isin(set(leave_out))]
     if df.empty:
         return pd.DataFrame(columns=columns)
     df["amount"] = pd.to_numeric(df["amount"])
@@ -161,7 +161,7 @@ def daily_types(transactions, leave_out=()):
         else pd.Series(False, index=df.index)
     )
     df["once"] = df["amount"].where(marked, 0.0)
-    out = df.groupby(["date", "category", "type"], as_index=False).agg(
+    out = df.groupby(["date", "line_item", "type"], as_index=False).agg(
         spend=("amount", lambda s: round(-s.sum(), 2)), one_off=("once", lambda s: round(-s.sum(), 2))
     )
     return out[out["spend"] != 0].sort_values(columns[:3]).reset_index(drop=True)[columns]
@@ -176,30 +176,30 @@ def legacy_rows(transactions):
     The check asks whether ingest copied the old books faithfully, so it reads
     legacy rows as they were ingested: no corrections, no aliases, and nothing
     from a bank download (downloads reach past where the old books stopped).
-    A legacy row the old books never categorized is in no category row of the
+    A legacy row the old books never categorized is in no Line Item row of the
     old rollup, so it is in none of its totals either; it is left out and
     returned separately, to be categorized in review like any other.
     """
     legacy = transactions[transactions["era"] == "legacy"]
-    blank = legacy["category"].astype(str).str.strip() == ""
+    blank = legacy["line_item"].astype(str).str.strip() == ""
     return legacy[~blank], legacy[blank]
 
 
 def compare_to_legacy(computed, legacy_rollup, tolerance=0.005):
     """Join computed monthly spend to the legacy rollup; returns rows with legacy, computed, diff.
 
-    Monthly totals (all transactions, uncategorized included) are compared as category TOTAL.
+    Monthly totals (all transactions, uncategorized included) are compared as Line Item TOTAL.
     """
     totals = (
         computed.groupby("month", as_index=False)["spend"]
         .sum()
-        .assign(category=TOTAL, spend=lambda d: d["spend"].round(2))
+        .assign(line_item=TOTAL, spend=lambda d: d["spend"].round(2))
     )
     left = legacy_rollup.rename(columns={"spend": "legacy"})
-    right = pd.concat([computed[["month", "category", "spend"]], totals[["month", "category", "spend"]]]).rename(
+    right = pd.concat([computed[["month", "line_item", "spend"]], totals[["month", "line_item", "spend"]]]).rename(
         columns={"spend": "computed"}
     )
-    joined = left.merge(right, on=["month", "category"], how="outer").fillna(0.0)
+    joined = left.merge(right, on=["month", "line_item"], how="outer").fillna(0.0)
     joined["diff"] = (joined["computed"] - joined["legacy"]).round(2)
     joined["match"] = joined["diff"].abs() < tolerance
-    return joined.sort_values(["month", "category"]).reset_index(drop=True)
+    return joined.sort_values(["month", "line_item"]).reset_index(drop=True)

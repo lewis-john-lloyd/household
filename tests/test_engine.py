@@ -86,7 +86,7 @@ def test_ingest_then_compute_then_rerun(session):
     assert computed["mismatches"] == 0 and computed["possible_duplicates"] == 0
     assert computed["tax_check_mismatches"] == 0
     assert computed["withholding_unexplained"] == 0  # the synthetic stub is from 2001: no tables
-    assert set(computed["categories"]) == {"since", "decided", "waiting", "open_lines"}  # for the status page
+    assert set(computed["line_items"]) == {"since", "decided", "waiting", "open_lines"}  # for the status page
 
     actuals = explore.monthly_actuals(session, session.root)
     assert actuals["spend"].dtype == float and len(actuals) == computed["rows"]
@@ -114,7 +114,7 @@ def test_progress_is_logged_line_by_line(session):
 def test_review_reads_answers_and_rewrites_the_queue(session):
     engine.ingest_legacy_year(session, session.root, "legacy-key", 2001, run_id="run-1")
     ledger = session.sheets.files["ledger"]
-    ledger.worksheet("categories").append_rows([["food", "food", "high"], ["household", "household", "medium"]])
+    ledger.worksheet("line_items").append_rows([["food", "food", "high"], ["household", "household", "medium"]])
     ledger.worksheet("transactions").append_rows(
         [
             ["b1", "2025-08-01", "card", -12.5, "QUILL & INK", "", "FALSE", "", "ofx", "ledger", "", "t"],
@@ -139,7 +139,7 @@ def test_review_reads_answers_and_rewrites_the_queue(session):
 def test_review_asks_who_an_owned_line_was_for_and_compute_files_it_there(session):
     engine.ingest_legacy_year(session, session.root, "legacy-key", 2001, run_id="run-1")
     ledger = session.sheets.files["ledger"]
-    ledger.worksheet("categories").append_rows([["hobby", "fun", ""], ["kids", "family", ""], ["food", "living", ""]])
+    ledger.worksheet("line_items").append_rows([["hobby", "fun", ""], ["kids", "family", ""], ["food", "living", ""]])
     ledger.worksheet("parameters").append_rows(
         [["", "household", "owned_types", "hobby", "t"], ["", "household", "owned_from", "2026-01-01", "t"]]
     )
@@ -170,7 +170,7 @@ def test_review_asks_who_an_owned_line_was_for_and_compute_files_it_there(sessio
         session, session.root, "legacy-key", legacy_year=2001, run_id="run-1b", log=lines.append
     )
     assert (waiting["review_unowned_lines"], waiting["review_open_lines"]) == (2, 0)
-    assert any("2 lines of an owned type wait to be told who they were for (2 hobby)" in line for line in lines)
+    assert any("2 Transactions of an owned type wait to be told who they were for (2 hobby)" in line for line in lines)
 
     tab = ledger.worksheet("review").rows
     tab[1][tab[0].index("answer")] = "kids"
@@ -188,12 +188,12 @@ def test_review_asks_who_an_owned_line_was_for_and_compute_files_it_there(sessio
         return sheets.read_table(book, schema.table(schema.REPORTS, name))
 
     filed = report("categorized").set_index("txn_id")
-    assert filed.loc[["b1", "b2", "b3"], ["category", "type", "owner_by", "event"]].values.tolist() == [
+    assert filed.loc[["b1", "b2", "b3"], ["line_item", "type", "owner_by", "event"]].values.tolist() == [
         ["kids", "hobby", "merchant", ""],
         ["kids", "hobby", "merchant", "lake"],
         ["food", "food", "", ""],
     ]
-    assert report("daily_types")[["date", "category", "type", "spend"]].values.tolist() == [
+    assert report("daily_types")[["date", "line_item", "type", "spend"]].values.tolist() == [
         ["2026-02-01", "kids", "hobby", 30],
         ["2026-02-03", "kids", "hobby", 20],
     ]
@@ -201,15 +201,15 @@ def test_review_asks_who_an_owned_line_was_for_and_compute_files_it_there(sessio
     assert events[["event_id", "name", "lines", "total", "by_type", "by_line_item"]].values.tolist() == [
         ["lake", "Lake", 1, 20, '{"hobby": 20.0}', '{"kids": 20.0}']
     ]
-    uses = report("editor_categories").set_index("category")["use"]
+    uses = report("editor_line_items").set_index("line_item")["use"]
     assert (uses["hobby"], uses["kids"]) == ("owned", "")
     flows = report("flows")
     out = flows[(flows["period"] == "2026-02") & (flows["source"] == "accounts")].set_index(["level", "target"])[
         "amount"
     ]
-    assert (out[("category", "kids")], out[("type", "hobby")]) == (50, 50)
-    assert ("type", "kids") not in out.index and ("category", "hobby") not in out.index
-    assert any("1 events, 1 lines tagged" in line for line in lines)
+    assert (out[("line_item", "kids")], out[("type", "hobby")]) == (50, 50)
+    assert ("type", "kids") not in out.index and ("line_item", "hobby") not in out.index
+    assert any("1 events, 1 Transactions tagged" in line for line in lines)
     known = report("merchants").set_index("key")
     assert known.loc["QUILL & INK", ["answer", "filed", "owner", "lines", "total", "by_hand"]].tolist() == [
         "",
@@ -225,13 +225,13 @@ def test_review_asks_who_an_owned_line_was_for_and_compute_files_it_there(sessio
         ["sam", "child", "2001-02-03", "kids, media"],
     ]
     assert any("people: 2 in the household, 1 of them adults" in line for line in lines)
-    assert any("people: Sam's line item media is not a category" in line for line in lines)
+    assert any("people: Sam's Line Item media is not a Line Item" in line for line in lines)
 
 
 def test_answers_written_before_the_review_tab_failed_to_rewrite_are_not_written_twice(session, monkeypatch):
     engine.ingest_legacy_year(session, session.root, "legacy-key", 2001, run_id="run-1")
     ledger = session.sheets.files["ledger"]
-    ledger.worksheet("categories").append_rows([["food", "food", "high"], ["household", "household", "medium"]])
+    ledger.worksheet("line_items").append_rows([["food", "food", "high"], ["household", "household", "medium"]])
     ledger.worksheet("transactions").append_rows(
         [["b1", "2025-08-01", "card", -12.5, "QUILL & INK", "", "FALSE", "", "ofx", "ledger", "", "t"]]
     )
@@ -390,8 +390,8 @@ def test_the_lines_kept_for_the_status_page_are_exactly_the_lines_printed(sessio
 def test_a_change_set_from_the_views_reaches_the_ledger_and_the_editor_tables(session):
     import json
 
-    seed = "category,group,priority\nfood,living,high\nkids,family,high\n"
-    session._drive.add("categories.csv", session.box, "text/csv", seed.encode())
+    seed = "line_item,group,priority\nfood,living,high\nkids,family,high\n"
+    session._drive.add("line_items.csv", session.box, "text/csv", seed.encode())
     engine.ingest_inbox(session, session.root, run_id="run-1", log=None)
     edits = session._drive.folder("web_edits", session.box)
     change = {
@@ -405,14 +405,14 @@ def test_a_change_set_from_the_views_reaches_the_ledger_and_the_editor_tables(se
                 "line": "groceries",
                 "effective": "2026-01-01",
                 "rule": "fixed",
-                "category": "food",
+                "line_item": "food",
                 "amount": "50",
                 "per": "weekly",
                 "was": None,
             },
             {
-                "kind": "category",
-                "category": "food",
+                "kind": "line_item",
+                "line_item": "food",
                 "group": "groceries",
                 "priority": "high",
                 "was": {"group": "living", "priority": "high", "counts_as": "", "offered": "", "retired": ""},
@@ -431,7 +431,7 @@ def test_a_change_set_from_the_views_reaches_the_ledger_and_the_editor_tables(se
     read = lambda name: sheets.read_table(reports, schema.table(schema.REPORTS, name))
     line = read("editor_budget_lines").iloc[0]
     assert (line["line"], line["in_words"], line["in_force"]) == ("groceries", "50.00 a week", "yes")
-    assert read("editor_categories").set_index("category").at["food", "group"] == "groceries"
+    assert read("editor_line_items").set_index("line_item").at["food", "group"] == "groceries"
     settings_now = read("editor_parameters")
     assert settings_now[settings_now["value"] != ""][["key", "value"]].values.tolist() == [
         ["transfer_account", "checking"]
@@ -616,7 +616,7 @@ def test_the_review_is_rebuilt_only_when_something_it_rests_on_changed(session):
 
     engine.ingest_legacy_year(session, session.root, "legacy-key", 2001, run_id="run-1")
     ledger = session.sheets.files["ledger"]
-    ledger.worksheet("categories").append_rows([["food", "food", "high"], ["household", "household", "medium"]])
+    ledger.worksheet("line_items").append_rows([["food", "food", "high"], ["household", "household", "medium"]])
     ledger.worksheet("transactions").append_rows(
         [["b1", "2025-08-01", "card", -12.5, "QUILL & INK", "", "FALSE", "", "ofx", "ledger", "", "t"]]
     )
@@ -627,7 +627,7 @@ def test_the_review_is_rebuilt_only_when_something_it_rests_on_changed(session):
     second = engine.review(session, session.root, log=said.append)
     assert second == {"answered": 0, "unusable": 0, "questions": 1, "open_lines": 1, "kept": True}
     assert CALLS["clear"] == CALLS["update"] == 0  # the tab was left as it is
-    assert "nothing its questions rest on has changed" in said[-1] and "1 questions open (1 lines)" in said[-1]
+    assert "nothing its questions rest on has changed" in said[-1] and "1 questions open (1 Transactions)" in said[-1]
 
     ledger.worksheet("transactions").append_rows(
         [["b2", "2025-09-01", "card", -14.0, "PAGE TURNER BOOKS", "", "FALSE", "", "ofx", "ledger", "", "t"]]
@@ -668,7 +668,7 @@ def test_compute_says_where_its_time_went(session):
         drop(session, name, mime)
     engine.ingest_inbox(session, session.root, run_id="run-1", log=None)
     result = engine.compute_all(session, session.root, run_id="run-2", log=None)
-    assert {"read the ledger", "books and categories", "categories", "budget", "retirement"} <= set(result["seconds"])
+    assert {"read the ledger", "books and Line Items", "line items", "budget", "retirement"} <= set(result["seconds"])
     assert "equity" not in result["seconds"]  # a part of lots, counted there
     assert result["sheets_calls"] <= 15
 
@@ -701,7 +701,7 @@ def test_the_retirement_simulation_is_kept_while_nothing_it_rests_on_changes(ses
     monkeypatch.setattr(
         stage_compute.retirement, "budget_table", lambda given, year: pd.DataFrame(columns=columns("budget"))
     )
-    books = {"parameters": params(), "accounts": pd.DataFrame(), "categories": pd.DataFrame()}
+    books = {"parameters": params(), "accounts": pd.DataFrame(), "line_items": pd.DataFrame()}
 
     def compute(run_id):
         said = []

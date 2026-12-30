@@ -67,7 +67,7 @@ def line(i, date, payee, amount):
         "account_id": "card",
         "amount": amount,
         "payee_raw": payee,
-        "category": "",
+        "line_item": "",
         "note": "",
         "era": "ledger",
         "source": "ofx",
@@ -90,7 +90,7 @@ def test_an_apple_charge_is_named_by_its_orders_items_and_no_longer_waits():
     }
     assert found["coverage"]["apple"] == ("2026-02-08", "2026-03-02")
     # inside the receipts' dates, a charge with no receipt is categorized like any other line, not kept waiting
-    waits = categorize.categorize(lines.assign(category=""), pd.DataFrame(), pd.DataFrame(), explanations=found)
+    waits = categorize.categorize(lines.assign(line_item=""), pd.DataFrame(), pd.DataFrame(), explanations=found)
     assert "waiting" not in set(waits.loc[waits["txn_id"].isin(["t1", "t2"]), "status"])
 
 
@@ -115,7 +115,7 @@ def test_an_apple_charge_is_asked_about_as_apple_and_its_app_not_the_item():
     )
     found = explain.explain(lines, items=items)
     assert found["payee"]["t4"] == "Apple One"
-    df = categorize.categorize(lines.assign(category=""), pd.DataFrame(), pd.DataFrame(), explanations=found)
+    df = categorize.categorize(lines.assign(line_item=""), pd.DataFrame(), pd.DataFrame(), explanations=found)
     assert df.set_index("txn_id")["key"].to_dict() == {
         "t1": "APPLE TV",
         "t2": "APPLE LANTERN NOTES",

@@ -1,7 +1,7 @@
 """What the views' editors need, as Reports tables compute rebuilds every run.
 
 The views read only Reports, so compute publishes the settings in force (the last row per budget line,
-payee rule, category, alias and household parameter), the review queue, and for each budget line what it
+payee rule, Line Item, alias and household parameter), the review queue, and for each budget line what it
 means now: the rule in words, this month's target and the last twelve months' spending. An edit made
 in the views sends back the fields of the row it replaces (a change set's `was`, parsers/changes.py),
 so these tables carry each row's fields exactly as the ledger holds them.
@@ -70,7 +70,7 @@ def in_words(row):
 
 def budget_lines(rules, targets, actuals, month):
     """One row per budget line: its row in force (or its end), in words, this month's target, the
-    last twelve months' spending in its category, and its scheduled amounts from this month on."""
+    last twelve months' spending in its Line Item, and its scheduled amounts from this month on."""
     columns = _columns("editor_budget_lines")
     if rules is None or rules.empty:
         return pd.DataFrame(columns=columns)
@@ -86,18 +86,18 @@ def budget_lines(rules, targets, actuals, month):
         states = rows[rows["rule"] != "scheduled"]
         ahead = rows[(rows["rule"] == "scheduled") & (rows["month"] >= month)]
         row = (states if len(states) else rows).iloc[-1].to_dict()
-        category = str(row.get("category", "")).strip()
+        line_item = str(row.get("line_item", "")).strip()
         if row["rule"] == "end" and len(states) > 1:
-            category = str(states.iloc[-2]["category"]).strip()  # what it paid for before it ended
+            line_item = str(states.iloc[-2]["line_item"]).strip()  # what it paid for before it ended
         out.append(
             {c: row.get(c, "") for c in schema.table(schema.LEDGER, "budget_rules").columns}
             | {
                 "in_force": "scheduled only" if not len(states) else ("ended" if row["rule"] == "end" else "yes"),
                 "in_words": in_words(row) if len(states) else "scheduled amounts only",
                 "this_month": round(float(now.get(line, 0.0)), 2),
-                "last_12_months": round(sum(float(spend.get((category, m), 0.0)) for m in window), 2),
+                "last_12_months": round(sum(float(spend.get((line_item, m), 0.0)) for m in window), 2),
                 "scheduled": "; ".join(f"{d} {_money(a)}" for d, a in zip(ahead["effective"], ahead["amount"])),
-                "spends_from": category,
+                "spends_from": line_item,
             }
         )
     return pd.DataFrame(out, columns=columns)
@@ -125,10 +125,10 @@ def in_force(df, keys, name):
     return compute.latest(df, keys).reindex(columns=columns, fill_value="")
 
 
-def categories(cats, params, decided=None, aliases=None):
-    """Each category in force, with the loan whose payment splits into it (mortgage.split_settings), so the
+def line_items(cats, params, decided=None, aliases=None):
+    """Each Line Item in force, with the loan whose payment splits into it (mortgage.split_settings), so the
     views can show a loan's parts together without reading the setting themselves."""
-    out = in_force(cats, ["category"], "editor_categories")
+    out = in_force(cats, ["line_item"], "editor_line_items")
     loan_of = {c: loan for loan, parts in mortgage.split_settings(params).items() for c, _ in parts}
     household = settings.household(params)
     cfg, first = owners.settings(household), owners.names(household.get(owners.OWNERS))
@@ -137,10 +137,10 @@ def categories(cats, params, decided=None, aliases=None):
     )  # noqa: E731
     if not len(out):
         return out
-    names = [str(c).strip() for c in out["category"]]
-    kinds = {k.lower(): v.lower() for k, v in decisions.approved_notes(decided, "category_type").items()}
+    names = [str(c).strip() for c in out["line_item"]]
+    kinds = {k.lower(): v.lower() for k, v in decisions.approved_notes(decided, "line_item_type").items()}
     same = (
-        dict(zip(aliases["alias"].astype(str).str.strip(), aliases["category"].astype(str).str.strip()))
+        dict(zip(aliases["alias"].astype(str).str.strip(), aliases["line_item"].astype(str).str.strip()))
         if aliases is not None and len(aliases)
         else {}
     )
@@ -148,7 +148,7 @@ def categories(cats, params, decided=None, aliases=None):
         loan=[loan_of.get(c, "") for c in names],
         use=[use(c) for c in names],
         type=[kinds.get(c, "") for c in names],  # what its lines usually are (linetypes.py)
-        same_as=[same.get(c, "") for c in names],  # the category it counts under now, when renamed or merged
+        same_as=[same.get(c, "") for c in names],  # the Line Item it counts under now, when renamed or merged
     )
 
 
@@ -160,7 +160,7 @@ def payee_rules(rules):
         return pd.DataFrame(columns=columns)
     r = rules.sort_values("effective", kind="stable")
     out = compute.latest(r, ["pattern"]).reindex(columns=columns, fill_value="")
-    stopped = (out["category"].astype(str).str.strip() == "") & (out["ask"].astype(str).str.upper() != "TRUE")
+    stopped = (out["line_item"].astype(str).str.strip() == "") & (out["ask"].astype(str).str.upper() != "TRUE")
     out["status"] = stopped.map({True: "stopped", False: "in force"})
     return out.sort_values("pattern").reset_index(drop=True)
 
@@ -288,8 +288,8 @@ def publish(books, review, rules, targets, actuals, month):
         "editor_budget_lines": budget_lines(rules, targets, actuals, month),
         "editor_scheduled": scheduled(rules),
         "editor_payee_rules": payee_rules(books["rules"]),
-        "editor_categories": categories(
-            books["categories"], books["parameters"], books.get("decisions"), books.get("aliases")
+        "editor_line_items": line_items(
+            books["line_items"], books["parameters"], books.get("decisions"), books.get("aliases")
         ),
         "editor_aliases": in_force(books["aliases"], ["alias"], "editor_aliases"),
         "editor_parameters": parameters(books["parameters"]),

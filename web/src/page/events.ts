@@ -67,7 +67,7 @@ function drawEvents(body: HTMLElement) {
         ", " +
         cents.format(e.total) +
         ", " +
-        (e.lines === 1 ? "1 line" : e.lines.toLocaleString("en-US") + " lines") +
+        (e.lines === 1 ? "1 Transaction" : e.lines.toLocaleString("en-US") + " Transactions") +
         eventPending(e)
       );
     },
@@ -78,10 +78,10 @@ function drawEvents(body: HTMLElement) {
       return changeNote(eventTarget(e.id));
     },
     empty:
-      "Choose an event to see what it cost, or add one. Tag its lines on a line's own page, or many at once in " +
-      "Search's bulk edit, where a line item and an event can be set together.",
+      "Choose an event to see what it cost, or add one. Tag its Transactions on a Transaction's own page, or many at once in " +
+      "Search's bulk edit, where a Line Item and an event can be set together.",
     none:
-      "No events yet. Add one (a trip, a tournament, a party), then tag its lines in Search: find them, open Bulk " +
+      "No events yet. Add one (a trip, a tournament, a party), then tag its Transactions in Search: find them, open Bulk " +
       "edit and choose the event.",
     add: [
       {
@@ -97,19 +97,19 @@ function drawEvents(body: HTMLElement) {
       facts(panel, [
         ["Happens", eventSpan(e) + (e.ends ? ", " + eventDays(e.date, e.ends) + " days" : "")],
         ["Cost", total],
-        ["Lines", e.lines.toLocaleString("en-US") + eventPending(e)],
+        ["Transactions", e.lines.toLocaleString("en-US") + eventPending(e)],
       ]);
       if (e.tagged || e.untagged)
         panel.appendChild(
           el(
             "p",
-            "The cost is as of the last run: lines tagged or untagged since are counted once the changes are saved and the engine has run.",
+            "The cost is as of the last run: Transactions tagged or untagged since are counted once the changes are saved and the engine has run.",
             "support",
           ),
         );
       panel.appendChild(
         button(
-          "Find its lines in Search",
+          "Find its Transactions in Search",
           function () {
             searchState.query = { text: {}, direction: "any", recurring: "any", oneOff: "any", split: "any", status: "any" };
             searchState.query.text.event = "^" + searchEscape(e.id) + "$";
@@ -126,8 +126,8 @@ function drawEvents(body: HTMLElement) {
       var change = section(
         panel,
         "Change or remove it",
-        "Its first day places it in a year. Lines dated in or near its days are offered it first when tagging; " +
-          "a line paid long before or after is tagged with it all the same.",
+        "Its first day places it in a year. Transactions dated in or near its days are offered it first when tagging; " +
+          "a Transaction paid long before or after is tagged with it all the same.",
       );
       change.appendChild(eventForm(e, done));
       // changing or removing an event is rare: its form is behind its heading, as on every list's card

@@ -134,7 +134,7 @@ def vest(pay_date, stub_id, amount=2_000.0):
         ("Gross", "memo", amount, amount),
         ("FIT Taxable Wages", "memo", amount, amount),
     ]
-    return [{**common, "line_item": a, "kind": k, "amount": v, "ytd_amount": y} for a, k, v, y in items]
+    return [{**common, "stub_line": a, "kind": k, "amount": v, "ytd_amount": y} for a, k, v, y in items]
 
 
 def test_the_vests_left_this_year_come_from_the_schedule_in_place_of_the_monthly_guess():

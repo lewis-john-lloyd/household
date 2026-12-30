@@ -17,7 +17,7 @@ def stub(n, pay_date, start, lines, person="alex", employer="Acme Widgets"):
             "person": person,
             "employer": employer,
             "stub_id": f"{employer}{n}",
-            "line_item": name,
+            "stub_line": name,
             "kind": "income",
             "amount": amount,
             "ytd_amount": 0,

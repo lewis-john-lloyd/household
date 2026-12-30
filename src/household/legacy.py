@@ -42,7 +42,8 @@ def parse_money(value):
 
 
 def parse_data_rows(rows):
-    """Rows of a `YYYY-data` tab (header first) to a DataFrame of date, category, payee_raw, cost, note."""
+    """Rows of a `YYYY-data` tab (header first) to a DataFrame of date, line_item, payee_raw, cost, note. The old
+    workbook's own header calls the column `category`."""
     header = [h.strip().lower() for h in rows[0]]
     idx = {name: header.index(name) for name in ("category", "date", "transaction", "cost")}
     note_idx = header.index("notes") if "notes" in header else None
@@ -55,19 +56,19 @@ def parse_data_rows(rows):
         records.append(
             {
                 "date": parse_date(row[idx["date"]]),
-                "category": category,
+                "line_item": category,
                 "payee_raw": str(row[idx["transaction"]]).strip(),
                 "cost": round(parse_money(row[idx["cost"]]), 2),
                 "note": str(row[note_idx]).strip() if note_idx is not None else "",
             }
         )
-    return pd.DataFrame(records, columns=["date", "category", "payee_raw", "cost", "note"])
+    return pd.DataFrame(records, columns=["date", "line_item", "payee_raw", "cost", "note"])
 
 
 def parse_rollup_rows(rows):
-    """Rows of a `YYYY` rollup tab to long form: month (YYYY-MM), category, spend.
+    """Rows of a `YYYY` rollup tab to long form: month (YYYY-MM), line_item, spend.
 
-    The rollup's `sum` row is the monthly total; it is returned as category TOTAL.
+    The rollup's `sum` row is the monthly total; it is returned as line_item TOTAL.
     """
     starts = rows[0][1:]
     months = [parse_date(v).strftime("%Y-%m") if str(v).strip() else None for v in starts]
@@ -81,5 +82,5 @@ def parse_rollup_rows(rows):
         for month, cell in zip(months, row[1:]):
             if month is None:
                 continue
-            records.append({"month": month, "category": category, "spend": round(parse_money(cell), 2)})
-    return pd.DataFrame(records, columns=["month", "category", "spend"])
+            records.append({"month": month, "line_item": category, "spend": round(parse_money(cell), 2)})
+    return pd.DataFrame(records, columns=["month", "line_item", "spend"])

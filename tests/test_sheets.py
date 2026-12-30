@@ -107,6 +107,13 @@ class FakeSpreadsheet:
                 raise ValueError(f"no sheet {a['sheetId']}")
         for a in appends:
             by_id[a["sheetId"]].rows += [[_value(c) for c in row["values"]] for row in a["rows"]]
+        for request in body["requests"]:  # a tab given a new title is found under it from then on
+            props = request.get("updateSheetProperties", {}).get("properties", {})
+            if "title" in props and props.get("sheetId") in by_id:
+                ws = by_id[props["sheetId"]]
+                del self.tabs[ws.title]
+                ws.title = props["title"]
+                self.tabs[ws.title] = ws
         for request in body["requests"]:  # a tab made smaller loses the rows and columns past its new size
             props = request.get("updateSheetProperties", {}).get("properties", {})
             grid = props.get("gridProperties", {})
@@ -168,6 +175,81 @@ def test_ensure_tables_is_idempotent_and_never_touches_data():
     ledger.tabs["transactions"].rows.append(["id1"] + [""] * (len(TXNS.columns) - 1))
     assert sheets.ensure_tables(ledger, schema.LEDGER) == []
     assert len(ledger.tabs["transactions"].rows) == 2
+
+
+def _before_the_renaming():
+    """A ledger as 0.81 left it: the tabs and headers that have other names now, each with a row."""
+    ledger = FakeSpreadsheet(sheets.LEDGER_TITLE)
+    sheets.ensure_tables(ledger, schema.LEDGER)
+    for old, new in schema.RENAMED_TABLES.items():
+        ws = ledger.tabs.pop(new)
+        ws.title = old
+        ledger.tabs[old] = ws
+    for new, columns in schema.RENAMED_COLUMNS.items():
+        ws = ledger.tabs.get(new) or ledger.tabs[{n: o for o, n in schema.RENAMED_TABLES.items()}[new]]
+        back = {n: o for o, n in columns.items()}
+        ws.rows[0] = [back.get(h, h) for h in ws.rows[0]]
+        ws.rows.append([f"{h} of a row" for h in ws.rows[0]])
+    return ledger
+
+
+def test_a_ledger_from_before_the_renaming_takes_the_names_of_now_and_keeps_every_row():
+    ledger = _before_the_renaming()
+    assert ledger.tabs["categories"].rows[0][0] == "category"
+    stub_row = list(ledger.tabs["paystubs"].rows[1])
+    said = sheets.rename_to_schema(ledger)
+    # the tabs have their names of now, and the old ones are gone
+    assert set(schema.RENAMED_TABLES.values()) <= set(ledger.tabs)
+    assert not set(schema.RENAMED_TABLES) & set(ledger.tabs)
+    for t in schema.LEDGER:
+        assert tuple(ledger.tabs[t.name].rows[0]) == t.columns, t.name  # every header is the schema's
+    # a row is as it was: only the names over it changed
+    assert ledger.tabs["line_items"].rows[1][0] == "category of a row"
+    assert ledger.tabs["paystubs"].rows[1] == stub_row
+    assert "the tab categories is now line_items" in said
+    assert "in transactions, the column category is now line_item" in said
+    assert "in paystubs, the column line_item is now stub_line" in said
+    assert sheets.ensure_tables(ledger, schema.LEDGER) == []  # nothing to make, nothing refused
+    # a second time there is nothing to do, and nothing is written
+    wrote = (CALLS["values_batch_update"], len(ledger.batch_updates))
+    assert sheets.rename_to_schema(ledger) == []
+    assert (CALLS["values_batch_update"], len(ledger.batch_updates)) == wrote
+
+
+def test_a_ledger_holding_both_the_old_tab_and_the_new_is_refused_and_reports_is_left_alone():
+    ledger = _before_the_renaming()
+    ledger.add_worksheet("line_items", 0, 0)
+    with pytest.raises(sheets.SchemaMismatch, match="both categories and line_items are tabs"):
+        sheets.rename_to_schema(ledger)
+    assert "categories" in ledger.tabs  # refused before anything was renamed
+    reports = FakeSpreadsheet(sheets.REPORTS_TITLE)
+    reports.add_worksheet("categories", 0, 0)
+    assert sheets.rename_to_schema(reports) == [] and "categories" in reports.tabs
+
+
+def test_a_row_from_before_a_word_changed_reads_as_the_word_of_now():
+    """The ledger's rows are never rewritten, so a correction recorded under the old word for a Line Item still
+    holds that word: read_table gives the word of now (schema.OLD_WORDS), and the tab keeps what it held."""
+    ledger = FakeSpreadsheet(sheets.LEDGER_TITLE)
+    sheets.ensure_tables(ledger, schema.LEDGER)
+    fixes = schema.table(schema.LEDGER, "txn_corrections")
+    said = schema.table(schema.LEDGER, "proposal_decisions")
+    old = "category"  # the word from before
+    ledger.tabs["txn_corrections"].rows += [
+        ["t1", old, "food", "1", "", ""],
+        ["t2", "note", old, "2", "", ""],  # the word as a value of another column is left alone
+        ["t3", "line_item", "misc", "3", "", ""],
+    ]
+    width = len(said.columns)
+    at = {c: i for i, c in enumerate(said.columns)}
+    for key, kind in (("ACME", old), ("food", old + "_type"), ("ACME", "owner")):
+        row = [""] * width
+        row[at["proposal_key"]], row[at["kind"]] = key, kind
+        ledger.tabs["proposal_decisions"].rows.append(row)
+    assert sheets.read_table(ledger, fixes)["field"].tolist() == ["line_item", "note", "line_item"]
+    assert sheets.read_table(ledger, fixes)["value"].tolist() == ["food", old, "misc"]
+    assert sheets.read_table(ledger, said)["kind"].tolist() == ["line_item", "line_item_type", "owner"]
+    assert ledger.tabs["txn_corrections"].rows[1][1] == old  # the tab itself is untouched
 
 
 def test_header_drift_is_an_error():

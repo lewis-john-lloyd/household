@@ -47,8 +47,8 @@ function orderKeys(value: string): string[] {
 /** A merchant as the edits in hand leave it (merchants.py): how its lines are decided and what was said of it. */
 interface MerchantAfter {
   key: string;
-  answer: string; // every (one category for every line), ask (each line asked about) or "" (nothing standing)
-  category: string; // the one category, or an asked merchant's guess
+  answer: string; // every (one Line Item for every line), ask (each line asked about) or "" (nothing standing)
+  line_item: string; // the one Line Item, or an asked merchant's guess
   filed: string; // what most of its lines are, as of the last run
   owner: string; // who its lines of an owned type are for, when that was said
   lines: number;
@@ -80,7 +80,7 @@ function merchantsAfter(rows: Row[], edits: EditInHand[]): MerchantAfter[] {
   const blank = (key: string): MerchantAfter => ({
     key,
     answer: "",
-    category: "",
+    line_item: "",
     filed: "",
     owner: "",
     lines: 0,
@@ -104,7 +104,7 @@ function merchantsAfter(rows: Row[], edits: EditInHand[]): MerchantAfter[] {
     out[r.key] = {
       ...blank(r.key),
       answer: r.answer || "",
-      category: r.category || "",
+      line_item: r.line_item || "",
       filed: r.filed || "",
       owner: r.owner || "",
       lines: Number(r.lines) || 0,
@@ -131,11 +131,11 @@ function merchantsAfter(rows: Row[], edits: EditInHand[]): MerchantAfter[] {
     if (edit.kind === "merchant") {
       const m = at(key);
       m.answer = edit.answer === "none" ? "" : edit.answer;
-      if (edit.answer !== "ask" || edit.category) m.category = edit.category || "";
+      if (edit.answer !== "ask" || edit.line_item) m.line_item = edit.line_item || "";
       if (edit.sweep === "TRUE") m.byHand = 0;
     } else if (edit.kind === "payee") {
       const m = at(key);
-      m.category = edit.category;
+      m.line_item = edit.line_item;
       if (m.answer !== "ask") m.answer = "every";
     } else if (edit.kind === "owner") at(key).owner = (edit.owner || "").toLowerCase();
     else if (edit.kind === "tax_eligible") at(key).taxEligible = edit.eligible || "";
@@ -562,7 +562,7 @@ function homeTestsAfter(tests: HomeTest[], kinds: HomeTestKind[], edits: EditInH
 interface MedicalAfter {
   page: MedicalPage;
   lines: Record<string, Unrun>; // by transaction: the lines an edit in hand changed
-  gone: Record<string, string>; // by transaction: the category a line moves to, out of the medical ones
+  gone: Record<string, string>; // by transaction: the Line Item a line moves to, out of the medical ones
   unrun: Unrun; // whether any figure rests on an edit in hand
 }
 
@@ -612,7 +612,7 @@ function medicalAfter(page: MedicalPage, edits: EditInHand[]): MedicalAfter {
     (e) =>
       e.edit.kind === "medical_line" ||
       e.edit.kind === "medical_document" ||
-      (e.edit.kind === "line" && e.edit.field === "category" && page.categories.length > 0) ||
+      (e.edit.kind === "line" && e.edit.field === "line_item" && page.line_items.length > 0) ||
       (e.edit.kind === "parameter" && (e.edit.key === "hsa_established" || e.edit.key === "out_of_pocket_max")),
   );
   if (!mine.length) return { page, lines: {}, gone: {}, unrun: "" };
@@ -633,9 +633,9 @@ function medicalAfter(page: MedicalPage, edits: EditInHand[]): MedicalAfter {
     if (!l) continue;
     marks[l.txn] = unrunWith(marks[l.txn] || "", saved);
     if (e.kind === "line") {
-      // moved to a category that is not medical, the line leaves; moved among them, it stays as it is
+      // moved to a Line Item that is not medical, the line leaves; moved among them, it stays as it is
       const to = String(e.value).trim().toLowerCase();
-      if (page.categories.indexOf(to) < 0) gone[l.txn] = to;
+      if (page.line_items.indexOf(to) < 0) gone[l.txn] = to;
       else delete gone[l.txn];
       continue;
     }
@@ -667,15 +667,15 @@ function medicalAfter(page: MedicalPage, edits: EditInHand[]): MedicalAfter {
     mineY.oopPaid = y.oopPaid;
     mineY.oopMax = y.year === page.year ? oopMax : y.oopMax;
   });
-  let oopLeft = 0; // this year's payments that leave the categories the plan's maximum counts
+  let oopLeft = 0; // this year's payments that leave the Line Items the plan's maximum counts
   lines.forEach((l) => {
     const when = AFTER_DAY.test(l.serviceDate) ? l.serviceDate : l.date;
     l.year = when.slice(0, 4);
     l.documented = medicalDocumented(l.papers, l.insurance);
     l.stands = medicalStand(l.status, when, l.documented, established, page.deducted);
     if (gone[l.txn] !== undefined) {
-      const counted = l.category.split(", ").some((c) => page.oopCategories.indexOf(c) >= 0);
-      if (counted && l.date.slice(0, 4) === page.year && page.oopCategories.indexOf(gone[l.txn]) < 0) oopLeft += l.paid;
+      const counted = l.line_item.split(", ").some((c) => page.oopLineItems.indexOf(c) >= 0);
+      if (counted && l.date.slice(0, 4) === page.year && page.oopLineItems.indexOf(gone[l.txn]) < 0) oopLeft += l.paid;
       return;
     }
     const y = yearOf(l.year);

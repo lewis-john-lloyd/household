@@ -162,7 +162,7 @@ function fetchKept<K extends keyof ServerCalls>(name: K, args: Parameters<Server
 }
 
 /**
- * done(Search's page): every line, the categories, the charges and the events, made in the page from the lines'
+ * done(Search's page): every line, the Line Items, the charges and the events, made in the page from the lines'
  * tables (read now, if they are not here yet) and made once. The server has no reader for it: its answer was the
  * largest the views sent, and the tables it is made from answer everything else about lines too.
  */

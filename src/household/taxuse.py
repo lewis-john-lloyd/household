@@ -1,11 +1,11 @@
-"""What a line is for, to the tax return: which household categories feed which figure, and the lines a person
+"""What a line is for, to the tax return: which household Line Items feed which figure, and the lines a person
 marked tax eligible.
 
-The household's own categories are named in settings, one per use (names separated by commas):
+The household's own Line Items are named in settings, one per use (names separated by commas):
 tax_care_categories (else dcfsa_categories), tax_mortgage_interest_categories, tax_property_tax_categories and
 tax_interest_categories. A line's use is the use its type belongs to.
 
-For some uses the category is not enough: care counts only when it let the adults work. So a line can be
+For some uses the Line Item is not enough: care counts only when it let the adults work. So a line can be
 marked tax eligible, yes or no, the first that answers:
 
   1. the person's answer for the line       txn_corrections field tax_eligible
@@ -35,7 +35,7 @@ def _names(text):
 
 
 def uses(household):
-    """{use: its categories} from the household's settings ({key: value})."""
+    """{use: its line_items} from the household's settings ({key: value})."""
     household = household or {}
     out = {use: _names(household.get(SETTINGS[use])) for use in USES}
     out[CARE] = out[CARE] or _names(household.get("dcfsa_categories"))
@@ -63,9 +63,11 @@ def apply(categorized, decided, household):
     """The lines with tax_use (the use their type belongs to, or ""), tax_eligible (the answer in force for a
     line of a use that is asked about) and tax_eligible_by (you or merchant)."""
     out = categorized.copy()
-    by_category = {c: use for use, names in uses(household).items() for c in names}
-    what = out["type"] if "type" in out else out["category"]
-    out["tax_use"] = [by_category.get(str(t), "") or by_category.get(str(c), "") for t, c in zip(what, out["category"])]
+    by_line_item = {c: use for use, names in uses(household).items() for c in names}
+    what = out["type"] if "type" in out else out["line_item"]
+    out["tax_use"] = [
+        by_line_item.get(str(t), "") or by_line_item.get(str(c), "") for t, c in zip(what, out["line_item"])
+    ]
     own = out["tax_eligible"].astype(str).str.strip().str.lower() if "tax_eligible" in out else ""
     out["tax_eligible"], out["tax_eligible_by"] = "", ""
     asked = out["tax_use"].isin(ASKED)

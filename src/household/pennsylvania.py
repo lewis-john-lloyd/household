@@ -13,7 +13,7 @@ deduction or exemptions:
 
 A part-year resident reports the income of the resident period (and any
 Pennsylvania-source income after), given as inputs. Withholding is the flat rate
-on Pennsylvania compensation: gross pay less group-term life and Section 125
+on Pennsylvania compensation: gross pay less Group-term life and Section 125
 benefits (health premiums, flexible spending, HSA), with 401(k) deferrals still
 included.
 
@@ -92,13 +92,13 @@ def _is_deferral(name):
 
 
 def stub_compensation(rows):
-    """Pennsylvania compensation on one stub: gross less group-term life and Section 125 items,
+    """Pennsylvania compensation on one stub: gross less Group-term life and Section 125 items,
     plus the per-item Section 125 amounts (for naming a one-off)."""
     amount = pd.to_numeric(rows["amount"], errors="coerce").fillna(0.0)
-    gross = amount[(rows["kind"] == "memo") & (rows["line_item"] == "Gross")].sum()
-    gtl = amount[(rows["kind"] == "income") & rows["line_item"].map(withholding._is_group_term_life)].sum()
+    gross = amount[(rows["kind"] == "memo") & (rows["stub_line"] == "Gross")].sum()
+    gtl = amount[(rows["kind"] == "income") & rows["stub_line"].map(withholding._is_group_term_life)].sum()
     pre = rows["kind"] == "pre_tax"
-    excluded = amount[pre & ~rows["line_item"].map(_is_deferral)].groupby(rows["line_item"]).sum()
+    excluded = amount[pre & ~rows["stub_line"].map(_is_deferral)].groupby(rows["stub_line"]).sum()
     excluded = excluded[excluded != 0]
     return round(gross - gtl - excluded.sum(), 2), excluded.to_dict()
 
@@ -119,7 +119,7 @@ def backtest(paystubs):
     ]
     if paystubs.empty:
         return pd.DataFrame(columns=cols)
-    pa = paystubs[(paystubs["kind"] == "tax") & paystubs["line_item"].isin(PA_LINES)]
+    pa = paystubs[(paystubs["kind"] == "tax") & paystubs["stub_line"].isin(PA_LINES)]
     if pa.empty:
         return pd.DataFrame(columns=cols)
     amounts = pd.to_numeric(pa["amount"], errors="coerce").fillna(0.0)

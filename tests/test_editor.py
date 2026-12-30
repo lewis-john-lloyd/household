@@ -10,7 +10,7 @@ def table(name, *records):
 
 
 def actuals(*rows):
-    return pd.DataFrame(list(rows), columns=["month", "category", "spend"])
+    return pd.DataFrame(list(rows), columns=["month", "line_item", "spend"])
 
 
 def test_each_budget_line_is_its_row_in_force_in_words_with_this_month_and_a_year_of_spending():
@@ -19,7 +19,7 @@ def test_each_budget_line_is_its_row_in_force_in_words_with_this_month_and_a_yea
         {
             "line": "groceries",
             "effective": "2025-01-01",
-            "category": "food",
+            "line_item": "food",
             "rule": "fixed",
             "amount": "500",
             "per": "monthly",
@@ -27,14 +27,14 @@ def test_each_budget_line_is_its_row_in_force_in_words_with_this_month_and_a_yea
         {
             "line": "groceries",
             "effective": "2026-01-01",
-            "category": "food",
+            "line_item": "food",
             "rule": "fixed",
             "amount": "600",
             "per": "monthly",
         },
-        {"line": "books", "effective": "2025-01-01", "category": "media", "rule": "lookback", "amount": "20"},
+        {"line": "books", "effective": "2025-01-01", "line_item": "media", "rule": "lookback", "amount": "20"},
         {"line": "books", "effective": "2026-01-01", "rule": "end"},
-        {"line": "camp", "effective": "2026-06-01", "category": "kids", "rule": "scheduled", "amount": "90"},
+        {"line": "camp", "effective": "2026-06-01", "line_item": "kids", "rule": "scheduled", "amount": "90"},
     )
     spent = actuals(
         ("2025-12", "food", 70.0), ("2025-02", "food", 30.0), ("2024-12", "food", 999.0), ("2025-11", "media", 12.0)
@@ -61,9 +61,9 @@ def test_rules_in_words():
 def test_settings_in_force_are_the_last_row_per_key():
     rules = table(
         "payee_rules",
-        {"pattern": "ACME", "category": "food", "effective": "2025-01-01"},
-        {"pattern": "ACME", "category": "", "effective": "2026-01-01"},
-        {"pattern": "^CHECK", "category": "", "effective": "2025-01-01", "ask": "TRUE"},
+        {"pattern": "ACME", "line_item": "food", "effective": "2025-01-01"},
+        {"pattern": "ACME", "line_item": "", "effective": "2026-01-01"},
+        {"pattern": "^CHECK", "line_item": "", "effective": "2025-01-01", "ask": "TRUE"},
     )
     out = editor.payee_rules(rules).set_index("pattern")
     assert out.at["ACME", "status"] == "stopped" and out.at["^CHECK", "status"] == "in force"
@@ -84,8 +84,8 @@ def test_settings_in_force_are_the_last_row_per_key():
 def test_no_settings_yet_publishes_empty_tables_with_their_columns():
     books = {
         "rules": table("payee_rules"),
-        "categories": table("categories"),
-        "aliases": table("category_aliases"),
+        "line_items": table("line_items"),
+        "aliases": table("line_item_aliases"),
         "parameters": table("parameters"),
     }
     out = editor.publish(
@@ -98,10 +98,10 @@ def test_no_settings_yet_publishes_empty_tables_with_their_columns():
 def test_each_scheduled_amount_in_force_is_published_once_per_line_and_date():
     rules = pd.DataFrame(
         [
-            {"line": "camp", "effective": "2026-06-01", "category": "kids", "rule": "scheduled", "amount": "90"},
-            {"line": "camp ", "effective": "2026-06-01", "category": "kids", "rule": "scheduled", "amount": "0"},
-            {"line": "camp", "effective": "2026-07-01", "category": "kids", "rule": "scheduled", "amount": "40"},
-            {"line": "groceries", "effective": "2026-01-01", "category": "food", "rule": "fixed", "amount": "500"},
+            {"line": "camp", "effective": "2026-06-01", "line_item": "kids", "rule": "scheduled", "amount": "90"},
+            {"line": "camp ", "effective": "2026-06-01", "line_item": "kids", "rule": "scheduled", "amount": "0"},
+            {"line": "camp", "effective": "2026-07-01", "line_item": "kids", "rule": "scheduled", "amount": "40"},
+            {"line": "groceries", "effective": "2026-01-01", "line_item": "food", "rule": "fixed", "amount": "500"},
         ]
     )
     out = editor.scheduled(rules)
@@ -112,9 +112,9 @@ def test_each_scheduled_amount_in_force_is_published_once_per_line_and_date():
     assert list(out.columns) == [c for c in schema.table(schema.REPORTS, "editor_scheduled").columns if c != "run_id"]
 
 
-def test_each_category_names_the_loan_whose_payment_splits_into_it():
+def test_each_line_item_names_the_loan_whose_payment_splits_into_it():
     cats = pd.DataFrame(
-        [{"category": c, "group": "home", "priority": "high"} for c in ("interest", "principal", "hobby")]
+        [{"line_item": c, "group": "home", "priority": "high"} for c in ("interest", "principal", "hobby")]
     )
     params = pd.DataFrame(
         [
@@ -126,13 +126,13 @@ def test_each_category_names_the_loan_whose_payment_splits_into_it():
             }
         ]
     )
-    out = editor.categories(cats, params)
-    assert dict(zip(out["category"], out["loan"])) == {
+    out = editor.line_items(cats, params)
+    assert dict(zip(out["line_item"], out["loan"])) == {
         "hobby": "acme_loan",
         "interest": "acme_loan",
         "principal": "acme_loan",
     }
-    assert set(editor.categories(cats, None)["loan"]) == {""}
+    assert set(editor.line_items(cats, None)["loan"]) == {""}
 
 
 def test_a_settings_history_is_every_value_it_has_had_in_order_with_its_day():

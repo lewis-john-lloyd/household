@@ -19,7 +19,7 @@ FSA money left from last year is worth one every week from January 1 until it is
 passes.
 
 FSA balances: what was elected (the plan year's deductions on the pay stubs) less what came back
-(reimbursement deposits from the administrator, fsa_payee_pattern, in the categories each account pays,
+(reimbursement deposits from the administrator, fsa_payee_pattern, in the Line Items each account pays,
 lpfsa_categories and dcfsa_categories). A deposit between January 1 and last year's claim deadline pays
 last year's money first, since last year's is the money with a deadline; a note "fsa 2026" on the
 transaction puts it in that plan year instead.
@@ -56,7 +56,7 @@ NO_INSTITUTION = "Institution not set"
 MISSED = "Emailed receipts that stopped coming"
 ROUTED = COLUMNS + ["to", "routing"]
 FSA_COLUMNS = ["year", "account", "elected", "reimbursed", "left", "claim_deadline"]
-ACCOUNTS = {  # account: (its name, the pay stub line matcher, its categories setting, its deadline setting, its
+ACCOUNTS = {  # account: (its name, the pay stub line matcher, its Line Items setting, its deadline setting, its
     # plan in the elections report)
     "lpfsa": (
         "Limited-purpose FSA",
@@ -78,7 +78,7 @@ GROUPS = {  # the email's sections, in order
     "fsa": "Claim FSA reimbursements",
     "tax": "Change before the year's last paychecks",
     "download": "Download into the inbox",
-    "emailed": "Categorize lines no emailed receipt came for",
+    "emailed": "Categorize Transactions no emailed receipt came for",
     "receipts": "Check emailed receipts",
     "review": "Answer in Review",
     "subscriptions": "Recurring charges that changed price",
@@ -86,7 +86,7 @@ GROUPS = {  # the email's sections, in order
     "medical": "Attach medical papers",
     "home_tests": "Home tests",
 }
-SECTIONS = {  # each group's section of the email, the sections in order
+SECTIONS = {  # each Group's section of the email, the sections in order
     "tax": "Taxes and benefits",
     "fsa": "Taxes and benefits",
     "download": "Books upkeep",
@@ -127,7 +127,7 @@ def _rate(rate):
 
 
 def _lines(n):
-    return f"{n} line" if n == 1 else f"{n} lines"
+    return f"{n} Transaction" if n == 1 else f"{n} Transactions"
 
 
 def _money(x):
@@ -198,7 +198,7 @@ def elected(stubs, matcher, year, today):
         return 0.0
     rows = stubs[
         (stubs["kind"] == "pre_tax")
-        & stubs["line_item"].astype(str).map(matcher)
+        & stubs["stub_line"].astype(str).map(matcher)
         & (stubs["pay_date"].astype(str).str[:4] == str(year))
     ].copy()
     if rows.empty:
@@ -220,7 +220,7 @@ def fsa_balances(stubs, categorized, params, today, elections=None):
     years = sorted({int(y) for y in stubs["pay_date"].astype(str).str[:4]}) if stubs is not None and len(stubs) else []
     pattern = settings.value(params, "fsa_payee_pattern")
     out = []
-    for account, (_, matcher, categories_key, deadline_key, plan) in ACCOUNTS.items():
+    for account, (_, matcher, line_items_key, deadline_key, plan) in ACCOUNTS.items():
         chosen = {y: elected(stubs, matcher, y, today) for y in years}
         if elections is not None and len(elections) and today.year in chosen:
             mine = elections[(elections["plan"] == plan) & (elections["year"].astype(str) == str(today.year))]
@@ -230,13 +230,13 @@ def fsa_balances(stubs, categorized, params, today, elections=None):
         if not chosen:
             continue
         paid = {y: 0.0 for y in chosen}
-        categories = settings.names(params, categories_key)
-        if pattern and categories and categorized is not None and len(categorized):
+        line_items = settings.names(params, line_items_key)
+        if pattern and line_items and categorized is not None and len(categorized):
             c = categorized
             deposits = c[
                 c["payee_raw"].astype(str).str.contains(pattern, case=False, regex=True)
                 & (pd.to_numeric(c["amount"], errors="coerce") > 0)
-                & c["category"].astype(str).str.lower().isin(categories)
+                & c["line_item"].astype(str).str.lower().isin(line_items)
             ].sort_values("date", kind="stable")
             for d in deposits.to_dict("records"):
                 amount, day = float(d["amount"]), _day(d["date"])
@@ -496,7 +496,7 @@ def build(
                 search = _view(
                     params, "edit", "search", find=(("status", "waiting"), ("decidedBy", f"waiting for {r['source']}"))
                 )
-                line("emailed", emailed_key, called, "no line has waited long for its emails", search)
+                line("emailed", emailed_key, called, "no Transaction has waited long for its emails", search)
                 count = int(float(r.get("waiting_lines") or 0))
                 since = _day(r.get("waiting_since", ""))
                 shown = since + timedelta(days=coverage_checks.WAITED) if since else None
@@ -506,7 +506,7 @@ def build(
                         called,
                         f"{_lines(count)} {'has' if count == 1 else 'have'} waited since {since:%B} {since.day}, "
                         f"{since.year} for an emailed receipt, which the receipt exporter brings by itself; "
-                        f"give {'it' if count == 1 else 'them'} a category in Search if none is coming",
+                        f"give {'it' if count == 1 else 'them'} a Line Item in Search if none is coming",
                         shown,
                         link=search,
                         key=emailed_key,
@@ -653,7 +653,7 @@ def build(
             )
     line("budget", "budget_checks", "Budgets to check", "no budget well above usual", _view(params, "budget"))
     if checks is not None and len(checks):
-        # a budget pushed up by one big line (budget_checks.py); price changes are their own group above
+        # a budget pushed up by one big line (budget_checks.py); price changes are their own Group above
         for r in checks[checks["kind"] == "target_high"].to_dict("records"):
             add(
                 "budget",
@@ -667,8 +667,8 @@ def build(
     line(
         "medical",
         "medical_papers",
-        "Medical lines missing papers",
-        "every recent medical line has its papers",
+        "Medical Transactions missing papers",
+        "every recent medical Transaction has its papers",
         _view(params, "taxes", "medical"),
     )
     missing = medical.missing_papers(medical_lines, today.isoformat())
@@ -681,7 +681,7 @@ def build(
             _day(oldest) + timedelta(days=medical.PAPERS_AFTER_DAYS),
             link=_view(params, "taxes", "medical"),
             key="medical_papers",
-            name="Medical lines missing papers",
+            name="Medical Transactions missing papers",
         )
     line(
         "home_tests",

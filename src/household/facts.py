@@ -30,6 +30,7 @@ COUNTS = {
     "mortgage_interest": "tax_mortgage_interest_categories",
     "property_tax": "tax_property_tax_categories",
     "interest": "tax_interest_categories",
+    "tuition": "tax_tuition_line_items",
 }
 OFFERED, RETIRED, TYPES, ASKING = "owners", "retired_categories", "types", "owned_types"
 CONVERTS = "after_tax_401k_converts_to_roth"

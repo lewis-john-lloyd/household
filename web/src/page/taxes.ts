@@ -473,6 +473,14 @@ function drawTaxes() {
     drawMedical(body);
     return;
   }
+  if (taxView === "giving") {
+    drawGiving(body);
+    return;
+  }
+  if (taxView === "education") {
+    drawEducation(body, (taxes && taxes.education) || []);
+    return;
+  }
   if (!taxes!.years.length) {
     empty(body, "No projection yet: the next compute with this year's pay stubs fills this page in.");
     return;

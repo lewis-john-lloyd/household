@@ -77,6 +77,24 @@ def test_full_year_return_uses_wisconsin_income_and_federal_fallbacks():
     assert "wi1npr_38" not in r
 
 
+def test_college_savings_come_off_wisconsin_income_and_what_is_added_back_goes_on():
+    i = {
+        **{k: v for k, v in PART_YEAR.items() if k not in ("wi_income", "wi_itemized_interest", "wi_property_tax")},
+        "wi_subtractions": 10_000,
+    }
+    plain = wisconsin.wisconsin_return(i, 2026)
+    r = wisconsin.wisconsin_return({**i, "wi_college_savings": 5_000, "wi_college_addback": 1_000}, 2026)
+    assert r["wi_income"] == plain["wi_income"] - 5_000 + 1_000
+    assert (r["wi_college_savings"], r["wi_college_addback"]) == (5_000, 1_000)
+    assert "wi_college_savings" not in plain  # a return with neither says nothing of them
+    # the subtraction cannot take Wisconsin income below zero
+    low = wisconsin.wisconsin_return({"federal_agi": 3_000, "wi_college_savings": 5_000}, 2026)
+    assert low["wi_income"] == 0
+    # a part-year return prorates it, which is not worked out: it is left alone
+    part = wisconsin.wisconsin_return({**PART_YEAR, "wi_college_savings": 5_000}, 2026)
+    assert part["wi_income"] == wisconsin.wisconsin_return(PART_YEAR, 2026)["wi_income"]
+
+
 def test_return_check_includes_wisconsin_lines():
     rows = [
         ("input", "wages", "a", 120_000),

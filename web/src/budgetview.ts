@@ -193,6 +193,36 @@ function quickPicks(period: string): string[] {
  * and the other period's over as many days from its start; otherwise both are whole. Recurring charges sit
  * under their Line Item with what they spent in each.
  */
+/** How much the budget sends to each account over some months: every budget's target in those months, added up
+ * by the account its budget is paid from (accounts: {budget: account}). A budget that names no account is under
+ * "". The most first; each amount to the cent. */
+function sendToAccounts(
+  lineTargets: { month: string; line: string; target: number }[],
+  accounts: Record<string, string>,
+  from: string,
+  through: string,
+): { account: string; amount: number; budgets: number }[] {
+  var sums: Record<string, { amount: number; lines: Record<string, boolean> }> = {};
+  lineTargets.forEach(function (t) {
+    if (t.month < from || t.month > through || !t.target) return;
+    var account = accounts[t.line] || "";
+    var at = sums[account] || (sums[account] = { amount: 0, lines: {} });
+    at.amount += t.target;
+    at.lines[t.line] = true;
+  });
+  return Object.keys(sums)
+    .map(function (account) {
+      return {
+        account: account,
+        amount: Math.round(sums[account].amount * 100) / 100,
+        budgets: Object.keys(sums[account].lines).length,
+      };
+    })
+    .sort(function (a, b) {
+      return b.amount - a.amount || (a.account < b.account ? -1 : 1);
+    });
+}
+
 function budgetView(book: BudgetBook, period: string, compare: string, sameWeeks: boolean, today: string): BudgetView {
   const [from, end] = periodDays(period);
   const [compareFrom, compareEnd] = periodDays(compare);
@@ -441,6 +471,9 @@ function chargeCadence(dates: string[]): string | null {
 // and what has a budget, and a Group is a set of Line Items. The same words in lower case are ordinary nouns (a
 // line on a pay stub, a line of a tax return). test/terms.test.ts holds the pages to it.
 const TERMS = ["Transaction", "Line Item", "Group"];
+
+// How a Line Item made without a name starts (stage_compute.NEEDS_NAME): it says "Needs a name" until it is given one.
+const NEEDS_NAME = "needs_name";
 
 /** A label as it reads in the middle of a sentence: lower case, but a defined term keeps its capitals. */
 function midSentence(label: string): string {

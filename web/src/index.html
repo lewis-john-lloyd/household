@@ -683,6 +683,21 @@
       .election-detail ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
       .spend-bar { margin-bottom: 12px; }
       .spend-oneoff { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
+      .add-up-by { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; }
+      table.bv .tag.needs-name { margin-left: 0; }
+      form.split-line-item label.check { flex-direction: row; align-items: center; gap: 8px; flex-basis: 100%; }
+      .split-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
+      .split-row input { flex: 1 1 12em; }
+      table.bv.giving, table.bv.education { margin-top: 8px; }
+      .card.send-to { margin: 16px 0; border-radius: 16px; padding: 18px 20px; max-width: 560px; }
+      .card.send-to h3 { margin: 0 0 2px; font-size: 16px; font-weight: 500; }
+      .card.send-to p.support { margin: 0 0 8px; }
+      .card.send-to table { width: 100%; border-collapse: collapse; }
+      .card.send-to td { padding: 6px 0; border-top: 1px solid var(--outline-variant); }
+      .card.send-to td.num { text-align: right; font-variant-numeric: tabular-nums; padding-left: 16px; white-space: nowrap; }
+      .card.send-to tr.total td { font-weight: 500; }
+      table.bv.schedule-cs td .tag { margin-left: 6px; }
+      table.bv.schedule-cs td button.text { margin-left: 4px; }
       .spend-plot { position: relative; }
       .spend-plot .tip .row { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
       .spend-plot .tip .row span:first-child { display: inline-flex; align-items: center; gap: 6px; }
@@ -1024,8 +1039,7 @@
         border: 1px solid var(--outline-variant); color: var(--on-surface-variant); white-space: nowrap; }
       .kind-unplanned { border-style: dashed; }
       table.bv tr.unplanned { cursor: pointer; }
-      table.bv tr.unplanned td, table.bv tr.unplanned-item td { color: var(--on-surface-variant); }
-      table.bv tr.unplanned-item td:first-child { padding-left: 32px; }
+      table.bv tr.unplanned-item td { color: var(--on-surface-variant); }
       .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.32); z-index: 4; }
       .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100%); z-index: 4; overflow-y: auto;
         background: var(--surface-low); box-shadow: var(--shadow); padding: 20px 24px 120px; }
@@ -1373,11 +1387,13 @@
       <!-- the tabs first, then the chosen tab's controls, as on Budget -->
       <div id="controls" hidden>
         <div id="period" role="group" aria-label="Period"></div>
-        <span class="segmented" role="group" aria-label="Detail">
-          <button id="group" aria-pressed="true">Groups</button>
-          <button id="line_item" aria-pressed="false">Line Items</button>
-          <button id="type" aria-pressed="false" title="What was bought, whoever it was for">Types</button>
-        </span>
+        <label class="add-up-by">Add up by
+          <select id="level" aria-label="Add up by">
+            <option value="group">Group</option>
+            <option value="line_item">Line Item</option>
+            <option value="type" title="What was bought, whoever it was for">Type</option>
+          </select>
+        </label>
       </div>
       <div id="flows-sankey">
         <div id="chart">Loading…</div>

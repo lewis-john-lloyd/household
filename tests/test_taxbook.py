@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from household import mortgage, projection, schema, tax, taxbook, wisconsin
+from household import mortgage, projection, schema, tax, taxbook, taxdata, wisconsin
 from test_care import HOUSE, line
 from test_projection import stubs_through
 
@@ -108,6 +108,62 @@ def test_a_booked_figure_stands_in_for_the_estimate_and_care_earns_both_credits(
     without = wisconsin.wisconsin_return({**i, "wi_care_credit": 0, "federal_agi": federal["11a"]}, 2026)
     assert state["wi_care_credit"] == credit["wi"]
     assert without["wi_net_tax"] - state["wi_net_tax"] == credit["wi"]
+
+
+def test_college_savings_are_booked_from_the_education_accounts_and_reach_the_wisconsin_return():
+    limit = taxdata.WI_COLLEGE_SAVINGS[2026]
+    accounts = pd.DataFrame(
+        {"account_id": ["edvest_alex"], "institution": ["edvest"], "owner": ["alex"], "type": ["education"]}
+    ).assign(tax_treatment="")
+    activity = pd.DataFrame(
+        [
+            {"account_id": "edvest_alex", "date": "2025-08-01", "kind": "contribution", "amount": 9000},
+            {"account_id": "edvest_alex", "date": "2026-06-01", "kind": "withdrawal", "amount": -9000},
+            {"account_id": "edvest_alex", "date": "2026-07-01", "kind": "contribution", "amount": 600},
+        ]
+    )
+    facts = pd.DataFrame(
+        [{"year": "2026", "kind": "estimate", "key": "wi_subtractions", "person": "", "value": "8000"}],
+        columns=["year", "kind", "key", "person", "value", "source_doc"],
+    ).fillna("")
+    had = taxbook.booked(2026, LINES, PARAMS, NONE, LINE_ITEMS, activity, accounts, HOUSE, facts=facts)
+    # 2025 put in more than its limit; all of it came out within 365 days, so what 2025 subtracted is added back
+    # and the rest leaves the carryover: 2026 subtracts its own deposit alone
+    assert (had["wi_college_savings"], had["wi_college_addback"]) == (600.0, float(taxdata.WI_COLLEGE_SAVINGS[2025]))
+    assert 600 < limit
+    part, detail = had["sources"]["wi_college_savings"]
+    assert part == taxbook.BOOKS and detail.startswith(
+        "Schedule CS, from the education accounts' activity. alex: 600 of"
+    )
+    # a typed estimate of other subtractions stays, and the working says the two are counted side by side
+    assert "counted beside your estimate of other subtractions, 8,000" in detail
+    assert "withdrawn within 365 days of its deposit" in had["sources"]["wi_college_addback"][1]
+    stubs = stubs_through(24)
+    sales = pd.DataFrame(columns=["sale_date", "gain", "term"])
+    plain, _ = projection.inputs_for(2026, stubs, sales, facts)
+    i, pos = projection.inputs_for(2026, stubs, sales, facts, booked=had)
+    assert (i["wi_subtractions"], i["wi_college_savings"], i["wi_college_addback"]) == (
+        8000,
+        600.0,
+        had["wi_college_addback"],
+    )
+    agi = tax.federal_return(i, 2026)["11a"]
+    state = wisconsin.wisconsin_return({**i, "federal_agi": agi}, 2026)
+    before = wisconsin.wisconsin_return({**plain, "federal_agi": agi}, 2026)
+    assert state["wi_income"] == before["wi_income"] - 600 + had["wi_college_addback"]
+    lines = {r["key"]: r for r in projection.wisconsin_lines(state, 2026)}
+    assert lines["wi_college_savings"]["label"] == "College savings subtracted (Schedule CS)"
+    assert lines["wi_college_addback"]["value"] == had["wi_college_addback"]
+    assert "wi_college_savings" not in {r["key"] for r in projection.wisconsin_lines(before, 2026)}
+    # each is a part of the projection's working, with where it came from
+    parts = projection.working(2026, pos, sales, facts, had)
+    mine = parts[parts["key"].isin(["wi_college_savings", "wi_college_addback"])]
+    assert sorted(mine["part"]) == [taxbook.BOOKS, taxbook.BOOKS] and sorted(mine["amount"]) == [
+        600.0,
+        had["wi_college_addback"],
+    ]
+    # with no education account the books say nothing of either
+    assert "wi_college_savings" not in taxbook.booked(2013, LINES, PARAMS, NONE, LINE_ITEMS, ACTIVITY, ACCOUNTS, HOUSE)
 
 
 LOANS = pd.DataFrame(

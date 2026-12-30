@@ -522,7 +522,7 @@ test("a scheduled amount on a date that has one says what it replaces, so ingest
     ];
   });
   await page.click("#view-budget");
-  await page.click("table.bv tr.line:has-text('camp')"); // kids' one budget line, shown by its name
+  await page.click("table.bv tr.line:has-text('Kids')"); // the Line Item's row: its budget has no name of its own
   await page.click(".drawer .line-change button:text-is('Change')"); // the form waits behind Change
   for (const [date, amount] of [
     ["2001-06-01", "100"],
@@ -1154,11 +1154,10 @@ test("the budget compares any period with another, and a budget's target can com
   await page.click("table.bv th button.sort:has-text('Spent')");
   assert.equal(await page.getAttribute("table.bv th:nth-child(5)", "aria-sort"), "ascending");
   assert.equal(await page.locator(".a2-card").count(), 4);
-  // living's one line item stands alone; fun's only one, media, has no budget line, so it folds under fun as unplanned
-  assert.equal(await page.$$eval("table.bv tr.group", (rows) => rows.length), 1);
-  assert.match(await page.textContent("table.bv tr.unplanned"), /Unplanned\s*media.*\$5.*Show 1/); // leak-guard: allow (made up)
-  await page.click("table.bv tr.unplanned");
-  await page.waitForSelector("table.bv tr.unplanned-item:has-text('media')");
+  // two levels and no more: living's one Line Item stands alone, and so does fun's, media, which has no budget
+  // and is a row like any other with what it spent
+  assert.equal(await page.$$eval("table.bv tr.group", (rows) => rows.length), 0);
+  assert.match(await page.textContent("table.bv tr.unplanned-item"), /MediaFun\s*No budget.*\$5/); // leak-guard: allow (made up)
   await page.click(".bv-controls button:has-text('Year')");
   const year = String(new Date().getFullYear());
   assert.equal(await page.getAttribute(".bv-picker", "data-period"), year);
@@ -1170,23 +1169,21 @@ test("the budget compares any period with another, and a budget's target can com
   await page.click(".drawer .line-change button:text-is('Change')"); // the form waits behind Change
   await page.selectOption(".drawer label:has-text('Target from') select", "recurring");
   await page.fill(".drawer label:has-text('Allowance') input", "20");
-  // none picked: the tracked charges in its Line Item count
-  assert.match(await page.textContent(".drawer .recurring-sum"), /None picked: the budget counts the tracked charges in food/);
-  assert.match(await page.textContent(".drawer .recurring-sum"), /Monthly target\$30\.00/); // leak-guard: allow (made up)
-  await page.check(".drawer .charge-pick label:has-text('PAGE TURNER BOOKS') input");
-  assert.doesNotMatch(await page.textContent(".drawer .recurring-sum"), /None picked/);
+  // the tracked charges filed to its Line Item are what it counts: there is nothing to pick
+  assert.match(await page.textContent(".drawer .recurring-sum"), /Tracked recurring charges in FoodPAGE TURNER BOOKS/);
+  assert.equal(await page.locator(".drawer .charge-pick input").count(), 0);
   assert.match(await page.textContent(".drawer .recurring-sum"), /Monthly target\$30\.00/); // leak-guard: allow (made up)
   await page.click(".drawer button:text-is('Keep')");
   const kept = await staged(page);
-  assert.match(kept[0], /^budget food: recurring 20 monthly for food from /);
-  assert.equal(kept[1], "PAGE TURNER BOOKS: pays budget food"); // already tracked: no track edit
+  assert.equal(kept.length, 1); // the budget alone: a charge is tied to no budget
+  assert.match(kept[0], /^budget of food: recurring 20 monthly from /);
   await page.keyboard.press("Escape");
   assert.equal(await page.$$eval(".drawer", (d) => d.length), 0);
   assert.deepEqual(page.errors, []);
   await page.close();
 });
 
-test("a budget is renamed, or merged into another with the two amounts added up", async () => {
+test("budgets from before that share a Line Item are one row, and merge into one in its drawer", async () => {
   const bl = (line, amount) => ({
     line,
     effective: "2001-01-01",
@@ -1216,32 +1213,31 @@ test("a budget is renamed, or merged into another with the two amounts added up"
       "  window.__answers.getEditor.subscriptions = [{ key: 'QUILL & INK', marked: 'yes', line: 'camp sam' }];" +
       "})();",
   );
-  await page.waitForSelector("table.bv tr.line:has-text('kids')");
-  await page.click("table.bv tr.line:has-text('kids') button.chev");
-  await page.click("table.bv tr.subline:has-text('camp sam')");
-  await page.waitForSelector(".drawer h2:has-text('camp sam')");
-  // a name another line has is a merge, not a rename
-  await page.click(".drawer .line-change button:text-is('Rename')");
-  await page.fill(".drawer label:has-text('New name') input", "camp alex");
-  await page.click(".drawer button:text-is('Keep')");
-  assert.match(await page.textContent(".drawer .error"), /already called camp alex: merge the two instead/);
-  await page.fill(".drawer label:has-text('New name') input", "day camp");
-  await page.click(".drawer button:text-is('Keep')");
-  assert.deepEqual(await staged(page), ["budget camp sam: renamed day camp"]);
-  // the drawer stays open on the line, now saying the rename waits for a run
-  assert.match(await page.textContent(".drawer .line-change"), /renamed day camp/);
-  await page.waitForSelector(".drawer .line-change button:text-is('Merge into…')");
-  await page.click(".drawer .line-change button:text-is('Merge into…')");
-  // the two budget the same way, so the merged line carries both
+  // one row for the Line Item, its budgets' targets together; nothing opens beneath it
+  const row = "table.bv tr.line:has-text('Kids')";
+  await page.waitForSelector(row);
+  assert.equal(await page.locator(row + " button.chev").count(), 0);
+  assert.equal(await page.locator("table.bv tr.subline").count(), 0);
+  assert.match(await page.textContent(row), /Kids.*2 budgets.*\$50/); // leak-guard: allow (made up)
+  await page.click(row);
+  await page.waitForSelector(".drawer h2:has-text('Kids')");
+  // the drawer says why there are two and what to do, and shows each under the name it had
+  assert.match(await page.textContent(".drawer"), /More than one budget.*holds 2 budgets from before a Line Item had one/);
+  assert.deepEqual(await page.$$eval(".drawer h3", (hs) => hs.map((h) => h.textContent).filter((t) => /^Budget: /.test(t))), [
+    "Budget: camp alex",
+    "Budget: camp sam",
+  ]);
+  assert.equal(await page.locator(".drawer button:text-is('Rename')").count(), 0); // a budget has no name to change
+  await page.click(".drawer .line-change >> nth=1 >> button:text-is('Merge into…')");
+  // the two budget the same way, so the merged budget carries both
   assert.equal(await page.inputValue(".drawer label:has-text('Amount') input"), "100");
   await page.fill(".drawer label:has-text('From') input", "2001-01-01"); // the two were one all along
   await page.fill(".drawer label:has-text('Amount') input", "60");
   await page.click(".drawer button:text-is('Merge')");
   assert.deepEqual(await staged(page), [
-    "budget camp sam: renamed day camp",
     "budget camp alex: camp sam merged in, 60 annually from 2001-01-01",
     "budget camp sam: merged into camp alex from 2001-01-01",
-    "QUILL & INK: pays budget camp alex", // the charge it paid follows it
+    "QUILL & INK: pays budget camp alex", // a charge a ledger from before tied to it follows it
   ]);
   // a bill can be budgeted at the average of its last bills: the amount is then how many
   await page.click(".drawer .line-change button:text-is('Change')");
@@ -1251,7 +1247,7 @@ test("a budget is renamed, or merged into another with the two amounts added up"
   await page.close();
 });
 
-test("a Line Item with two budgets shows each as its own row, to open and change by itself", async () => {
+test("a Line Item is one row whatever it holds, its budgets from before are changed in its drawer, and it takes no second", async () => {
   const bl = (line, amount) => ({
     line,
     effective: "2001-01-01",
@@ -1280,51 +1276,46 @@ test("a Line Item with two budgets shows each as its own row, to open and change
       ";" +
       "})();",
   );
-  await page.waitForSelector("table.bv tr.line:has-text('kids')");
-  assert.equal(await page.locator("table.bv tr.subline").count(), 0); // a line item's breakdown is shut at first
-  await page.click("table.bv tr.line:has-text('kids') button.chev");
-  await page.waitForSelector("table.bv tr.subline");
-  assert.equal(await page.locator(".drawer").count(), 0); // opening it does not open the drawer
-  const row = await page.$$eval("table.bv tr.line:has-text('kids') td", (tds) => tds.map((td) => td.textContent));
+  const kids = "table.bv tr.line:has-text('Kids')";
+  await page.waitForSelector(kids);
+  // two levels and no more: the Group and its Line Items, each row with its budget beside what it spent
+  assert.equal(await page.locator(kids + " button.chev").count(), 0);
+  assert.equal(await page.locator("table.bv tr.subline, table.bv tr.rec").count(), 0);
+  const row = await page.$$eval(kids + " td", (tds) => tds.map((td) => td.textContent));
   assert.deepEqual([row[0], row[1], row[2], row[3]], ["Kids", "2 budgets", "Fixed", "$50"]); // leak-guard: allow (made up)
   const group = await page.$$eval("table.bv tr.group td", (tds) => tds.map((td) => td.textContent));
   assert.deepEqual([group[0], group[1], group[3]], ["Family", "2 Line Items", "$60"]); // leak-guard: allow (made up)
-  const subs = await page.$$eval("table.bv tr.subline", (rows) =>
-    rows.map((r) =>
-      Array.from(r.querySelectorAll("td"))
-        .map((td) => td.textContent)
-        .slice(0, 4),
-    ),
-  );
-  assert.deepEqual(subs, [
-    ["Camp alex", "360 a year", "Fixed", "$30"], // leak-guard: allow (made up)
-    ["Camp sam", "240 a year", "Fixed", "$20"], // leak-guard: allow (made up)
-  ]);
-  await page.click("table.bv tr.subline:has-text('camp sam')");
-  await page.waitForSelector(".drawer h2:has-text('camp sam')");
-  assert.equal(await page.locator(".drawer .line-change").count(), 1); // only this line's
+  await page.click(kids);
+  await page.waitForSelector(".drawer h2:has-text('Kids')");
+  assert.equal(await page.locator(".drawer .line-change").count(), 2); // each budget from before, to change or merge
   assert.equal(await page.locator(".drawer form.edit").count(), 0); // its form behind Change
-  await page.click(".drawer .line-change button:text-is('Change')"); // the form waits behind Change
-  assert.match(await page.textContent(".drawer"), /Budget: camp sam/);
-  assert.doesNotMatch(await page.textContent(".drawer"), /Budget: camp alex/);
+  await page.click(".drawer .line-change >> nth=1 >> button:text-is('Change')");
+  assert.equal(await page.locator(".drawer label:has-text('Budget') input").count(), 0); // a budget has no name to give
   await page.fill(".drawer label:has-text('Amount') input", "300");
   await page.click(".drawer button:text-is('Keep')");
-  assert.match((await staged(page))[0], /^budget camp sam: fixed 300 annually for kids from /);
-  await page.waitForSelector("table.bv tr.subline:has-text('camp sam') .tag.warn");
-  assert.equal(await page.locator("table.bv tr.subline:has-text('camp alex') .tag.warn").count(), 0);
+  assert.match((await staged(page))[0], /^budget of kids: fixed 300 annually from /);
+  await page.waitForSelector(kids + " .tag.warn"); // the Line Item says it changed
   assert.equal(await page.locator(".drawer form.edit").count(), 1); // kept: still open, for another change
   await page.click(".drawer .line-change button:has-text('Cancel')");
   assert.equal(await page.locator(".drawer form.edit").count(), 0);
-  await page.click(".drawer .line-change button:text-is('Change')");
-  await page.keyboard.press("Escape"); // a drawer opened again leads with the line, not its form
-  await page.click("table.bv tr.subline:has-text('camp sam')");
-  await page.waitForSelector(".drawer .line-change button:text-is('Change')");
-  assert.equal(await page.locator(".drawer form.edit").count(), 0);
+  await page.keyboard.press("Escape");
+  // a Line Item has one budget: a new one for a Line Item that has one is refused where it is asked for
+  await page.click("#budget-body button:text-is('New budget')");
+  await page.selectOption(".drawer label:has-text('Line Item') select", "kids");
+  await page.fill(".drawer label:has-text('Amount') input", "10");
+  await page.click(".drawer button:text-is('Add budget')");
+  assert.match(await page.textContent(".drawer .error"), /Kids already has a budget: a Line Item has one, so change that one\./);
+  // and one for a Line Item with none is kept under the Line Item's own name
+  await page.selectOption(".drawer label:has-text('Line Item') select", "food");
+  await page.click(".drawer button:text-is('Add budget')");
+  assert.match((await staged(page)).pop(), /^budget of food: fixed 10 monthly from /);
+  const sent = await page.evaluate(() => Object.values(window.staged).map((x) => x.edit));
+  assert.deepEqual(sent.pop().line, "food"); // kept under its Line Item's name
   assert.deepEqual(page.errors, []);
   await page.close();
 });
 
-test("Groups open and shut, a loan's parts roll up into one row, and neither click moves the page", async () => {
+test("Groups open and shut, a loan's parts are Line Items of their Group, and no click moves the page", async () => {
   const cats = ["interest", "principal", "misc", "household"];
   const page = await open(
     "window.__location = { parameter: { view: 'budget', period: new Date().toISOString().slice(0, 7) } };" +
@@ -1336,23 +1327,20 @@ test("Groups open and shut, a loan's parts roll up into one row, and neither cli
       "  window.__answers.getBudgetBook = { tracked: [], book: { groups: groups, loans: loans, recurring: [], days: [[d, 'interest', 15]], targets: targets } };" +
       "})();",
   );
-  await page.waitForSelector("table.bv tr.loan");
-  const loan = await page.$$eval("table.bv tr.loan td", (tds) => tds.map((td) => td.textContent));
-  assert.deepEqual([loan[0], loan[3], loan[4]], ["Acme loan", "$60", "$15"]); // leak-guard: allow (made up)
-  assert.equal(await page.locator("table.bv tr.part").count(), 0);
-  assert.equal(await page.locator("table.bv tr.line:has-text('household')").count(), 1);
-  await page.click("table.bv tr.loan");
-  assert.deepEqual(await page.$$eval("table.bv tr.part td:first-child", (tds) => tds.map((td) => td.textContent)), [
-    "Interest",
-    "Misc",
-    "Principal",
-  ]);
+  // a loan's parts are Line Items of their Group like any others: the Group is what adds them up
+  const home = "table.bv tr.group:has-text('Home')";
+  await page.waitForSelector(home);
+  assert.equal(await page.locator("table.bv tr.loan, table.bv tr.part").count(), 0);
+  const group = await page.$$eval(home + " td", (tds) => tds.map((td) => td.textContent));
+  assert.deepEqual([group[0], group[1], group[3], group[4]], ["Home", "4 Line Items", "$80", "$15"]); // leak-guard: allow (made up)
+  for (const name of ["Interest", "Principal", "Misc", "Household"])
+    assert.equal(await page.locator("table.bv tr.line td:first-child:text-is('" + name + "')").count(), 1);
+  await page.click(home);
+  assert.equal(await page.locator("table.bv tr.line td:first-child:text-is('Interest')").count(), 0); // shut: none of its rows
+  assert.equal(await page.$eval(home, (r) => r.getAttribute("aria-expanded")), "false");
+  await page.click(home);
+  await page.waitForSelector("table.bv tr.line td:first-child:text-is('Interest')"); // open again, as it was
   assert.equal(await page.locator(".drawer").count(), 0);
-  await page.click("table.bv tr.group:has-text('home')");
-  assert.equal(await page.locator("table.bv tr.loan").count(), 0); // the Group shut: none of its rows
-  assert.equal(await page.$eval("table.bv tr.group:has-text('home')", (r) => r.getAttribute("aria-expanded")), "false");
-  await page.click("table.bv tr.group:has-text('home')");
-  await page.waitForSelector("table.bv tr.part"); // open again, as it was
   const last = "table.bv tr.group:has-text('g19')";
   await page.$eval(last, (r) => r.scrollIntoView({ block: "center" })); // clear of the sticky bar, so the click needs no scroll
   const before = await page.evaluate(() => window.scrollY);
@@ -1613,9 +1601,9 @@ test("a budget set per year is judged on its year: a month a payment lands in is
   await page.close();
 });
 
-test("giving: each recipient under its Line Item, marked deductible here, and the year's deductible gifts", async () => {
+test("giving is on Taxes: each recipient under its Line Item, marked deductible there, and the year's deductible gifts", async () => {
   const page = await open(
-    "window.__location = { parameter: { view: 'budget', period: new Date().toISOString().slice(0, 7) } };" +
+    "window.__location = { parameter: { view: 'taxes', tab: 'giving' } };" +
       "(function () { var m = new Date().toISOString().slice(0, 7), d = m + '-01';" +
       "  window.__answers.getBudgetBook = { tracked: [], book: { groups: { gifts: 'giving', food: 'living' }, recurring: []," +
       "    days: [[d, 'gifts', 70], [d, 'food', 20]]," +
@@ -1624,41 +1612,39 @@ test("giving: each recipient under its Line Item, marked deductible here, and th
       "      { month: m, key: 'WILLOW ST', name: 'WILLOW ST', line_item: 'gifts', given: 30, gifts: 1, deductible: '' }] } };" +
       "})();",
   );
-  await page.waitForSelector("table.bv tr.line:has-text('gifts')");
-  assert.match(await page.textContent("table.bv tr.line:has-text('gifts') td.status"), /^\$40 deductible in \d{4}$/); // leak-guard: allow (made up)
-  await page.click("table.bv tr.line:has-text('gifts') button.chev");
-  await page.waitForSelector("table.bv tr.recipient");
+  // who was given what is a question of the tax year: it is on Taxes, beside Medical, under each giving Line Item
+  await page.waitForSelector("#taxes-body table.giving tr.recipient");
+  assert.match(await page.textContent("#taxes-body h2"), /^Giving in \d{4}$/);
+  assert.deepEqual(
+    await page.$$eval("#taxes-body table.giving tr.group td", (tds) => tds.map((td) => td.textContent).slice(0, 3)),
+    ["Gifts", "2 recipients", "$70"], // leak-guard: allow (made up)
+  );
   const rows = await page.$$eval("table.bv tr.recipient", (rs) =>
     rs.map((r) => {
       const td = Array.from(r.querySelectorAll("td")).map((c) => c.textContent);
-      return [td[0], td[1], td[4], r.querySelector("select").value];
+      return [td[0], td[1], td[2], r.querySelector("select").value];
     }),
   );
   assert.deepEqual(rows, [
     ["Quill & Ink", "2 gifts in " + new Date().getFullYear(), "$40", "yes"], // leak-guard: allow (made up)
     ["WILLOW ST", "1 gift in " + new Date().getFullYear(), "$30", ""], // leak-guard: allow (made up)
   ]);
-  const total = await page.$$eval("table.bv tr.deductible td", (tds) => tds.map((td) => td.textContent));
-  assert.match(total[0], /^Deductible in \d{4}$/);
-  assert.match(total[1], /1 recipient not marked yet/);
-  // the total heads the list: it comes before the recipients
-  assert.deepEqual(
-    await page.$$eval("table.bv tr.deductible, table.bv tr.recipient", (rs) => rs.map((r) => r.className.split(" ")[1])),
-    ["deductible", "recipient", "recipient"],
+  // the year's deductible gifts head the page
+  assert.match(
+    await page.textContent("#taxes-body .giving-deductible"),
+    /^\$40 given in \d{4} so far to recipients marked deductible; 1 recipient not marked yet\.$/, // leak-guard: allow (made up)
   );
-  assert.equal(total[4], "$40"); // leak-guard: allow (made up)
   await page.selectOption("table.bv tr.recipient:has-text('WILLOW ST') select", "no");
   assert.deepEqual(await staged(page), ["WILLOW ST: not deductible"]);
   await page.waitForSelector("table.bv tr.recipient:has-text('WILLOW ST') .tag.warn");
   assert.equal(await page.$eval("table.bv tr.recipient:has-text('WILLOW ST') select", (s) => s.value), "no");
-  assert.equal(await page.locator(".drawer").count(), 0); // choosing does not open the line's drawer
   assert.deepEqual(page.errors, []);
   await page.close();
 });
 
 test("giving: a recipient opens to its gifts, each with the fixes a Transaction takes", async () => {
   const page = await open(
-    "window.__location = { parameter: { view: 'budget', period: new Date().toISOString().slice(0, 7) } };" +
+    "window.__location = { parameter: { view: 'taxes', tab: 'giving' } };" +
       "(function () { var m = new Date().toISOString().slice(0, 7), d = m + '-01';" +
       "  window.__day = d;" +
       "  window.__answers.getBudgetBook = { tracked: [], book: { groups: { gifts: 'giving' }, recurring: []," +
@@ -1674,8 +1660,6 @@ test("giving: a recipient opens to its gifts, each with the fixes a Transaction 
       "    t('x1', 'ACME GROCER', 5)];" +
       "})();",
   );
-  await page.waitForSelector("table.bv tr.line:has-text('gifts')");
-  await page.click("table.bv tr.line:has-text('gifts') button.chev");
   const quill = "table.bv tr.recipient:has-text('Quill & Ink') button.fold-name";
   await page.waitForSelector(quill);
   assert.equal(await page.getAttribute(quill, "aria-expanded"), "false");
@@ -1685,7 +1669,6 @@ test("giving: a recipient opens to its gifts, each with the fixes a Transaction 
   // only this recipient's gifts: not another recipient's, and not a line in the Line Item that isn't a gift
   const ids = () => page.$$eval("table.bv tr.gift-lines tr[data-txn]", (rs) => rs.map((r) => r.dataset.txn));
   assert.deepEqual(await ids(), ["g1", "g2"]);
-  assert.equal((await page.locator("table.bv tr.line").count()) > 0, true); // opening a recipient opens no drawer
   assert.equal(await page.locator(".drawer").count(), 0);
   // the other recipient opens from the same read
   await page.click("table.bv tr.recipient:has-text('WILLOW ST') button.fold-name");
@@ -2379,6 +2362,8 @@ test("taxes, Form 8949: each year's sales by part, a wash sale's code and adjust
     "History",
     "Form 8949",
     "Medical",
+    "Giving",
+    "Education",
   ]);
   assert.deepEqual(page.errors, []);
   await page.close();
@@ -2466,34 +2451,48 @@ test("investments: accounts name each account's kind in words", async () => {
   await page.close();
 });
 
-test("recurring: a charge says the budget it pays, and paying one makes that Line Item follow the charge", async () => {
+test("recurring: a tracked charge is given its own Line Item, its merchant filed to it and its budget from its charges", async () => {
   const page = await open(
     "window.__location = { parameter: { view: 'budget', tab: 'recurring' } };" +
-      "window.__answers.getEditor.subscriptions = [{ key: 'WILLOW ST', marked: '', status: 'active', cadence: 'monthly'," +
+      "var sub = { key: 'WILLOW ST', marked: 'yes', status: 'active', cadence: 'monthly'," +
       "  charges: '6', last: '2001-06-03', latest: '30', yearly: '360', line_item: 'family', example: 'WILLOW ST', note: ''," +
-      "  includes: '', merged: '', name: '', line: '' }];" +
-      "window.__answers.getEditor.budgetLines = [{ line: 'lessons', effective: '2001-01-01', line_item: 'family', account: ''," +
+      "  includes: '', merged: '', name: '', line: '' };" +
+      "window.__answers.getEditor.subscriptions = [sub];" +
+      "window.__answers.getBudgetBook.tracked = [sub];" +
+      "window.__answers.getEditor.line_items = [{ line_item: 'family', group: 'fun', priority: 'high' }];" +
+      "window.__answers.getEditor.budgetLines = [{ line: 'family', effective: '2001-01-01', line_item: 'family', account: ''," +
       "  priority: 'high', rule: 'trailing', amount: '25', per: 'monthly', note: '', in_force: 'yes', in_words: '', this_month: '25'," +
       "  last_12_months: '0', scheduled: '', spends_from: 'family' }];",
   );
   await page.waitForSelector("#budget:not([hidden]) tr.charge");
-  await page.click("tr.charge[data-key='WILLOW ST']"); // not tracked yet: its drawer offers a line to pay
-  await page.selectOption(".drawer label:has-text('Pays budget') select", "lessons");
-  assert.match(await page.textContent(".drawer"), /comes from its trailing rule now; keeping this also makes it Recurring/);
-  await page.click(".drawer button:has-text('Keep')");
+  // a charge is listed under its Line Item, with that Line Item's budget
+  assert.match(await page.textContent("table.rec-table tr.group"), /^Family/);
+  await page.click("tr.charge[data-key='WILLOW ST']");
+  assert.equal(await page.locator(".drawer label:has-text('Pays budget')").count(), 0); // a charge is tied to no budget
+  // nothing sits below a Line Item: a charge with a budget of its own is a Line Item of its own
+  await page.click(".drawer button:text-is('Give it its own Line Item')");
+  assert.equal(await page.inputValue(".drawer label:has-text('Line Item') input"), "willow_st"); // from its name
+  assert.equal(await page.inputValue(".drawer label:has-text('Group') input"), "fun"); // its present one's Group
+  await page.fill(".drawer label:has-text('Line Item') input", "family");
+  await page.click(".drawer button:text-is('Keep')");
+  assert.match(await page.textContent(".drawer .error"), /That Line Item exists/);
+  await page.fill(".drawer label:has-text('Line Item') input", "lessons");
+  await page.click(".drawer button:text-is('Keep')");
   const kept = await staged(page);
-  assert.equal(kept[0], "WILLOW ST: pays budget lessons");
-  assert.equal(kept[1], "WILLOW ST: track as recurring"); // paying a line tracks the charge
-  assert.match(kept[2], /^budget lessons: recurring for family from /);
-  assert.match(await page.textContent("tr.charge[data-key='WILLOW ST']"), /pays lessons.*Waiting to be saved/s);
+  assert.equal(kept[0], "Line Item lessons: Group fun");
+  assert.equal(kept[1], "every WILLOW ST Transaction: Lessons");
+  assert.match(kept[2], /^budget of lessons: from its recurring charges, from /);
   await page.click("#pending-save");
   await page.waitForSelector("#pending-msg.saved");
   const sent = await page.evaluate(() => window.__calls.filter((c) => c.name === "saveChanges")[0].args[0]);
-  assert.deepEqual(sent.slice(0, 2), [
-    { kind: "recurring_line", key: "WILLOW ST", line: "lessons" },
-    { kind: "subscription", key: "WILLOW ST", subscription: "yes" },
-  ]);
-  assert.equal(sent[2].rule, "recurring");
+  assert.deepEqual(
+    sent.map((e) => [e.kind, e.line_item, e.line || e.key || "", e.rule || ""]),
+    [
+      ["line_item", "lessons", "", ""],
+      ["payee", "lessons", "WILLOW ST", ""],
+      ["budget_line", "lessons", "lessons", "recurring"], // the budget is kept under its Line Item's name
+    ],
+  );
   assert.deepEqual(page.errors, []);
   await page.close();
 });
@@ -5132,7 +5131,7 @@ test("over time: each month's spending stacked by Group, as dollars or shares, o
   assert.match(await page.textContent("#flows-overtime .spend-plot svg"), /100%/);
   // a Group's bar opens its Line Items; picking draws them, the rest folding into Other
   await foot(5);
-  assert.equal(await page.inputValue("#flows-overtime .spend-bar select"), "living");
+  assert.equal(await page.inputValue('#flows-overtime select[aria-label="Which Group\'s Line Items"]'), "living");
   assert.deepEqual(await legend(), ["Food", "Media"]);
   await page.click("#flows-overtime .line-pick:has-text('Media')");
   assert.deepEqual(await legend(), ["Food", "Other"]);
@@ -5184,7 +5183,7 @@ test("over time: a month comes to the same by Group and by Line Item, money back
   assert.match(await tip(), /^October 2026: \$55Commute\$20/); // leak-guard: allow (made up)
   assert.equal(await page.locator("#flows-overtime .spend-bars rect.back").count(), 0);
   // by Line Item the month still comes to the same, with the money back under the line and said
-  await page.click("#flows-overtime button:has-text('Line Items')");
+  await page.selectOption("#flows-overtime select[aria-label='Add up by']", "line_item");
   assert.match(await tip(), /^October 2026: \$55, after \$25 back/); // leak-guard: allow (made up)
   assert.match(await tip(), /Household: \$25 more back than spent/); // leak-guard: allow (made up)
   assert.equal(await page.locator("#flows-overtime .spend-bars rect.back").count(), 1);
@@ -6355,10 +6354,12 @@ test("cashflow and over time can be read by type: what was bought, whatever Line
       " types: [['2001-03-01', 'kids', 'hobby', 60, 0]] }, tracked: [], charges: [] };",
     { now: "2001-03-10T12:00:00Z" },
   );
-  await page.waitForSelector("#controls:not([hidden]) #type");
-  await page.click("#type");
+  // one drop-down says what Cashflow adds up by: Group, Line Item or Type
+  await page.waitForSelector("#controls:not([hidden]) #level");
+  assert.deepEqual(await page.$$eval("#level option", (o) => o.map((x) => x.textContent)), ["Group", "Line Item", "Type"]);
+  await page.selectOption("#level", "type");
   await page.waitForFunction(() => window.__calls.some((c) => c.name === "getFlows" && c.args[1] === "type"));
-  assert.equal(await page.getAttribute("#type", "aria-pressed"), "true");
+  assert.equal(await page.inputValue("#level"), "type");
   await page.click("#flows-tabs button[data-tab='table']");
   await page.click(
     "#flow-summary button:has-text('Hobby'), #flow-summary [role='button']:has-text('Hobby'), #flow-summary tr:has-text('Hobby')",
@@ -6382,7 +6383,8 @@ test("cashflow and over time can be read by type: what was bought, whatever Line
   await page.keyboard.press("Escape");
   await page.click("#flows-tabs button[data-tab='overtime']");
   await page.waitForSelector("#flows-overtime .spend-chart");
-  await page.click("#flows-overtime button:text-is('Types')");
+  // Over time follows the same choice, and shows it
+  assert.equal(await page.inputValue("#flows-overtime select[aria-label='Add up by']"), "type");
   assert.match(await page.textContent("#flows-overtime .spend-chart h3"), /by type \(what was bought, whatever Line Item paid\)/);
   assert.deepEqual(await page.$$eval("#flows-overtime .over-picks button", (b) => b.map((x) => x.textContent).slice(-3)), [
     "Hobby$80", // leak-guard: allow (made up)
@@ -7264,9 +7266,10 @@ test("a Line Item's card shows its facts, and each change waits behind its headi
   // the facts, then the headings of what can be changed; no form is open
   assert.match(await page.textContent(".md-detail .facts"), /GrouplivingPriorityhigh/);
   const heads = () => page.$$eval(".md-detail .fold-head", (b) => b.map((x) => [x.textContent, x.getAttribute("aria-expanded")]));
-  assert.deepEqual((await heads()).slice(0, 3), [
+  assert.deepEqual((await heads()).slice(0, 4), [
     ["The Line Item", "false"],
     ["Count it under another", "false"],
+    ["Split it into several", "false"],
     ["End it", "false"],
   ]);
   assert.equal(
@@ -7300,6 +7303,260 @@ test("a Line Item's card shows its facts, and each change waits behind its headi
   );
   await page.click(".md-detail .fold-head:text-is('The Line Item')"); // and it folds again
   assert.equal(await page.isVisible(own + " input"), false);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("a Line Item is split into several from a day: each takes a budget, and the old one ends", async () => {
+  const bl = (line, amount) => ({
+    line,
+    effective: "2001-01-01",
+    line_item: "kids",
+    account: "checking",
+    priority: "high",
+    rule: "fixed",
+    amount: String(amount),
+    per: "annually",
+    note: "",
+    in_force: "yes",
+    in_words: amount + ".00 a year",
+    this_month: "",
+    last_12_months: "0",
+    scheduled: "",
+    spends_from: "kids",
+  });
+  const dated = { line: "camp sam", effective: "2099-06-01", line_item: "kids", account: "", priority: "", rule: "scheduled" };
+  const page = await open(
+    "window.__location = { parameter: { view: 'edit', tab: 'line_items' } };" +
+      "window.__answers.getEditor.line_items = [" +
+      "{ line_item: 'kids', group: 'family', priority: 'high', use: '', type: '', same_as: '', counts_as: 'care' }," +
+      "{ line_item: 'food', group: 'living', priority: 'high', use: '', type: '', same_as: '' }];" +
+      "window.__answers.getEditor.budgetLines = " +
+      JSON.stringify([bl("camp alex", 60), bl("camp sam", 40)]) +
+      "; window.__answers.getEditor.scheduled = " +
+      JSON.stringify([{ ...dated, amount: "20", per: "", note: "" }]) +
+      ";",
+  );
+  await page.waitForSelector("#edit:not([hidden]) .md-list .md-row");
+  await page.click(".md-row:has-text('kids')");
+  await page.waitForSelector(".md-detail .facts");
+  const form = ".md-detail form.split-line-item"; // (the test page shows every section open)
+  await page.waitForSelector(form + " .split-row input:visible");
+  // a row for each budget it holds, named from the budget; the day is the year's first
+  const year = new Date().getFullYear();
+  assert.equal(await page.inputValue(form + " label:has-text('From') input"), year + "-01-01");
+  assert.deepEqual(
+    await page.$$eval(form + " .split-row", (rows) =>
+      rows.map((r) => [r.querySelector("input").value, r.querySelector("select").value]),
+    ),
+    [
+      ["camp_alex", "camp alex"],
+      ["camp_sam", "camp sam"],
+    ],
+  );
+  // a name that is taken is refused; one left blank is made anyway and says it needs a name
+  await page.fill(form + " .split-row >> nth=0 >> input", "food");
+  await page.click(form + " button:text-is('Split')");
+  assert.match(await page.textContent(form + " .error"), /One of those Line Items exists/);
+  await page.fill(form + " .split-row >> nth=0 >> input", "camp_alex");
+  await page.fill(form + " .split-row >> nth=1 >> input", "");
+  await page.click(form + " button:text-is('Split')");
+  const day = year + "-01-01";
+  assert.deepEqual(await staged(page), [
+    "Line Item camp_alex: new, split from kids, in family",
+    "budget of kids (camp alex): ends " + day,
+    "budget of camp_alex: fixed 60 annually from " + day,
+    "Line Item needs_name_1: new, split from kids, in family",
+    "budget of kids (camp sam): ends " + day,
+    "budget of needs_name_1: fixed 40 annually from " + day,
+    "budget of kids: the amount scheduled 2099-06-01 goes to needs_name_1", // a dated amount goes with its budget
+    "budget of needs_name_1: 20 scheduled 2099-06-01",
+    "Line Item kids: split into camp_alex, needs_name_1, and no longer a Line Item from " + day,
+  ]);
+  const sent = await page.evaluate(() => Object.values(window.staged).map((s) => s.edit));
+  // each new Line Item is in the old one's Group and counts as it does; its budget is kept under its own name
+  assert.deepEqual(
+    sent.filter((e) => e.kind === "line_item").map((e) => [e.line_item, e.group, e.counts_as, e.retired]),
+    [
+      ["camp_alex", "family", "care", ""],
+      ["needs_name_1", "family", "care", ""],
+      ["kids", "family", "care", day],
+    ],
+  );
+  const made = sent.filter((e) => e.kind === "budget_line" && e.rule === "fixed");
+  assert.deepEqual(
+    made.map((e) => [e.line, e.line_item, e.account, e.amount]),
+    [
+      ["camp_alex", "camp_alex", "checking", "60"],
+      ["needs_name_1", "needs_name_1", "checking", "40"],
+    ],
+  );
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("taxes, Education: each account's year beside the tuition paid, and Wisconsin's Schedule CS for each beneficiary", async () => {
+  const year = {
+    year: "2001",
+    contributed: 7060,
+    rolledIn: 400,
+    withdrawn: 900,
+    subtraction: 5000,
+    addedBack: 300,
+    tuitionPaid: 950,
+    accounts: [
+      {
+        account: "plan_alex",
+        owner: "alex",
+        contributed: 7000,
+        rolledIn: 400,
+        withdrawn: 900,
+        limit: 5000,
+        cs: {
+          carryoverIn: 2000,
+          within365: 900,
+          addedBack: 300,
+          subtraction: 5000,
+          carryoverOut: 3800,
+          typedCarryover: 2000,
+          typedSubtraction: null,
+        },
+      },
+      { account: "plan_sam", owner: "sam", contributed: 60, rolledIn: 0, withdrawn: 0, limit: null, cs: null },
+    ],
+  };
+  const earlier = {
+    ...year,
+    year: "2000",
+    accounts: [],
+    contributed: 0,
+    withdrawn: 0,
+    rolledIn: 0,
+    subtraction: null,
+    addedBack: null,
+    tuitionPaid: 80,
+  };
+  const page = await open(
+    "window.__location = { parameter: { view: 'taxes', tab: 'education' } };" +
+      "window.__answers.getTaxes = { history: [], filed: {}, years: [], totals: [], plan: [], accounts: [], notes: [], law: [], parts: {}, overview: []," +
+      " education: " +
+      JSON.stringify([year, earlier]) +
+      " };",
+  );
+  await page.waitForSelector("#taxes-body table.education");
+  assert.equal(await page.textContent("#taxes-body h2"), "Education in 2001"); // the latest year
+  const cards = await page.$$eval("#taxes-body .a2-card", (cs) => cs.map((c) => c.textContent));
+  assert.deepEqual(cards, [
+    "Put in$7,060and $400 rolled in from another plan", // leak-guard: allow (made up)
+    "Taken out$900Withdrawals, every account", // leak-guard: allow (made up)
+    "Tuition paid$950Covers what was taken out", // leak-guard: allow (made up)
+    "Wisconsin subtracts$5,000and adds back $300", // leak-guard: allow (made up)
+  ]);
+  const rows = await page.$$eval("#taxes-body table.education tbody tr", (rs) =>
+    rs.map((r) => Array.from(r.querySelectorAll("td")).map((td) => td.textContent)),
+  );
+  assert.deepEqual(rows, [
+    ["Plan alex", "Alex", "$7,000", "$400", "$900"], // leak-guard: allow (made up)
+    ["Plan sam", "Sam", "$60", "", ""], // leak-guard: allow (made up)
+  ]);
+  // Schedule CS: a row for each beneficiary of one of Wisconsin's own plans, and none for another state's
+  const cs = "#taxes-body table.schedule-cs tbody tr";
+  assert.equal(await page.locator(cs).count(), 1);
+  const alex = await page.$$eval(cs + " td", (tds) => tds.map((td) => td.textContent));
+  assert.deepEqual(alex, [
+    "Alex",
+    "$2,000yoursChange", // leak-guard: allow (made up)
+    "$7,000", // leak-guard: allow (made up): what was put in, not what was rolled in
+    "$900", // leak-guard: allow (made up)
+    "$300", // leak-guard: allow (made up)
+    "$5,000", // leak-guard: allow (made up)
+    "$5,000Change", // leak-guard: allow (made up)
+    "$3,800", // leak-guard: allow (made up)
+  ]);
+  assert.match(
+    await page.textContent("#taxes-body"),
+    /The tax projection subtracts the year's figure and adds back what is added back/,
+  );
+  assert.match(
+    await page.textContent("#taxes-body"),
+    /What this supposes: money rolled in from another plan is money already saved/,
+  );
+  // a figure from a return is typed here, and stands ahead of what was worked out from the next run
+  await page.click(cs + ' button[aria-label="Change what 2001\'s return subtracts, Alex"]');
+  await page.fill(cs + " input", "4200");
+  await page.click(cs + " button:text-is('Keep')");
+  await page.click(cs + " button[aria-label='Change the carryover into 2001, Alex']");
+  await page.fill(cs + " input", "2500");
+  await page.click(cs + " button:text-is('Keep')");
+  assert.deepEqual(await staged(page), [
+    "your figure for what 2001's return subtracts (alex): 4200",
+    "your figure for the carryover into 2001 (alex): 2500",
+  ]);
+  const sent = await page.evaluate(() => Object.values(window.staged).map((s) => s.edit));
+  assert.deepEqual(sent, [
+    { kind: "estimate", year: "2001", key: "wi_college_savings", person: "alex", value: "4200", was: null },
+    // one typed before says what it replaces
+    { kind: "estimate", year: "2001", key: "wi_college_carryover", person: "alex", value: "2500", was: { value: "2000" } },
+  ]);
+  assert.match(await page.textContent(cs + " td >> nth=6"), /^\$4,200waiting to be saved/); // leak-guard: allow (made up)
+  await page.selectOption("#taxes-body .tax-head select", "2000");
+  const before = await page.textContent("#taxes-body");
+  assert.match(before, /Education in 2000.*Tuition paid\$80.*No education account moved this year\./s); // leak-guard: allow (made up)
+  assert.equal(await page.locator("#taxes-body table.schedule-cs").count(), 0);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test("the budget says what its period sends to each account, by the account each budget is paid from", async () => {
+  const bl = (line, account) => ({
+    line,
+    effective: "2001-01-01",
+    line_item: line,
+    account,
+    priority: "high",
+    rule: "fixed",
+    amount: "10",
+    per: "monthly",
+    note: "",
+    in_force: "yes",
+    in_words: "",
+    this_month: "",
+    last_12_months: "0",
+    scheduled: "",
+    spends_from: line,
+  });
+  const page = await open(
+    "window.__location = { parameter: { view: 'budget', period: new Date().toISOString().slice(0, 7) } };" +
+      "(function () { var m = new Date().toISOString().slice(0, 7);" +
+      "  window.__answers.getBudgetBook = { tracked: [], book: { groups: { food: 'living', kids: 'family', hobby: 'fun' }, recurring: [], days: []," +
+      "    targets: [{ month: m, line_item: 'food', priority: 'high', target: 60 }, { month: m, line_item: 'kids', priority: 'high', target: 40 }," +
+      "      { month: m, line_item: 'hobby', priority: 'low', target: 10 }]," +
+      "    lineTargets: [{ month: m, line: 'food', line_item: 'food', target: 60 }, { month: m, line: 'kids', line_item: 'kids', target: 40 }," +
+      "      { month: m, line: 'hobby', line_item: 'hobby', target: 10 }] } };" +
+      "  window.__answers.getEditor.budgetLines = " +
+      JSON.stringify([bl("food", "checking"), bl("kids", "checking"), bl("hobby", "")]) +
+      ";" +
+      "})();",
+  );
+  // a card of its own, under the period's figures and above the table
+  await page.waitForSelector("#budget-body section.card.send-to table");
+  assert.equal(await page.textContent("#budget-body .send-to h3"), "To send to each account");
+  assert.equal(
+    await page.evaluate(() => {
+      const card = document.querySelector("#budget-body .send-to");
+      const table = document.querySelector("#budget-body table.bv");
+      return !!(card.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }),
+    true,
+  );
+  const rows = await page.$$eval("#budget-body .send-to tr", (rs) =>
+    rs.map((r) => Array.from(r.querySelectorAll("td")).map((td) => td.textContent)),
+  );
+  assert.deepEqual(rows, [
+    ["Checking", "2 budgets", "$100.00"], // leak-guard: allow (made up)
+    ["No account named", "1 budget", "$10.00"], // leak-guard: allow (made up)
+    ["All of them", "", "$110.00"], // leak-guard: allow (made up)
+  ]);
   assert.deepEqual(page.errors, []);
   await page.close();
 });

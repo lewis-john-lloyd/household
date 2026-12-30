@@ -315,7 +315,10 @@ def split_payments(categorized, sched, splits, steps=None):
         if not weights and escrow > 0.004:
             continue  # nowhere to put the escrow
         pieces = [(c, interest if p == "interest" else principal if p == "principal" else shares[c]) for c, p in parts]
-        pieces = [(c, a) for c, a in pieces if abs(a) >= 0.005]
+        together: dict = {}  # principal and interest filed to one Line Item are one part of the payment
+        for c, a in pieces:
+            together[c] = round(together.get(c, 0.0) + a, 2)
+        pieces = [(c, a) for c, a in together.items() if abs(a) >= 0.005]
         out.loc[i, "splits"] = "; ".join(f"{c} {-a:.2f}" for c, a in pieces)
         out.loc[i, "line_item"] = max(pieces, key=lambda ca: ca[1])[0]
         out.loc[i, "decided_by"] = f"{out.loc[i, 'decided_by']}, {SPLIT_BY}".lstrip(", ")

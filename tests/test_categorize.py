@@ -462,3 +462,11 @@ def test_a_line_typed_into_review_by_hand_stays_until_it_is_fixed():
     q = categorize.queue(categorize.categorize(frame(rows)), carry=carry)
     assert q["key"].tolist() == ["QUILL & INK", "t9"]
     assert q.iloc[1]["note"] == "split: the parts come to 25.00, the Transaction is 30.00"
+
+
+def test_two_answered_keys_spelled_alike_cover_a_key_the_same_way_every_run():
+    # ACME GROCER and ACMEGROCER read the same once spaces are dropped: the index keeps the order it is given, and
+    # the earlier of the two is taken, so callers give the keys sorted and never as a set
+    for keys in (["ACME GROCER", "ACMEGROCER"], ["ACMEGROCER", "ACME GROCER"]):
+        index = categorize._by_first_word(sorted(keys))
+        assert categorize._longest_prefix("ACME GROCER 12", index) == "ACME GROCER"

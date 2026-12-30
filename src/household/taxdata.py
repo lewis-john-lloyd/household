@@ -441,6 +441,16 @@ PLAN_LIMIT_SOURCES = {
 }
 
 
+# Wisconsin's subtraction for what a year puts into one of its own college savings plans (Schedule CS): the
+# most a joint return subtracts for one beneficiary. From the state's College Savings Program page.
+WI_COLLEGE_SAVINGS = {2024: 5_000, 2025: 5_130, 2026: 5_280}  # 2024: that year's Schedule CS instructions
+WI_COLLEGE_SAVINGS_SOURCE = {
+    "document": "Wisconsin Department of Financial Institutions, Wisconsin 529 College Savings Program",
+    "link": "https://dfi.wi.gov/Pages/EducationalServices/CollegeSavingsCareerPlanning/CollegeSavingsProgram.aspx",
+    "read": "2026-12-30",
+}
+
+
 def plan_limits(year):
     """(limits, source) for a year's retirement plan limits: PLAN_LIMITS when the notice is all that is on file
     for the year, else the year's own law (which has no catch-up amounts yet: None)."""

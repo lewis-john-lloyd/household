@@ -18,12 +18,14 @@ from . import categorize, decisions
 
 KIND = "tax_eligible"
 CARE, MORTGAGE_INTEREST, REAL_ESTATE_TAX, INTEREST = "care", "mortgage_interest", "real_estate_tax", "interest"
-USES = (CARE, MORTGAGE_INTEREST, REAL_ESTATE_TAX, INTEREST)
+TUITION = "tuition"  # what an education account's withdrawals are set beside (education.py)
+USES = (CARE, MORTGAGE_INTEREST, REAL_ESTATE_TAX, INTEREST, TUITION)
 SETTINGS = {
     CARE: "tax_care_categories",
     MORTGAGE_INTEREST: "tax_mortgage_interest_categories",
     REAL_ESTATE_TAX: "tax_property_tax_categories",
     INTEREST: "tax_interest_categories",
+    TUITION: "tax_tuition_line_items",
 }
 ASKED = (CARE,)  # the uses whose lines are marked eligible or not
 ANSWERS = ("yes", "no")

@@ -206,6 +206,8 @@ function drawLineItemList(body: HTMLElement) {
       var now = lineItemNow(c);
       var ended = c.line_item in endedDays();
       return [
+        !ended && c.line_item.indexOf(NEEDS_NAME) === 0 ? "Needs a name" : "",
+        !ended && !now.group ? "Needs a Group" : "",
         now.priority,
         now.type ? "usually " + pretty(now.type) : "",
         ended ? "ended" : LINE_ITEM_USE[c.use || ""] === "ended" ? "" : LINE_ITEM_USE[c.use || ""],
@@ -254,6 +256,11 @@ function drawLineItemList(body: HTMLElement) {
         "Count it under another",
         "Its Transactions, rules and budgets follow. Nothing is deleted: its name becomes an old name of the other.",
       ).appendChild(lineItemMergeForm(c, done));
+      section(
+        panel,
+        "Split it into several",
+        "Each new Line Item is in this one's Group and counts as it does; a budget it holds goes with the one you give it to. Transactions stay where they are until they are filed again.",
+      ).appendChild(lineItemSplitForm(c, done));
       lineItemEnd(panel, c, done);
       lineItemRoles(panel, c, done);
       lineItemWords(panel, c, done);
@@ -264,6 +271,220 @@ function drawLineItemList(body: HTMLElement) {
       foldSections(panel, "line_item|" + c.line_item);
     },
   });
+}
+
+// One Line Item becomes several from a day: each new one is added in this one's Group with what this one counts
+// as, a budget this one holds goes to the new one it is given to (ended here that day, started there, its dated
+// amounts from that day with it), and this one ends that day unless it is kept for what is left. Nothing sits
+// below a Line Item, so this is how a Line Item that held several budgets comes to hold one each. Its
+// Transactions from that day are asked about again once it has ended, a merchant at a time.
+function lineItemSplitForm(c: Row, done: () => void) {
+  var form = el("form", null, "edit split-line-item");
+  var now = lineItemNow(c);
+  var record = lineItemRecord(c);
+  var held = linesFor(c.line_item).filter(function (l) {
+    return l.in_force === "yes";
+  });
+  var from = field(form, "From", dateInput(today().slice(0, 4) + "-01-01"));
+  var rows = el("div", null, "split-rows");
+  form.appendChild(rows);
+  var parts: { name: HTMLInputElement; budget: HTMLSelectElement }[] = [];
+  var slug = function (text: string) {
+    var s = text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    return /^[a-z]/.test(s) ? s : "";
+  };
+  var addRow = function (budgetLine: string) {
+    var row = el("div", null, "split-row");
+    var name = textInput(budgetLine ? slug(budgetLine) : "", "", "lower_case");
+    name.setAttribute("aria-label", "New Line Item " + (parts.length + 1));
+    var labels: Record<string, string> = { "": "(no budget)" };
+    held.forEach(function (l) {
+      labels[l.line] = l.line === c.line_item ? "its budget" : l.line;
+    });
+    var budget = choice(
+      [""].concat(
+        held.map(function (l) {
+          return l.line;
+        }),
+      ),
+      budgetLine,
+      labels,
+    );
+    budget.setAttribute("aria-label", "The budget it takes");
+    row.appendChild(name);
+    row.appendChild(budget);
+    rows.appendChild(row);
+    parts.push({ name: name, budget: budget });
+  };
+  (held.length > 1
+    ? held.map(function (l) {
+        return l.line;
+      })
+    : ["", ""]
+  ).forEach(addRow);
+  var more = el("div", null, "actions");
+  more.appendChild(
+    button(
+      "Another",
+      function () {
+        addRow("");
+      },
+      "text",
+    ),
+  );
+  form.appendChild(more);
+  var keepOld = el("input");
+  keepOld.type = "checkbox";
+  var keepLabel = el("label", null, "check");
+  keepLabel.appendChild(keepOld);
+  keepLabel.appendChild(document.createTextNode(" Keep " + pretty(c.line_item) + " for what is left"));
+  form.appendChild(keepLabel);
+  var error = el("div", "", "error");
+  var actions = el("div", null, "actions");
+  var keep = el("button", "Split", "filled");
+  keep.type = "submit";
+  actions.appendChild(keep);
+  form.appendChild(actions);
+  form.appendChild(error);
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    var made = parts
+      .map(function (p) {
+        // a part left without a name is made anyway and says it needs one
+        return { name: p.name.value.trim(), budget: p.budget.value, typed: !!p.name.value.trim() };
+      })
+      .filter(function (p) {
+        return p.typed || p.budget;
+      });
+    var unnamed = 0;
+    var taken = function (n: string) {
+      return editor!.line_items.some(function (x) {
+        return x.line_item === n;
+      });
+    };
+    made.forEach(function (p) {
+      if (p.typed) return;
+      do unnamed += 1;
+      while (taken(NEEDS_NAME + "_" + unnamed));
+      p.name = NEEDS_NAME + "_" + unnamed;
+    });
+    var names = made.map(function (p) {
+      return p.name;
+    });
+    var budgets = made
+      .map(function (p) {
+        return p.budget;
+      })
+      .filter(Boolean);
+    var wrong =
+      made.length < 2
+        ? "Name at least two Line Items to split it into."
+        : !isDate(from.value)
+          ? "Pick the day it starts."
+          : names.some(function (n) {
+                return !/^[a-z][a-z0-9_]*$/.test(n);
+              })
+            ? "Use lower case letters, digits and _ for each name."
+            : names.some(function (n, i) {
+                  return names.indexOf(n) !== i;
+                })
+              ? "Each new Line Item needs its own name."
+              : names.some(taken)
+                ? "One of those Line Items exists: give each a new name, or count this one under it instead."
+                : budgets.some(function (b, i) {
+                      return budgets.indexOf(b) !== i;
+                    })
+                  ? "A budget goes to one Line Item."
+                  : "";
+    if (wrong) {
+      error.textContent = wrong;
+      return;
+    }
+    made.forEach(function (p) {
+      stage(
+        {
+          kind: "line_item",
+          line_item: p.name,
+          group: now.group,
+          priority: now.priority,
+          counts_as: record.counts_as || "",
+          offered: record.offered || "",
+          retired: "",
+          was: null,
+        },
+        "Line Item " + p.name + ": new, split from " + c.line_item + ", in " + (now.group || "no Group"),
+      );
+      if (now.type)
+        stage(
+          { kind: "line_item_type", line_item: p.name, type: now.type },
+          "Line Item " + p.name + ": its Transactions are usually " + pretty(now.type),
+        );
+      var bl = held.filter(function (l) {
+        return l.line === p.budget;
+      })[0];
+      if (!bl) return;
+      stage(
+        { kind: "budget_line", line: bl.line, effective: from.value, rule: "end", was: budgetWas(bl) },
+        "budget of " + c.line_item + (bl.line === c.line_item ? "" : " (" + bl.line + ")") + ": ends " + from.value,
+      );
+      stage(
+        {
+          kind: "budget_line",
+          line: p.name,
+          effective: from.value,
+          rule: bl.rule,
+          line_item: p.name,
+          account: bl.account,
+          priority: bl.priority,
+          amount: bl.amount,
+          per: bl.per,
+          note: bl.note,
+          was: null,
+        },
+        "budget of " + p.name + ": " + bl.rule + (bl.amount ? " " + bl.amount + " " + bl.per : "") + " from " + from.value,
+      );
+      (editor!.scheduled || []).forEach(function (sc) {
+        // a dated amount from that day on goes with the budget: cancelled where it was, kept on the new one
+        if (sc.line !== bl.line || String(sc.effective).slice(0, 10) < from.value) return;
+        var day = String(sc.effective).slice(0, 10);
+        stage(
+          {
+            kind: "budget_line",
+            line: bl.line,
+            effective: day,
+            rule: "scheduled",
+            line_item: c.line_item,
+            amount: "0",
+            was: rowWas(sc),
+          },
+          "budget of " + c.line_item + ": the amount scheduled " + day + " goes to " + p.name,
+        );
+        stage(
+          {
+            kind: "budget_line",
+            line: p.name,
+            effective: day,
+            rule: "scheduled",
+            line_item: p.name,
+            amount: sc.amount,
+            was: null,
+          },
+          "budget of " + p.name + ": " + sc.amount + " scheduled " + day,
+        );
+      });
+    });
+    if (!keepOld.checked)
+      stageLineItem(
+        c,
+        { retired: from.value },
+        "Line Item " + c.line_item + ": split into " + names.join(", ") + ", and no longer a Line Item from " + from.value,
+      );
+    done();
+  };
+  return form;
 }
 
 // Name, Group, priority and what its lines usually are. A new name adds the Line Item under it and makes the old
@@ -841,6 +1062,7 @@ var LINE_ITEM_ROLES: string[][] = [
   ["lpfsa", "Paid back from the limited-purpose FSA"],
   ["care", "Care for a child: its Transactions marked tax eligible count toward the care credit"],
   ["interest", "Bank interest received, for the return"],
+  ["tuition", "Tuition: what an education account's withdrawals are set beside"],
   ["mortgage_interest", "Mortgage interest paid, for a home with no loan schedule"],
   ["property_tax", "Property tax paid, for a home with no tax bill"],
   ["offered", "Offered first when a Transaction asks which Line Item"],

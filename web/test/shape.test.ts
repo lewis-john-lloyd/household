@@ -9,7 +9,7 @@ const compiled = ["shape.js", "lines.js", "budgetview.js"]
   .map((f) => readFileSync(join(__dirname, "..", "src", f), "utf8"))
   .join("\n");
 const shape = new Function(
-  `${compiled}\nreturn { parseRows, periods, toSankeyRows, nodeTotals, parseBudget, parseTransactions, transactionsFor, parseStatus, findLine, flowSummary, reviewLines, subscriptionsPage, chargeLines, budgetChecks, targetInputs, floatingValue, priceChanged, chargeCadence, planPreview, planExtra, planRate, versionNote, compareReleases, spendingOverTime, compileSearch, sortSearch, groupSearch, searchRange, stepRange, rangeLabel, parseAmount, searchSuggest, searchPage, sharePrice, grantKey, equityRange, lastVest, priceBand, giftLines, linesBetween, lineItemsIn, budgetBook, budgetView, periodOf, periodDays, shiftPeriod, periodName, quickPicks, lensPeriods };`,
+  `${compiled}\nreturn { sendToAccounts, parseRows, periods, toSankeyRows, nodeTotals, parseBudget, parseTransactions, transactionsFor, parseStatus, findLine, flowSummary, reviewLines, subscriptionsPage, chargeLines, budgetChecks, targetInputs, floatingValue, priceChanged, chargeCadence, planPreview, planExtra, planRate, versionNote, compareReleases, spendingOverTime, compileSearch, sortSearch, groupSearch, searchRange, stepRange, rangeLabel, parseAmount, searchSuggest, searchPage, sharePrice, grantKey, equityRange, lastVest, priceBand, giftLines, linesBetween, lineItemsIn, budgetBook, budgetView, periodOf, periodDays, shiftPeriod, periodName, quickPicks, lensPeriods };`,
 )() as {
   parseRows: (values: unknown[][]) => FlowRow[];
   periods: (rows: FlowRow[]) => string[];
@@ -89,6 +89,12 @@ const shape = new Function(
     types?: unknown[][],
   ) => BudgetBook;
   budgetView: (book: BudgetBook, period: string, compare: string, sameWeeks: boolean, today: string) => BudgetView;
+  sendToAccounts: (
+    lineTargets: { month: string; line: string; target: number }[],
+    accounts: Record<string, string>,
+    from: string,
+    through: string,
+  ) => { account: string; amount: number; budgets: number }[];
   periodOf: (date: string, lens: string) => string;
   periodDays: (period: string) => [string, string];
   shiftPeriod: (period: string, n: number) => string;
@@ -2061,4 +2067,62 @@ test("spending over time by type: what was filed under who it was for counts und
     [],
   );
   assert.deepEqual(shape.spendingOverTime(old, "type", {}).keys, ["kids"]);
+});
+
+test("what the budgets send to each account: the months' targets added up by the account each is paid from", () => {
+  const targets = [
+    { month: "2001-01", line: "food", target: 60 },
+    { month: "2001-02", line: "food", target: 60 },
+    { month: "2001-02", line: "kids", target: 40 },
+    { month: "2001-02", line: "hobby", target: 10 },
+    { month: "2001-02", line: "media", target: 0 }, // nothing to send
+    { month: "2001-03", line: "kids", target: 40 },
+  ];
+  const accounts = { food: "checking", kids: "checking", hobby: "", media: "savings" };
+  assert.deepEqual(shape.sendToAccounts(targets, accounts, "2001-02", "2001-02"), [
+    { account: "checking", amount: 100, budgets: 2 },
+    { account: "", amount: 10, budgets: 1 }, // a budget that names no account
+  ]);
+  // a quarter adds its months up, and a budget counts once however many months it has
+  assert.deepEqual(shape.sendToAccounts(targets, accounts, "2001-01", "2001-03"), [
+    { account: "checking", amount: 200, budgets: 2 },
+    { account: "", amount: 10, budgets: 1 },
+  ]);
+  assert.deepEqual(shape.sendToAccounts([], accounts, "2001-01", "2001-03"), []);
+});
+
+test("status says what a Line Item still needs: a name, a Group, or one budget in place of several", () => {
+  const things = {
+    line_items_unnamed: [{ title: "needs_name_1", detail: "Needs a name", link: "line_item:needs_name_1" }],
+    line_items_ungrouped: [{ title: "hobby", detail: "Needs a Group", link: "line_item:hobby" }],
+    line_items_many_budgets: [{ title: "kids", detail: "2 budgets: camp alex, camp sam", link: "budget:kids" }],
+  };
+  const counts = { line_items_unnamed: 1, line_items_ungrouped: 1, line_items_many_budgets: 1, things };
+  const log: unknown[][] = [RUN_LOG[0], ["r2", "2001-03-02T07:00:00+00:00", "compute", JSON.stringify(counts)]];
+  const notes: unknown[][] = [
+    RUN_NOTES[0],
+    ["r2", "compute", "2001-03-02T07:00:00+00:00", 0, "line items: 1 Line Item without a name: needs_name_1"],
+    ["r2", "compute", "2001-03-02T07:00:00+00:00", 1, "line items: 1 Line Item in no Group: hobby"],
+    [
+      "r2",
+      "compute",
+      "2001-03-02T07:00:00+00:00",
+      2,
+      "line items: 1 Line Item with more than one budget (kids): a Line Item has one",
+    ],
+  ];
+  const status = shape.parseStatus(log, notes, [], []);
+  assert.deepEqual(
+    status.attention.map((a) => [a.label, a.count, a.action, a.items.map((i) => i.link)]),
+    [
+      ["Line Item needs a name", 1, "line_items", ["line_item:needs_name_1"]],
+      ["Line Item needs a Group", 1, "line_items", ["line_item:hobby"]],
+      ["Line Item has more than one budget", 1, "view:budget", ["budget:kids"]],
+    ],
+  );
+  // each card lists the Line Items it counts, each with what it needs
+  assert.deepEqual(
+    status.attention.map((a) => a.items.map((i) => [i.title, i.detail])),
+    [[["needs_name_1", "Needs a name"]], [["hobby", "Needs a Group"]], [["kids", "2 budgets: camp alex, camp sam"]]],
+  );
 });

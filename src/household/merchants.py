@@ -56,7 +56,9 @@ STANDING = ("your decision", categorize.ASKS_EACH)  # and for one the merchant's
 def roots(decided):
     """A function from a line's key to the merchant it is counted under (itself, unless a standing answer or a
     merge names a merchant its key begins with), as table lists them."""
-    index = categorize._by_first_word(set(categorize.payee_decisions(decided)) | categorize.merchant_asks(decided))
+    index = categorize._by_first_word(
+        sorted(set(categorize.payee_decisions(decided)) | categorize.merchant_asks(decided))
+    )
     return lambda key: categorize._longest_prefix(str(key), index) or str(key)
 
 
@@ -78,7 +80,7 @@ def table(categorized, decided, review_from=categorize.REVIEW_FROM, tax_waiting=
     under = {}
     for key, root in categorize.merchant_merges(decided).items():
         under.setdefault(root, []).append(key)
-    index = categorize._by_first_word(set(answered) | asking)
+    index = categorize._by_first_word(sorted(set(answered) | asking))
     waits: dict[str, int] = {}
     if tax_waiting is not None and len(tax_waiting):
         for k in tax_waiting["key"].astype(str):

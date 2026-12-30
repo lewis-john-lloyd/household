@@ -58,21 +58,25 @@ function recurringGroups(tracked: Row[], rows: Row[]): RecGroup[] {
       return t.status !== "stopped";
     })
     .forEach(function (t) {
+      // a charge is listed under its Line Item, with that Line Item's budget (a ledger from before may tie it to
+      // a budget by name: then under that budget's Line Item)
       var pays = chargeLine(t.key);
-      var inForce = linesFor(t.line_item).filter(function (l) {
+      var tied = pays
+        ? editor!.budgetLines.filter(function (l) {
+            return l.line === pays;
+          })[0]
+        : null;
+      var item = (tied && (tied.line_item || tied.spends_from)) || t.line_item || "";
+      var inForce = linesFor(item).filter(function (l) {
         return l.in_force === "yes";
       });
-      var line = pays || (inForce.length === 1 ? inForce[0].line : "");
-      var id = line ? "line:" + line : "line_item:" + (t.line_item || "");
+      var bl = tied || (inForce.length === 1 ? inForce[0] : null);
+      var line = bl ? bl.line : "";
+      var id = "line_item:" + item;
       if (!lines[id]) {
-        var bl = line
-          ? editor!.budgetLines.filter(function (l) {
-              return l.line === line;
-            })[0]
-          : null;
         lines[id] = {
           id: id,
-          name: line || t.line_item || "(no charges yet)",
+          name: item || "(no charges yet)",
           how: bl ? shortHow(bl) : inForce.length > 1 ? countOf(inForce.length, "budget", "budgets") : "No budget",
           rows: [],
           byDefault: true,
@@ -285,8 +289,6 @@ function chargeRow(t: Row, asks?: boolean) {
     })
     .filter(Boolean)
     .join(" ");
-  var pays = chargeLine(t.key);
-  if (asks && pays) sc.appendChild(el("span", "pays " + pays, "tag"));
   if (note) {
     sc.appendChild(el("span", note, "support"));
     var mine = keys.filter(function (k) {
@@ -365,7 +367,6 @@ function openCharge(key: string) {
     ["Line Item", pretty((t && t.line_item) || r.line_item)],
     ["Spelled", r.example],
     ["Includes", (t && t.includes) || r.includes],
-    ["Pays budget", chargeLine(key)],
     ["Note", r.note],
   ]);
   var done = function () {
@@ -373,7 +374,7 @@ function openCharge(key: string) {
     drawBudgetPage();
   };
   chargeHistory(d, key, chargeName(t || r), t);
-  d.appendChild(paysForm(r, done));
+  if (r.marked === "yes" || (t && t.marked === "yes")) d.appendChild(ownLineItem(r, t, done));
   d.appendChild(subscriptionForm(r, done));
   d.appendChild(mergeForm(r, editor!.subscriptions, done));
 }
@@ -550,73 +551,98 @@ function chargeAfter(all: ChargeLine[], name: string, tracked: Row | null): HTML
   );
 }
 
-// The budget line a charge pays: picking one makes that line's target follow the charge (once its rule is
-// Recurring, which the form offers to set).
-function paysForm(r: Row, done: () => void) {
+// A tracked charge that shares its Line Item can be given one of its own: nothing sits below a Line Item, so a
+// charge with its own budget is its own Line Item. Keeping this adds the Line Item (in its present one's Group),
+// files the charge's merchant to it from now on, and sets its budget from its charges.
+function ownLineItem(r: Row, t: Row | null | undefined, done: () => void) {
+  var box = el("div", null, "line-change");
+  var now = (t && t.line_item) || r.line_item || "";
+  var sharing = (editor!.subscriptions || []).filter(function (x) {
+    return x.key !== r.key && x.marked === "yes" && x.status !== "stopped" && x.line_item === now;
+  }).length;
+  var open = button(
+    "Give it its own Line Item",
+    function () {
+      box.textContent = "";
+      box.appendChild(form);
+    },
+    "text",
+  );
+  var acts = el("div", null, "actions");
+  acts.appendChild(open);
+  box.appendChild(acts);
+  if (sharing)
+    box.appendChild(
+      el(
+        "p",
+        countOf(sharing, "other tracked charge is", "other tracked charges are") + " filed to " + pretty(now) + " too.",
+        "support",
+      ),
+    );
   var form = el("form", null, "edit");
-  var lines = editor!.budgetLines
-    .filter(function (l) {
-      return l.in_force === "yes";
-    })
-    .map(function (l) {
-      return l.line;
-    })
-    .sort();
-  var now = chargeLine(r.key);
-  var labels: Record<string, string> = { "": "(no budget)" };
-  var pick = field(form, "Pays budget", choice([""].concat(lines), now, labels));
-  var say = el("div", "", "support");
+  var slug = chargeName(t || r)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  var name = field(form, "Line Item", textInput(/^[a-z]/.test(slug) ? slug : "", "", "lower_case"));
+  var home = (editor!.line_items || []).filter(function (c) {
+    return c.line_item === now;
+  })[0];
+  var group = field(form, "Group", textInput(home ? home.group : ""));
+  var error = el("div", "", "error");
   var actions = el("div", null, "actions");
-  var line = function (name: string) {
-    return editor!.budgetLines.filter(function (l) {
-      return l.line === name;
-    })[0];
-  };
-  var explain = function () {
-    var l = pick.value ? line(pick.value) : null;
-    say.textContent = !l
-      ? ""
-      : l.rule === "recurring"
-        ? "Its target follows this charge's price, plus its allowance."
-        : "Its target comes from its " + l.rule + " rule now; keeping this also makes it Recurring, so it follows the charge.";
-  };
-  pick.addEventListener("change", explain);
-  explain();
+  actions.appendChild(
+    button("Keep", function () {
+      var item = name.value.trim();
+      var wrong = !/^[a-z][a-z0-9_]*$/.test(item)
+        ? "Use lower case letters, digits and _."
+        : editor!.line_items.some(function (x) {
+              return x.line_item === item;
+            })
+          ? "That Line Item exists: file the charge's merchant to it on Books, Merchants."
+          : !group.value.trim()
+            ? "Say its Group."
+            : "";
+      if (wrong) {
+        error.textContent = wrong;
+        return;
+      }
+      stage(
+        { kind: "line_item", line_item: item, group: group.value.trim(), priority: home ? home.priority : "", was: null },
+        "Line Item " + item + ": Group " + group.value.trim(),
+      );
+      stage({ kind: "payee", key: r.key, line_item: item }, "every " + r.key + " Transaction: " + pretty(item));
+      stage(
+        {
+          kind: "budget_line",
+          line: item,
+          effective: firstOfMonth(),
+          rule: "recurring",
+          line_item: item,
+          account: "",
+          priority: home ? home.priority : "",
+          amount: "",
+          per: "monthly",
+          note: "",
+          was: null,
+        },
+        "budget of " + item + ": from its recurring charges, from " + firstOfMonth(),
+      );
+      done();
+    }),
+  );
   actions.appendChild(
     button(
-      "Keep",
+      "Cancel",
       function () {
-        if (pick.value === now) {
-          done();
-          return;
-        }
-        linkCharge(r, pick.value);
-        var l = pick.value ? line(pick.value) : null;
-        if (l && l.rule !== "recurring")
-          stage(
-            {
-              kind: "budget_line",
-              line: l.line,
-              effective: firstOfMonth(),
-              rule: "recurring",
-              line_item: l.line_item,
-              account: l.account,
-              priority: l.priority,
-              amount: "",
-              per: "monthly",
-              note: l.note,
-              was: budgetWas(l),
-            },
-            "budget " + l.line + ": recurring for " + l.line_item + " from " + firstOfMonth(),
-          );
-        done();
+        box.replaceWith(ownLineItem(r, t, done));
       },
-      "filled",
+      "text",
     ),
   );
-  form.appendChild(say);
   form.appendChild(actions);
-  return form;
+  form.appendChild(error);
+  return box;
 }
 
 function trackByKey(key: string) {
@@ -647,13 +673,13 @@ function priceAlert(t: Row, inDrawer?: boolean) {
   var line = lines[0];
   if (!line) words += "No budget pays for " + pretty(t.line_item) + ".";
   else if (line.rule === "recurring")
-    words += pretty(line.line) + " takes its target from its charges, so the target moves with it.";
+    words += pretty(t.line_item) + " takes its target from its charges, so the target moves with it.";
   else if (line.rule === "fixed" && perYear) {
     var per = line.per || "monthly";
     var now = Number(String(line.amount).replace(/,/g, "")) || 0;
     var next = Math.round((now + delta / PER_MONTH[per]) * 100) / 100;
     words +=
-      pretty(line.line) +
+      pretty(t.line_item) +
       "'s target is " +
       cents.format(now) +
       " " +
@@ -666,7 +692,7 @@ function priceAlert(t: Row, inDrawer?: boolean) {
     else
       actions.appendChild(
         button(
-          "Update " + pretty(line.line) + " to " + cents.format(next),
+          "Update " + pretty(t.line_item) + " to " + cents.format(next),
           function () {
             stage(
               {
@@ -699,7 +725,7 @@ function priceAlert(t: Row, inDrawer?: boolean) {
           "filled",
         ),
       );
-  } else words += pretty(line.line) + "'s target follows its spending on its own (" + line.in_words + ").";
+  } else words += pretty(t.line_item) + "'s target follows its spending on its own (" + line.in_words + ").";
   // the price comes from its lines: one that isn't part of the charge can be left out there
   if (!inDrawer)
     actions.appendChild(

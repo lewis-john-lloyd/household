@@ -352,7 +352,17 @@ const RECORD_KINDS: Record<string, RecordKind> = {
 };
 const WORD_SOURCES = ["bank", "store"];
 // what a Line Item can count as (facts.COUNTS)
-const LINE_ITEM_COUNTS = ["dcfsa", "lpfsa", "medical", "out_of_pocket", "care", "mortgage_interest", "property_tax", "interest"];
+const LINE_ITEM_COUNTS = [
+  "dcfsa",
+  "lpfsa",
+  "medical",
+  "out_of_pocket",
+  "care",
+  "mortgage_interest",
+  "property_tax",
+  "interest",
+  "tuition",
+];
 Object.keys(RECORD_KINDS).forEach((kind) => {
   const r = RECORD_KINDS[kind];
   EDIT_KINDS[kind] = [Object.keys(r.key), Object.keys(r.fields).concat(["remove", "was"])];

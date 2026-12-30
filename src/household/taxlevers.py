@@ -241,6 +241,33 @@ def table(year, i, flat, up, pos, paid, had, targets, line_items, plans, vests=N
         note,
     )
 
+    if "wi_college_room" in had:
+        # Wisconsin's subtraction for its own college savings plans (education.py): what the year subtracts, and
+        # what more would while a beneficiary is under the limit
+        room = float(had["wi_college_room"])
+        back = float(had.get("wi_college_addback", 0) or 0)
+        note = (
+            f"Room left under this year's limits: {_money(room)}. A contribution made by April 15 can be counted "
+            "for this year."
+            if room >= 1
+            else "Every beneficiary is at this year's limit: more put in carries over to a later year."
+        )
+        if back:
+            note += (
+                f" {_money(back)} is added back: it was withdrawn within 365 days of its deposit, and an earlier "
+                "return subtracted it."
+            )
+        add(
+            DECIDE,
+            "college_savings",
+            "College savings",
+            "Subtracted in Wisconsin",
+            float(i.get("wi_college_savings", 0) or 0),
+            f"Each {_money(STEP)} more" if room >= STEP else f"The {_money(room)} left" if room >= 1 else "More put in",
+            (owed(_more(i, wi_college_savings=min(STEP, room)), year)[0] - base) if room >= 1 else 0.0,
+            note,
+        )
+
     mine = plans[plans["plan"].isin(PRE_TAX_PLANS)] if plans is not None and len(plans) else None
     if mine is not None and len(mine):
         open_ = mine[~mine["plan"].isin(CHOSEN_ONCE)]

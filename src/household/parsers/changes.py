@@ -129,7 +129,7 @@ import pandas as pd
 
 from . import rowkinds
 from .common import ParseError, Result
-from .. import allocation, budget_checks, categorize, compute, giving, hometests, medical, schema, settings, tax
+from .. import allocation, budget, budget_checks, categorize, compute, giving, hometests, medical, schema, settings, tax
 from .. import decisions, facts, linetypes, merchants, owners, people, taxuse, valuekinds
 
 NAME = "changes"
@@ -1298,6 +1298,28 @@ def _in_force(df, key_columns, values, order=None):
     return None if hit.empty else hit.iloc[-1].to_dict()
 
 
+def _other_budget(e, edits, read):
+    """The budget a Line Item would hold beside this edit's, or "": a Line Item has one budget, so an edit that
+    gives it a second (a new one, or one moved to it) is refused. A budget that was already on the Line Item
+    is still changed where the ledger holds several from before (each can be ended, or merged into another),
+    and one this change set ends is no longer in the way."""
+    if e["rule"] in ("end", "scheduled"):
+        return ""
+    line, line_item = e["line"].strip(), e["line_item"].strip()
+    before = budget.in_force(decisions.renamed_lines(read("budget_rules"), read("proposal_decisions")))
+    if before.get(line) == line_item:
+        return ""
+    after = dict(before)
+    for x in edits:
+        if x["kind"] == "budget_line" and x["rule"] != "scheduled":
+            if x["rule"] == "end":
+                after.pop(x["line"].strip(), None)
+            else:
+                after[x["line"].strip()] = x["line_item"].strip()
+    others = sorted(name for name, item in after.items() if item == line_item and name != line)
+    return others[0] if others else ""
+
+
 def _current(e, read):
     """The row an edit that carries `was` replaces, or None when there is none."""
     kind = e["kind"]
@@ -1466,6 +1488,8 @@ def check(edits, read):
             wrong.append(f"not a Line Item: {line_item}")
         elif kind in ("budget_line", "payee_rule") and line_item and line_item not in known:
             wrong.append(f"not a Line Item: {line_item}")
+        elif kind == "budget_line" and line_item and (other := _other_budget(e, edits, read)):
+            wrong.append(f"{line_item} already has a budget ({other}): a Line Item has one, so change that one")
         elif kind == "explanation" and e["stub_id"] not in stub_ids:
             wrong.append("no such pay stub")
         elif kind == "not_duplicate":

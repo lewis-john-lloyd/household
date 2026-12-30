@@ -167,6 +167,8 @@ function drawLinesTab(body: HTMLElement) {
   } else {
     body.appendChild(layoutSwitch());
     body.appendChild(budgetSummary(v));
+    var send = sendTo(v); // its own card, under the period's figures and above the table
+    if (send) body.appendChild(send);
     var layout = layoutNow();
     body.appendChild(layout === "kind" ? kindView(v) : layout === "cards" ? cardsView(v) : budgetTable(v));
   }
@@ -187,6 +189,48 @@ function drawLinesTab(body: HTMLElement) {
   );
   if (budget.open && budget.open.line_item) openLine(budget.open.line_item, v, budget.open.line);
   else if (budget.open && budget.open.line === "") openNewLine();
+}
+
+// What the period's budgets send to each account, as a card of its own: every budget's target over the period's
+// months, added up by the account it is paid from. It is what to move where for the period, whatever has been
+// spent so far. No card when no budget has a target in the period.
+function sendTo(v: BudgetView): HTMLElement | null {
+  var box = el("section", null, "card send-to");
+  box.setAttribute("aria-label", "To send to each account");
+  var accounts: Record<string, string> = {};
+  (editor!.budgetLines || []).forEach(function (l) {
+    accounts[l.line] = l.account || "";
+  });
+  var days = periodDays(v.period); // the whole period, whether or not it is over
+  var rows = sendToAccounts(budget.data!.book.lineTargets || [], accounts, days[0].slice(0, 7), days[1].slice(0, 7));
+  if (!rows.length) return null;
+  box.appendChild(el("h3", "To send to each account"));
+  box.appendChild(
+    el(
+      "p",
+      "What the budgets of " +
+        periodName(v.period) +
+        " come to, by the account each is paid from. A budget's account is set with its budget.",
+      "support",
+    ),
+  );
+  var table = el("table");
+  var total = 0;
+  rows.forEach(function (r) {
+    total += r.amount;
+    var tr = el("tr");
+    cell(tr, r.account ? pretty(r.account) : "No account named", "text");
+    cell(tr, countOf(r.budgets, "budget", "budgets"), "text");
+    cell(tr, cents.format(r.amount), "num");
+    table.appendChild(tr);
+  });
+  var sum = el("tr", null, "total");
+  cell(sum, "All of them", "text");
+  cell(sum, "", "text");
+  cell(sum, cents.format(total), "num");
+  table.appendChild(sum);
+  box.appendChild(table);
+  return box;
 }
 
 function budgetControls(v: BudgetView) {

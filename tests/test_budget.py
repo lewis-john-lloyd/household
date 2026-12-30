@@ -262,6 +262,13 @@ def test_a_loan_line_budgets_its_part_of_each_months_scheduled_payment():
     parts = budget.loan_parts(sched, splits)
     assert parts[("household", "2020-02")] == (1000.0, "interest")
     assert parts[("misc", "2020-03")] == (200.1, "principal")
+    # one Line Item named for both holds the two together
+    one = budget.loan_parts(sched, {"home": [("household", "interest"), ("household", "principal")]})
+    assert one[("household", "2020-03")] == (1199.1, "principal and interest")
+    # and so do two parts whose Line Items were since counted under one
+    counted = budget.loan_parts(sched, splits, {"household": "hobby", "misc": "hobby"})
+    assert counted[("hobby", "2020-03")] == (1199.1, "principal and interest")
+    assert ("household", "2020-03") not in counted and ("misc", "2020-03") not in counted
     out = by(
         budget.targets(
             rules(

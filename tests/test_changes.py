@@ -1562,3 +1562,64 @@ def test_a_person_or_an_event_changed_since_the_page_read_it_is_refused():
     assert "was must give every field the edit replaces; missing date" in refused(
         doc(lake | {"was": {"name": "The lake"}})
     )
+
+
+def _budget(line, line_item, rule="fixed", effective="2026-02-01", **more):
+    base = {"kind": "budget_line", "line": line, "effective": effective, "rule": rule, "line_item": line_item}
+    amount = {} if rule == "end" else {"priority": "high", "amount": "50", "per": "monthly"}
+    return base | amount | more
+
+
+def test_a_line_item_holds_one_budget_so_a_second_is_refused_and_the_first_can_still_be_changed():
+    # a new budget on a Line Item that has one, and one moved onto it
+    assert "food already has a budget (groceries)" in refused(doc(_budget("food", "food")))
+    reader = ledger_reader(
+        **(
+            LEDGER
+            | {"budget_rules": pd.concat([LEDGER["budget_rules"], table("budget_rules", _budget("kids", "kids"))])}
+        )
+    )
+    assert "food already has a budget (groceries)" in refused(doc(_budget("kids", "food")), reader)
+    # the one it has is changed as before, a Line Item with none takes one, and a dated amount is no second budget
+    was = {"was": GROCERIES_WAS}
+    changes.parse(doc(_budget("groceries", "food", amount="60", **was))).check(ledger_reader(**LEDGER))
+    changes.parse(doc(_budget("hobby", "hobby"))).check(ledger_reader(**LEDGER))
+    dated = {"kind": "budget_line", "line": "groceries", "effective": "2026-03-01", "rule": "scheduled"}
+    changes.parse(doc(dated | {"line_item": "food", "amount": "20"})).check(ledger_reader(**LEDGER))
+    # ended in the same change set, the old budget is no longer in the way: a Line Item's budget is replaced
+    replaced = doc(_budget("groceries", "food", rule="end", **was), _budget("food", "food"))
+    changes.parse(replaced).check(ledger_reader(**LEDGER))
+
+
+def test_budgets_from_before_that_share_a_line_item_are_still_changed_ended_and_merged():
+    both = pd.concat([LEDGER["budget_rules"], table("budget_rules", _budget("treats", "food", effective="2025-01-01"))])
+    reader = ledger_reader(**(LEDGER | {"budget_rules": both}))
+    was = GROCERIES_WAS | {"amount": "50.00"}
+    changes.parse(doc(_budget("treats", "food", amount="70", was=was))).check(reader)  # one of the two, changed
+    merged = doc(
+        _budget("treats", "food", rule="end", was=was), _budget("groceries", "food", amount="550", was=GROCERIES_WAS)
+    )
+    changes.parse(merged).check(reader)
+    assert "food already has a budget" in refused(doc(_budget("more", "food")), reader)  # but never a third
+
+
+def test_a_line_item_split_into_two_is_one_change_set_of_the_edits_there_already_are():
+    # what the pages keep for a split: the new Line Items, the old budget ended and a new one on the Line Item
+    # that takes it, and the old Line Item ended from the day
+    new = {"kind": "line_item", "group": "living", "priority": "high", "counts_as": "", "offered": "", "retired": ""}
+    split = doc(
+        new | {"line_item": "meals"},
+        new | {"line_item": "treats"},
+        _budget("groceries", "food", rule="end", was=GROCERIES_WAS),
+        _budget("meals", "meals"),
+        {"kind": "line_item", "line_item": "food", "group": "living", "priority": "high", "retired": "2026-02-01"}
+        | {"counts_as": "", "offered": "", "was": {"group": "living", "priority": "high"}},
+    )
+    result = changes.parse(split)
+    result.check(ledger_reader(**LEDGER))
+    rules = result.tables["budget_rules"]
+    assert rules[["line", "line_item", "rule"]].values.tolist() == [
+        ["groceries", "food", "end"],
+        ["meals", "meals", "fixed"],
+    ]
+    assert set(result.tables["line_items"]["line_item"]) == {"meals", "treats", "food"}

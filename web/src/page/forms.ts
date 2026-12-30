@@ -65,6 +65,8 @@ var PAGE_PARTS: Record<string, string[][]> = {
     ["history", "History"],
     ["8949", "Form 8949"],
     ["medical", "Medical"],
+    ["giving", "Giving"],
+    ["education", "Education"],
   ],
   // what you are paid, what vests, what is held back from both, and next year's paychecks: Jobs and Equity are
   // views of their own, Withholding an editor part, and Next year is drawn by the Taxes view
@@ -390,7 +392,6 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
     note: "",
     in_force: "new",
   };
-  var name = isNew ? field(form, "Budget", textInput(preset || "", "", "groceries")) : null;
   var effective = field(form, "From", dateInput(firstOfMonth()));
   var rule = field(form, "Target from", choice(RULES, l.rule === "end" ? "fixed" : l.rule, RULE_NAMES));
   var amount = field(form, "Amount", textInput(l.amount, "amount"));
@@ -408,15 +409,11 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
     );
   var charges = el("div", null, "recurring-sum");
   form.appendChild(charges);
-  // the charges this line pays: picked here, or linked already (a recurring line counts these alone)
+  // the charges a budget set from its recurring charges counts: the tracked ones filed to its Line Item (and any
+  // that a ledger from before tied to this budget by name)
   var ongoing = (editor!.subscriptions || []).filter(function (r) {
-    return r.status !== "stopped" && r.marked !== "no";
+    return r.status !== "stopped" && r.marked === "yes";
   });
-  var paid: Record<string, boolean> = {};
-  ongoing.forEach(function (r) {
-    paid[r.key] = !isNew && chargeLine(r.key) === l.line;
-  });
-  var picked: Record<string, boolean> = Object.assign({}, paid);
   var showCharges = function () {
     var recurring = rule.value === "recurring";
     // an averaged bill's amount is how many of its bills to average
@@ -430,61 +427,36 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
     charges.textContent = "";
     charges.hidden = !recurring;
     if (!recurring) return;
-    var anyPicked = ongoing.some(function (r) {
-      return picked[r.key];
+    var mine = ongoing.filter(function (r) {
+      var tied = chargeLine(r.key);
+      return tied ? !isNew && tied === l.line : r.line_item === line_item.value;
     });
-    var mine = anyPicked
-      ? ongoing.filter(function (r) {
-          return picked[r.key];
-        })
-      : ongoing.filter(function (r) {
-          return r.marked === "yes" && r.line_item === line_item.value && !chargeLine(r.key);
-        });
     var total = 0;
-    mine.forEach(function (r) {
-      total += (Number(r.yearly) || 0) / 12;
-    });
-    var pick = el("fieldset", null, "charge-pick");
-    pick.appendChild(el("legend", "Recurring charges this budget pays"));
-    ongoing
+    var list = el("div", null, "charge-pick");
+    list.appendChild(
+      el("div", "Tracked recurring charges in " + (line_item.value ? pretty(line_item.value) : "this Line Item"), "label"),
+    );
+    mine
       .slice()
       .sort(function (a, b) {
-        var rank = function (r: Row) {
-          return picked[r.key] ? 0 : r.line_item === line_item.value ? 1 : 2;
-        };
-        return rank(a) - rank(b) || chargeName(a).localeCompare(chargeName(b));
+        return chargeName(a).localeCompare(chargeName(b));
       })
       .forEach(function (r) {
-        var other = chargeLine(r.key);
-        var box = el("input");
-        box.type = "checkbox";
-        box.checked = !!picked[r.key];
-        box.addEventListener("change", function () {
-          picked[r.key] = box.checked;
-          showCharges();
-        });
-        var label = el("label", null, "sum-row");
-        var name = el("span");
-        name.appendChild(box);
-        name.appendChild(
-          document.createTextNode(" " + chargeName(r) + (other && other !== lineName() ? " (pays " + other + ")" : "")),
-        );
-        label.appendChild(name);
-        label.appendChild(el("span", cents.format((Number(r.yearly) || 0) / 12) + " a month"));
-        pick.appendChild(label);
+        total += (Number(r.yearly) || 0) / 12;
+        var row = el("div", null, "sum-row");
+        row.appendChild(el("span", chargeName(r)));
+        row.appendChild(el("span", cents.format((Number(r.yearly) || 0) / 12) + " a month"));
+        list.appendChild(row);
       });
-    if (!ongoing.length) pick.appendChild(el("div", "No recurring charges found yet.", "support"));
-    charges.appendChild(pick);
-    if (!anyPicked)
-      charges.appendChild(
+    if (!mine.length)
+      list.appendChild(
         el(
           "div",
-          mine.length
-            ? "None picked: the budget counts the tracked charges in " + line_item.value + " that pay no other budget."
-            : "None picked, and no tracked charges in " + (line_item.value || "this Line Item") + ": pick the ones it pays.",
+          "None yet: track a charge on Recurring, and it counts here when its Transactions are filed to this Line Item.",
           "support",
         ),
       );
+    charges.appendChild(list);
     var allowance = isAmount(amount.value.trim()) ? Number(amount.value.replace(/,/g, "")) * (PER_MONTH[per.value] || 1) : 0;
     var a = el("div", null, "sum-row");
     a.appendChild(el("span", "Allowance for the rest"));
@@ -506,8 +478,14 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
   var note = field(form, "Note", textInput(l.note, "wide"));
   var error = el("div", "", "error");
   var actions = el("div", null, "actions");
+  // a budget is its Line Item's: a new one is kept under the Line Item's name, one from before under the name it had
   function lineName() {
-    return isNew ? name!.value.trim() : l.line;
+    return isNew ? line_item.value : l.line;
+  }
+  function budgetOf(item: string) {
+    return linesFor(item).filter(function (x) {
+      return x.in_force === "yes" && x.line !== l.line;
+    })[0];
   }
   actions.appendChild(
     button(isNew ? "Add budget" : l.in_force === "ended" ? "Start again" : "Keep", function () {
@@ -524,12 +502,12 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
         note: note.value.trim(),
         was: isNew ? null : budgetWas(l),
       };
-      var wrong = !e.line
-        ? "Name the budget."
+      var wrong = !e.line_item
+        ? "Pick a Line Item."
         : !isDate(e.effective)
           ? "Pick the date it starts."
-          : !e.line_item
-            ? "Pick a Line Item."
+          : budgetOf(e.line_item) && (isNew || e.line_item !== (l.line_item || l.spends_from))
+            ? pretty(e.line_item) + " already has a budget: a Line Item has one, so change that one."
             : e.amount && !isAmount(e.amount)
               ? "The amount is not a number."
               : !e.amount && (e.rule === "fixed" || e.rule === "billed" || e.rule === "sinking_fund")
@@ -541,20 +519,8 @@ function budgetForm(given: Row | null, done: () => void, preset?: string) {
       }
       stage(
         e,
-        "budget " +
-          e.line +
-          ": " +
-          e.rule +
-          (e.amount ? " " + e.amount + " " + e.per : "") +
-          " for " +
-          e.line_item +
-          " from " +
-          e.effective,
+        "budget of " + e.line_item + ": " + e.rule + (e.amount ? " " + e.amount + " " + e.per : "") + " from " + e.effective,
       );
-      if (e.rule === "recurring")
-        ongoing.forEach(function (r) {
-          if (picked[r.key] !== paid[r.key]) linkCharge(r, picked[r.key] ? e.line : "");
-        });
       done();
     }),
   );

@@ -141,10 +141,24 @@ function openLine(line_item: string, v: BudgetView, only?: string) {
     d.appendChild(budgetForm(null, redraw, line_item));
     return;
   }
+  var live = lines.filter(function (bl) {
+    return bl.in_force === "yes";
+  });
+  if (live.length > 1) {
+    // budgets from before a Line Item had one: they still add up, and each can be merged into another or ended
+    section(
+      d,
+      "More than one budget",
+      pretty(line_item) +
+        " holds " +
+        live.length +
+        " budgets from before a Line Item had one. Merge them into one here, or split the Line Item on Books, Line Items, so each has its own.",
+    );
+  }
   lines.forEach(function (bl) {
     section(
       d,
-      lines.length > 1 || only ? "Budget: " + bl.line : "Budget",
+      live.length > 1 || only ? "Budget: " + bl.line : "Budget",
       bl.in_force === "ended"
         ? "Ended " + bl.effective + "."
         : "Since " + longDay(bl.effective) + ": " + bl.in_words + "." + (bl.scheduled ? " Scheduled: " + bl.scheduled + "." : ""),
@@ -201,30 +215,17 @@ function lineChange(bl: Row, redraw: () => void, line_item: string) {
     change.setAttribute("aria-label", "Change budget " + bl.line);
     var acts = el("div", null, "actions");
     acts.appendChild(change);
-    if (bl.in_force !== "scheduled only") {
+    if (bl.in_force !== "scheduled only" && mergeTargets(bl).length)
       acts.appendChild(
         button(
-          "Rename",
+          "Merge into…",
           function () {
-            box.replaceWith(renameForm(bl, redraw, line_item));
+            box.replaceWith(lineMergeForm(bl, redraw, line_item));
           },
           "text",
         ),
       );
-      if (mergeTargets(bl).length)
-        acts.appendChild(
-          button(
-            "Merge into…",
-            function () {
-              box.replaceWith(lineMergeForm(bl, redraw, line_item));
-            },
-            "text",
-          ),
-        );
-    }
     box.appendChild(acts);
-    var renamed = changeNote("budget_line_name|" + bl.line);
-    if (renamed) box.appendChild(el("p", renamed, "staged-note"));
     return box;
   }
   box.appendChild(budgetForm(bl, redraw, line_item));
@@ -446,72 +447,16 @@ function lineChecks(d: HTMLElement, l: ViewLine, v: BudgetView) {
   });
 }
 
-// The names budget lines have or are about to have (a rename waiting for a run counts), so a new name is new.
-function lineNamesTaken(): string[] {
-  var names = (editor!.budgetLines || []).map(function (l) {
-    return l.line;
-  });
-  Object.keys(staged)
-    .concat(Object.keys(savedEdits))
-    .forEach(function (t) {
-      var s = staged[t] || savedEdits[t];
-      if (s && s.edit.kind === "budget_line_name") names.push(String(s.edit.name));
-    });
-  return names;
-}
-
-// A line's new name: its history, scheduled amounts and the charges it pays go with it (decisions.line_names).
-function renameForm(bl: Row, redraw: () => void, line_item: string) {
-  var form = el("form", null, "edit line-change");
-  form.appendChild(el("p", "Its history, scheduled amounts and the charges it pays keep the new name.", "support"));
-  var name = field(form, "New name", textInput(bl.line, "wide"));
-  var error = el("div", "", "error");
-  var actions = el("div", null, "actions");
-  actions.appendChild(
-    button("Keep", function () {
-      var next = name.value.trim();
-      var why = !next
-        ? "Name the budget."
-        : next.length > 60
-          ? "A name is at most 60 characters."
-          : next === bl.line
-            ? "That is its name now."
-            : lineNamesTaken().indexOf(next) >= 0
-              ? "A budget is already called " + next + ": merge the two instead."
-              : "";
-      if (why) {
-        error.textContent = why;
-        return;
-      }
-      stage({ kind: "budget_line_name", line: bl.line, name: next }, "budget " + bl.line + ": renamed " + next);
-      redraw();
-    }),
-  );
-  actions.appendChild(
-    button(
-      "Cancel",
-      function () {
-        form.replaceWith(lineChange(bl, redraw, line_item));
-      },
-      "text",
-    ),
-  );
-  form.appendChild(actions);
-  form.appendChild(error);
-  return form;
-}
-
-// The lines one could be merged into: the others in force, its own Line Item's first.
+// The budgets one could be merged into: the others in force on its own Line Item. (Budgets of two Line Items
+// become one by merging the Line Items, on Books.)
 function mergeTargets(bl: Row): Row[] {
   var own = bl.line_item || bl.spends_from;
   return (editor!.budgetLines || [])
     .filter(function (l) {
-      return l.line !== bl.line && l.in_force === "yes";
+      return l.line !== bl.line && l.in_force === "yes" && (l.line_item || l.spends_from) === own;
     })
     .sort(function (a, b) {
-      var x = (a.line_item || a.spends_from) === own ? 0 : 1,
-        y = (b.line_item || b.spends_from) === own ? 0 : 1;
-      return x - y || a.line.localeCompare(b.line);
+      return a.line.localeCompare(b.line);
     });
 }
 

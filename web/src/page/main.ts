@@ -125,9 +125,11 @@ function setView(next: string) {
   load();
 }
 
+// What Cashflow adds up by: Group, Line Item or Type. One choice for the Sankey, the Table and Over time.
 function setLevel(next: string) {
   level = next;
-  press(["group", "line_item", "type"], level);
+  (byId("level") as HTMLSelectElement).value = level;
+  spend.by = level as "group" | "line_item" | "type";
   load();
 }
 
@@ -206,14 +208,8 @@ google.charts.setOnLoadCallback(function () {
       e.returnValue = "";
     }
   });
-  byId("group").addEventListener("click", function () {
-    setLevel("group");
-  });
-  byId("line_item").addEventListener("click", function () {
-    setLevel("line_item");
-  });
-  byId("type").addEventListener("click", function () {
-    setLevel("type");
+  byId("level").addEventListener("change", function () {
+    setLevel((byId("level") as HTMLSelectElement).value);
   });
   loadSavedEdits(); // what was saved and no run has applied yet shows as saved, not as unchanged
   // A link can open a page: ?view=taxes, or ?view=edit&tab=review (the weekly email's links do).

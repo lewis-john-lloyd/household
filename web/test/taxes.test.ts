@@ -173,3 +173,42 @@ test("the overview's rows come in the engine's order, an empty figure empty; a r
   );
   assert.equal(page.overview[1].effectLabel, "Each 1,000 more");
 });
+
+test("education savings come a year at a time, newest first: each account, its Schedule CS year and the tuition paid", () => {
+  const head = ["year", "account_id", "owner", "contributed", "rolled_in", "withdrawn", "limit"];
+  const cs = ["carryover_in", "within_365", "added_back", "subtraction", "carryover_out", "typed_carryover", "typed_subtraction"];
+  const education: unknown[][] = [
+    [...head, ...cs, "tuition_paid", "run_id"],
+    [2000, "plan_alex", "alex", 50, 0, 0, "", "", "", "", "", "", "", "", "", "r2"],
+    [2000, "", "", 50, 0, 0, "", "", "", "", "", "", "", "", 0, "r2"],
+    [2001, "plan_alex", "alex", 7000, 400, 900, 5000, 2000, 900, 300, 5000, 3800, 2000, "", "", "r2"],
+    [2001, "plan_sam", "sam", 60, 0, 0, "", "", "", "", "", "", "", "", "", "r2"],
+    [2001, "", "", 7060, 400, 900, "", 2000, 900, 300, 5000, 3800, "", "", 950, "r2"],
+  ];
+  const page = taxes.taxPage({ education });
+  assert.deepEqual(
+    page.education.map((y) => y.year),
+    ["2001", "2000"],
+  );
+  const y = page.education[0];
+  assert.deepEqual(
+    [y.contributed, y.rolledIn, y.withdrawn, y.subtraction, y.addedBack, y.tuitionPaid],
+    [7060, 400, 900, 5000, 300, 950],
+  );
+  const alex = { carryoverIn: 2000, within365: 900, addedBack: 300, subtraction: 5000, carryoverOut: 3800 };
+  assert.deepEqual(y.accounts, [
+    {
+      account: "plan_alex",
+      owner: "alex",
+      contributed: 7000,
+      rolledIn: 400,
+      withdrawn: 900,
+      limit: 5000,
+      cs: { ...alex, typedCarryover: 2000, typedSubtraction: null }, // the carryover is the household's own figure
+    },
+    // another state's plan: Wisconsin has no limit to say and no Schedule CS year
+    { account: "plan_sam", owner: "sam", contributed: 60, rolledIn: 0, withdrawn: 0, limit: null, cs: null },
+  ]);
+  assert.deepEqual([page.education[1].subtraction, page.education[1].addedBack], [null, null]);
+  assert.deepEqual(taxes.taxPage({}).education, []); // Reports from before the engine wrote the tab
+});

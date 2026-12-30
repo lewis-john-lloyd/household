@@ -135,6 +135,8 @@ commit what changed; a failure names the table, not the row.
 
 ## 11. A budget is Groups of line items, and a line item is a Line Item
 
+*Replaced by decision 31: a budget is its Line Item's, and nothing sits below a Line Item.*
+
 **Decided.** The Budget page has three levels. A Group (`line_items.group`) is a high-level description:
 home, media, giving. A line item is one Line Item, the level spending is categorized at. A budget line
 (`budget_rules`) says how a line item's budget is set; most line items have one, and one with several (a
@@ -244,6 +246,8 @@ discarded after that makes the second one stale, and ingest refuses it with the 
 
 ## 17. What a line is, who it was for and what it was part of are three facts
 
+*Its words are replaced by decision 31 (a line of the ledger is a Transaction, and what it is filed to is a Line Item); what it decides stands.*
+
 **Decided.** A line's Line Item was being asked three things: what was bought, which budget line pays, and
 what happening it belonged to. They are kept apart (`owners.py`). Categorization still says what a line is,
 and that is its **type**. For most lines the type is also the line item that pays. For the types the
@@ -290,6 +294,8 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 **A home's records come first.** Mortgage interest and property tax are not waited for in the books at all: the loan's schedule gives the whole year's interest in January, and the tax bill gives the tax (`taxbook.home`). They stand ahead of the books' lines and of a typed estimate, so neither a Line Item setting nor an estimate is needed for a home whose loan and bill are in the ledger. A home loan with no row in `loans` adds nothing: the way to count it is to give it one.
 
 ## 20. Line Item, Group and type are three things
+
+*Replaced by decision 31: a budget is its Line Item's, and nothing sits below a Line Item.*
 
 **Decision.** A Line Item is the budget primitive: every line, or part of a split, sits in exactly one. A Group is a set of Line Items. A type describes the thing bought and is independent of the Line Item: a line has at most one, from itself, its merchant or its Line Item (`linetypes.py`). The types are a short flat list the household keeps. A line nothing gives a type is untyped, and no one is asked.
 
@@ -395,3 +401,18 @@ trip's. Counting it in the event's year, with the booking held as prepaid, was c
 
 **Also from the same audit.** The retirement plan's spending starts from the budget's targets where the budget has one for a Line Item, as next year's pay plan does, and from what was spent where it has none (`retirement.ledger.budget_year`). A name the ledger uses (an account's owner, a pay stub's person) is held against the household's people and said when it is not one of them, as is a birth date on a Social Security statement that is not the person's (`people.unknown`). What on a stub is big enough to be a vest or a bonus is said in one place (`jobs.VEST_SIZED`). And each list the page works out again from changes in hand is held to the engine's working of the same changes by a fixture both check (`tests/test_after_edits.py`): medical, home tests, people, events, merchants and home projects.
 
+## 31. A Transaction is filed to a Line Item, a Line Item is in a Group, and a Line Item has one budget
+
+**Decision.** Three defined terms, written with their capitals wherever a page or a doc means the defined thing. A **Transaction** is one movement of money in the ledger. A **Line Item** is what a Transaction (or a part of a split) is filed to, and what a budget is for. A **Group** is a set of Line Items, and is their sum. That is the whole tree: nothing sits below a Line Item and nothing between a Line Item and its Group. The same words in lower case stay ordinary nouns (a pay stub's line, a tax return's line, a bank's own category for a charge).
+
+A Line Item has at most one budget, and the budget is the Line Item's own: how it is worked out, its amount, how often, the account it is paid from. A budget has no name of its own. A recurring charge that has a budget of its own is a Line Item of its own. A loan's principal and interest are one Line Item, and the loan's schedule says how much of a payment is which where the tax return needs the interest.
+
+**Why.** The Budget page had rows that could not say whether they were within budget: a Line Item that held several budgets showed each beneath it with a target and no spending, because spending is filed to the Line Item and not to a budget. Recurring charges and a loan's parts hung beneath Line Items the same way, and who was given what hung beneath a giving Line Item. Every one of those was a level below the one Transactions are filed to. With one budget per Line Item, every row has a budget beside what it spent, and the level between (which the pages had called a category) has nothing left to do.
+
+**How it is held.** The words: the pages' strings are held to the capitals by a test (`web/test/terms.test.ts`), with each ordinary use listed there. The one budget: a change set that gives a Line Item a second budget is refused (`changes._other_budget`), and the pages do not offer one. Several budgets on one Line Item from before are still read and added up, are named on the Status page, and are resolved by the household: merged into one in the Line Item's drawer, or the Line Item split into several on Books, Line Items, each new one taking a budget. A split is the edits there already were (new Line Items, the old budget ended and one started on the Line Item that takes it, the old Line Item ended from the day), so the books ask again about the Transactions filed to what ended, a merchant at a time. A Line Item made without a name says it needs one, and one in no Group says it needs a Group (`stage_compute._line_item_notices`).
+
+**The ledger.** The tables and columns took the new names in place (`schema.RENAMED_TABLES`, `schema.RENAMED_COLUMNS`): the first run after the release renames the tabs and their header cells and changes no row. A word kept as a value in a row from before (an edit's kind, a setting's key) is read as the word of now (`schema.OLD_WORDS`), and a change set saved by a page from before is read the same way (`changes._as_now`). `budget_rules.line` stays as the key a budget row was written under: a new budget is written under its Line Item's name, and one from before keeps the name it had, which no page shows. The settings that list Line Items for a tax or plan use keep the keys they had (`tax_care_categories` and the like).
+
+**What moved.** Who was given what, and whether it is deductible, is on Taxes, Giving, beside Medical: it is a question of the tax year. The Budget page keeps the giving Line Items as rows like any other. A loan's parts are Line Items of their Group; the row that rolled them up is gone, since the Group is that sum.
+
+**What stayed.** Type is still independent of the Line Item (decision 20's substance), and who a Transaction was for and what it was part of are still their own facts (decision 17). The verb is still categorize.

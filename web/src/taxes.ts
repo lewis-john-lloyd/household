@@ -62,6 +62,86 @@ interface TaxPage {
   law: Record<string, string>[]; // the latest year's tax law values, each with its document, page and quote
   parts: Record<string, TaxPart[]>; // "year|key": what a projected line is made of (tax_inputs)
   overview: TaxFigure[]; // what moved the year's bottom line and what is still decided (taxlevers.table)
+  education: EducationYear[]; // each year's education savings, newest first (education.by_year)
+}
+
+/** A beneficiary's year on Wisconsin's Schedule CS (education.schedule_cs): what carried in, what was withdrawn
+ * within 365 days of its deposit and what of that is added back, what the year subtracts and what carries on.
+ * typedCarryover and typedSubtraction are the household's own figures where it typed them, else null. */
+interface ScheduleCs {
+  carryoverIn: number;
+  within365: number;
+  addedBack: number;
+  subtraction: number;
+  carryoverOut: number;
+  typedCarryover: number | null;
+  typedSubtraction: number | null;
+}
+
+/** One education account's year: what went in, what was rolled in from another plan and what came out. limit is
+ * the most Wisconsin subtracts for its beneficiary that year, null for another state's plan or a year not on
+ * file; cs is its beneficiary's Schedule CS year, on the first of a beneficiary's accounts and null elsewhere. */
+interface EducationAccount {
+  account: string;
+  owner: string;
+  contributed: number;
+  rolledIn: number;
+  withdrawn: number;
+  limit: number | null;
+  cs: ScheduleCs | null;
+}
+
+/** A year of education savings: every account together, what Wisconsin subtracts and adds back that year (null
+ * with no Schedule CS year), the tuition paid, and each account. */
+interface EducationYear {
+  year: string;
+  contributed: number;
+  rolledIn: number;
+  withdrawn: number;
+  subtraction: number | null;
+  addedBack: number | null;
+  tuitionPaid: number;
+  accounts: EducationAccount[];
+}
+
+/** The years of education savings from the Reports tab education, newest first. A year's row with no account is
+ * its whole; a tab from before the engine wrote one gives no years. */
+function educationYears(rows: Record<string, string>[]): EducationYear[] {
+  const years: Record<string, EducationYear> = {};
+  const none = { contributed: 0, rolledIn: 0, withdrawn: 0, subtraction: null, addedBack: null, tuitionPaid: 0 };
+  const of = (year: string): EducationYear => years[year] || (years[year] = { year, ...none, accounts: [] });
+  const amount = (text: string | undefined) => numberOr(text || "", null);
+  for (const r of rows) {
+    if (!r.year) continue;
+    const y = of(r.year);
+    const sums = {
+      contributed: Number(r.contributed) || 0,
+      rolledIn: Number(r.rolled_in) || 0,
+      withdrawn: Number(r.withdrawn) || 0,
+    };
+    const subtraction = amount(r.subtraction);
+    if (!r.account_id) {
+      Object.assign(y, sums, { subtraction, addedBack: amount(r.added_back), tuitionPaid: Number(r.tuition_paid) || 0 });
+      continue;
+    }
+    const cs: ScheduleCs | null =
+      subtraction == null
+        ? null
+        : {
+            carryoverIn: Number(r.carryover_in) || 0,
+            within365: Number(r.within_365) || 0,
+            addedBack: Number(r.added_back) || 0,
+            subtraction,
+            carryoverOut: Number(r.carryover_out) || 0,
+            typedCarryover: amount(r.typed_carryover),
+            typedSubtraction: amount(r.typed_subtraction),
+          };
+    y.accounts.push({ account: r.account_id, owner: r.owner || "", ...sums, limit: amount(r.limit), cs });
+  }
+  return Object.keys(years)
+    .sort()
+    .reverse()
+    .map((k) => years[k]);
 }
 
 /** A row of the overview: pay that moved the year's bottom line, or a thing still decided (taxlevers.py). */
@@ -184,6 +264,7 @@ function taxPage(tabs: Record<string, unknown[][]>): TaxPage {
         note: r.note,
       })),
     parts: taxParts(rowsOf(tabs.tax_inputs || [])),
+    education: educationYears(rowsOf(tabs.education || [])),
   };
 }
 

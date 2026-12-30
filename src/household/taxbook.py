@@ -14,7 +14,7 @@ tax bill. Neither waits on a Line Item setting or a typed estimate, and neither 
 
 import pandas as pd
 
-from . import care, categorize, giving, house, medical, mortgage, settings, taxuse
+from . import care, categorize, education, giving, house, medical, mortgage, settings, tax, taxuse
 
 TAXABLE = "taxable"
 
@@ -86,12 +86,14 @@ def home(year, loans, events, properties, values, bills, params, today):
     return out
 
 
-def booked(year, categorized, params, decided, line_items, activity, accounts, folks, homes=None):
+def booked(year, categorized, params, decided, line_items, activity, accounts, folks, homes=None, facts=None):
     """{key: amount} for the year, only the keys the books have something for: charity, mortgage_interest,
-    real_estate_tax, taxable_interest, ordinary_dividends and medical, and for dependent care care_paid,
-    care_expenses (what counts), care_unmarked and care_persons. Also "care_lines", the lines behind them, and
-    "sources": {key: (part, detail)}, where each of the first five came from. homes: home(), whose figures
-    stand ahead of the books' lines."""
+    real_estate_tax, taxable_interest, ordinary_dividends, Wisconsin's college savings subtraction and what it
+    adds back (wi_college_savings, wi_college_addback: education.for_return) and medical, and for dependent
+    care care_paid, care_expenses (what counts), care_unmarked and care_persons. Also "care_lines", the lines
+    behind them, and "sources": {key: (part, detail)}, where each of the first seven came from. homes: home(),
+    whose figures stand ahead of the books' lines. facts: return_facts, for the college savings figures typed
+    there."""
     household = settings.household(params)
     uses = taxuse.uses(household)
     rows = categorize.actual_rows(categorized) if categorized is not None and len(categorized) else None
@@ -116,6 +118,24 @@ def booked(year, categorized, params, decided, line_items, activity, accounts, f
     if dividends > 0:
         out["ordinary_dividends"] = dividends
         sources["ordinary_dividends"] = (BOOKS, "dividends in taxable investment accounts")
+    college = education.for_return(year, activity, accounts, facts)
+    if college:
+        out["wi_college_room"] = college["room"]
+    if college and college["subtraction"]:
+        out["wi_college_savings"] = college["subtraction"]
+        typed = tax.estimate_total(facts, year, "wi_subtractions") or 0.0
+        beside = (
+            f". It is counted beside your estimate of other subtractions, {typed:,.0f}: if that estimate holds "
+            "college savings, take them out of it"
+            if typed
+            else ""
+        )
+        sources["wi_college_savings"] = (BOOKS, college["said"] + beside)
+        if typed:
+            out["wi_subtractions_typed"] = float(typed)
+    if college and college["added_back"]:
+        out["wi_college_addback"] = college["added_back"]
+        sources["wi_college_addback"] = (BOOKS, college["back"])
     out["sources"] = sources
     paid = _spent(rows, medical.line_items(params), year)
     if paid:

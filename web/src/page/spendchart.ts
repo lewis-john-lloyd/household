@@ -158,6 +158,8 @@ function drawSpendOverTime() {
       if (k === "") return;
       if (spend.by === "group") {
         spend.by = "line_item";
+        level = spend.by; // the one choice of what Cashflow adds up by
+        (byId("level") as HTMLSelectElement).value = level;
         spend.group = k;
         drawSpendOverTime();
         return;
@@ -200,18 +202,18 @@ function spendToolbar(book: BudgetBook) {
       spend.percent = v === "percent";
     },
   );
-  seg(
-    "Stack by",
-    [
-      ["group", "Groups"],
-      ["line_item", "Line Items"],
-      ["type", "Types"],
-    ],
-    spend.by,
-    function (v) {
-      spend.by = v as "group" | "line_item" | "type";
-    },
-  );
+  // the same choice as the Sankey's and the Table's: Group, Line Item or Type
+  var by = choice(["group", "line_item", "type"], spend.by, { group: "Group", line_item: "Line Item", type: "Type" });
+  by.setAttribute("aria-label", "Add up by");
+  by.onchange = function () {
+    spend.by = by.value as "group" | "line_item" | "type";
+    level = spend.by;
+    (byId("level") as HTMLSelectElement).value = level;
+    drawSpendOverTime();
+  };
+  var byLabel = el("label", "Add up by ", "add-up-by");
+  byLabel.appendChild(by);
+  bar.appendChild(byLabel);
   if (spend.by === "line_item") {
     var groups = Object.keys(book.groups)
       .map(function (c) {
@@ -555,6 +557,8 @@ function spendPicker(data: SpendOverTime, picked: Record<string, number>, contex
         "Back to Groups",
         function () {
           spend.by = "group";
+          level = spend.by;
+          (byId("level") as HTMLSelectElement).value = level;
           drawSpendOverTime();
         },
         "text",

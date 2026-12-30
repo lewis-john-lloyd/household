@@ -171,6 +171,9 @@ def _longest_prefix(key, prefixes):
 
 
 def _by_first_word(keys):
+    """{first letters: [keys]} for _longest_prefix, the keys in the order given: of two that cover a key equally
+    well (ACME GROCER and ACMEGROCER), the earlier is taken, so give them in an order that is the same every run
+    (never a set's)."""
     out = {}
     for k in keys:
         if _compact(k):
@@ -490,7 +493,9 @@ def categorize(
     unpaired = set(unpaired)
     rules, answered = _rules(payee_rules), payee_decisions(decisions)
     asking, swept = merchant_asks(decisions), merchant_sweeps(decisions)
-    answered_index = _by_first_word(set(answered) | asking)
+    answered_index = _by_first_word(
+        sorted(set(answered) | asking)
+    )  # in order: two keys spelled alike tie the same way every run
     df["answered_at"] = df["answered_at"].astype(str) if "answered_at" in df else ""
 
     out = []  # one dict per row: Line Item, source, confidence, status, ask, guess, splits

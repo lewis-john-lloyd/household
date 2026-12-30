@@ -25,7 +25,9 @@ another state), payroll credits it: Wisconsin withholding is the W-166 amount le
 the other state's tax withheld, never below zero.
 
 The additional child and dependent care credit is the wi_care_credit input, worked out in
-care.py. Not covered: the earned income and
+care.py. The subtraction for college savings and what it adds back (Schedule CS) are the
+wi_college_savings and wi_college_addback inputs, worked out in education.py; a part-year
+return prorates the subtraction, which is not worked out. Not covered: the earned income and
 homestead credits (not available at these incomes), and renter's credits.
 """
 
@@ -127,7 +129,9 @@ def wisconsin_return(i, year):
         base = max(income, federal)
         ratio = round(min(max(income / federal, 0), 1), 4) if income and federal else 1.0
     else:
-        income = base = federal + g("wi_additions") - g("wi_subtractions")
+        # the college savings subtraction and what it adds back (Schedule CS) are their own inputs, beside the rest
+        before = federal + g("wi_additions") + g("wi_college_addback") - g("wi_subtractions")
+        income = base = before - min(g("wi_college_savings"), max(before, 0))  # it cannot take income below zero
         ratio = 1.0
     std = standard_deduction(federal if part_year else income, year)
     exemptions = p["wi_exemption"] * int(g("wi_exemptions"))
@@ -163,6 +167,11 @@ def wisconsin_return(i, year):
         "wi_withheld": whole(withheld),
         "wi_owe_or_refund": whole(net - withheld),
     }
+    if not part_year and (g("wi_college_savings") or g("wi_college_addback")):
+        lines |= {
+            "wi_college_savings": whole(g("wi_college_savings")),
+            "wi_college_addback": whole(g("wi_college_addback")),
+        }
     if part_year:
         lines.update(
             {

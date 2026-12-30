@@ -888,6 +888,7 @@ function getTaxes(): Timed<TaxPage> {
     "tax_sources",
     "tax_inputs",
     "tax_overview",
+    "education",
   ]);
   return timed_(taxPage(tabs));
 }

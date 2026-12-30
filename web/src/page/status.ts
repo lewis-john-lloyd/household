@@ -339,7 +339,7 @@ function attentionCard(a: Attention, waiting?: boolean) {
         }
       }
       var li = el("li");
-      if (i.link && /^(budget|charge|txn|merchant):/.test(i.link)) {
+      if (i.link && /^(budget|charge|txn|merchant|line_item):/.test(i.link)) {
         // a line item's check opens its drawer on the Budget page, where what it rests on is one click away; a
         // recurring charge opens its own drawer on the Recurring tab, its lines there to mark; a line of the
         // ledger opens its own page, where its Line Item is changed; a merchant opens in Books, Merchants, beside
@@ -351,6 +351,10 @@ function attentionCard(a: Attention, waiting?: boolean) {
             var at = link.indexOf(":");
             if (link.slice(0, at) === "txn") {
               openTransaction(link.slice(at + 1));
+              return;
+            }
+            if (link.slice(0, at) === "line_item") {
+              openFound("line_items", link.slice(at + 1)); // Books, Line Items, on the one that needs something
               return;
             }
             if (link.slice(0, at) === "merchant") {

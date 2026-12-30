@@ -236,6 +236,7 @@ CATEGORY_LISTS = (
     "tax_mortgage_interest_categories",
     "tax_property_tax_categories",
     "tax_interest_categories",
+    "tax_tuition_line_items",
 )
 
 
@@ -287,6 +288,7 @@ MOVED = {
     "tax_mortgage_interest_categories": "the Line Item's own record, on Books, Line Items",
     "tax_property_tax_categories": "the Line Item's own record, on Books, Line Items",
     "tax_interest_categories": "the Line Item's own record, on Books, Line Items",
+    "tax_tuition_line_items": "the Line Item's own record, on Books, Line Items",
     "dcfsa_categories": "the Line Item's own record, on Books, Line Items",
     "lpfsa_categories": "the Line Item's own record, on Books, Line Items",
     "medical_categories": "the Line Item's own record, on Books, Line Items",

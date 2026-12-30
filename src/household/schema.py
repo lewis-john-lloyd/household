@@ -795,6 +795,29 @@ REPORTS = (
     # each investment account's money in and out each year, by kind (investments.flows)
     Table("investment_flows", ("year", "account_id", "kind", "amount", "rows", "run_id")),
     Table("sinking_funds", ("month", "line", "line_item", "set_aside", "spent", "balance", "run_id")),
+    # education savings for the return (education.by_year): each education account's year with its beneficiary's
+    # Schedule CS figures, and each year's whole (account_id "") with the tuition paid
+    Table(
+        "education",
+        (
+            "year",
+            "account_id",
+            "owner",
+            "contributed",
+            "rolled_in",
+            "withdrawn",
+            "limit",
+            "carryover_in",
+            "within_365",
+            "added_back",
+            "subtraction",
+            "carryover_out",
+            "typed_carryover",
+            "typed_subtraction",
+            "tuition_paid",
+            "run_id",
+        ),
+    ),
     # every investment account on each month-end and today: what it held and was worth (valuation.py)
     Table(
         "investment_values",

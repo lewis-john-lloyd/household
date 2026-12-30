@@ -44,6 +44,8 @@ export const PAGE = [
   "equity",
   "taxes",
   "medicalpart",
+  "givingpart",
+  "educationpart",
   "payplanpart",
   "speedpart",
   "status",

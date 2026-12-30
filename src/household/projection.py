@@ -494,7 +494,18 @@ ESTIMABLE = (
 )
 
 
-BOOKED = ("charity", "mortgage_interest", "real_estate_tax", "taxable_interest", "ordinary_dividends")
+BOOKED = (
+    "charity",
+    "mortgage_interest",
+    "real_estate_tax",
+    "taxable_interest",
+    "ordinary_dividends",
+    # Wisconsin's Schedule CS, worked out from the education accounts (education.py). Each is its own input to
+    # the Wisconsin return, beside any wi_subtractions or wi_additions typed as an estimate: a typed
+    # wi_subtractions that already holds college savings counts them twice, and inputs_for's notes say so
+    "wi_college_savings",
+    "wi_college_addback",
+)
 
 
 def inputs_for(year, paystubs, sales, facts, overrides=None, comp_events=None, vests=None, booked=None, job_rows=None):
@@ -741,6 +752,11 @@ def wisconsin_lines(w, year):
     """Wisconsin Form 1 (a full-year resident's) line by line."""
     out = []
     add = _adder(out)
+    for key, label in (
+        ("wi_college_addback", "College savings added back (Schedule CS)"),
+        ("wi_college_savings", "College savings subtracted (Schedule CS)"),
+    ):
+        add(WISCONSIN, "", key, label, w.get(key, 0), always=False)
     for key, label in (
         ("wi_income", "Wisconsin income"),
         ("wi_standard_deduction", "Standard deduction"),

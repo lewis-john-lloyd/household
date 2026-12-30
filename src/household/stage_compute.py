@@ -17,6 +17,7 @@ from . import (
     checks,
     compute,
     editor,
+    education,
     equity,
     fingerprints,
     flows,
@@ -678,8 +679,10 @@ def _budget(c: Compute, books, categorized, actuals):
     """Budget targets, budget against actual and the sinking funds (budget.py). Returns the rules and the targets."""
     ledger, reports, run_id, today, log = c.ledger, c.reports, c.run_id, c.today, c.log
     rules = decisions_.renamed_lines(read_ledger(ledger, "budget_rules"), books["decisions"])  # renames applied
+    aliased: dict = {}
     if len(rules) and len(books["aliases"]):  # a budget line follows its Line Item when that is renamed or merged
         now = dict(zip(books["aliases"]["alias"].astype(str).str.strip(), books["aliases"]["line_item"].astype(str)))
+        aliased = now
         rules = rules.assign(line_item=rules["line_item"].map(lambda c: now.get(str(c).strip(), c)))
     planned = pd.DataFrame(columns=budget.TARGET_COLUMNS)
     if not rules.empty:
@@ -691,7 +694,7 @@ def _budget(c: Compute, books, categorized, actuals):
         year_end = today[:4] + "-12"
         if splits and loans is not None and not loans.empty:
             sched, _ = mortgage.schedule(loans, books.get("loan_events"), None, year_end)
-            loan = budget.loan_parts(sched, splits)
+            loan = budget.loan_parts(sched, splits, aliased)
         # the averaging rules learn from the months without the lines marked one-off; actual spending keeps them
         usual = compute.monthly_actuals(categorize.actual_rows(categorized[~recurring.one_off(categorized)]))
         whole = budget.targets(rules, usual, year_end, expected, by_line, loan, now=today[:7])
@@ -719,6 +722,58 @@ def _budget(c: Compute, books, categorized, actuals):
     else:
         say(log, "budget: no budget_rules yet")
     return {"rules": rules, "planned": planned, "targets": whole if not rules.empty else planned}
+
+
+NEEDS_NAME = "needs_name"  # how a Line Item made without a name starts, until the household names it
+
+
+def _line_item_notices(c: Compute, books, rules):
+    """What a Line Item still needs from the household: a name (one made without, as a split may), a Group (the
+    whole tree is Groups of Line Items, so one outside every Group is counted nowhere a Group is), and one budget
+    where the ledger holds several from before a Line Item had one."""
+    items = books["line_items"]
+    ended = owners.ended(settings.household(books["parameters"]))
+    rows = [] if items is None or items.empty else items.drop_duplicates("line_item", keep="last").to_dict("records")
+    rows = [r for r in rows if str(r["line_item"]).strip() not in ended]
+    unnamed = sorted(str(r["line_item"]) for r in rows if str(r["line_item"]).startswith(NEEDS_NAME))
+    ungrouped = sorted(str(r["line_item"]) for r in rows if not str(r.get("group", "")).strip())
+    held: dict = {}
+    for line, item in budget.in_force(rules).items():
+        held.setdefault(item, []).append(line)
+    several = {item: sorted(lines) for item, lines in held.items() if len(lines) > 1}
+    result = {
+        "line_items_unnamed": len(unnamed),
+        "line_items_ungrouped": len(ungrouped),
+        "line_items_many_budgets": len(several),
+    }
+    c.things["line_items_unnamed"] = [{"title": n, "detail": "Needs a name", "link": f"line_item:{n}"} for n in unnamed]
+    c.things["line_items_ungrouped"] = [
+        {"title": n, "detail": "Needs a Group", "link": f"line_item:{n}"} for n in ungrouped
+    ]
+    c.things["line_items_many_budgets"] = [
+        {"title": item, "detail": f"{len(lines)} budgets: " + ", ".join(lines), "link": f"budget:{item}"}
+        for item, lines in sorted(several.items())
+    ]
+    if unnamed:
+        say(
+            c.log,
+            logs.warn(f"line items: {logs.counted(len(unnamed), 'Line Item')} without a name: " + ", ".join(unnamed)),
+        )
+    if ungrouped:
+        say(
+            c.log,
+            logs.warn(f"line items: {logs.counted(len(ungrouped), 'Line Item')} in no Group: " + ", ".join(ungrouped)),
+        )
+    if several:
+        say(
+            c.log,
+            logs.warn(
+                f"line items: {logs.counted(len(several), 'Line Item')} with more than one budget ("
+                + ", ".join(sorted(several))
+                + "): a Line Item has one, so split it into Line Items or merge its budgets"
+            ),
+        )
+    return result
 
 
 @timed
@@ -1076,7 +1131,7 @@ def _booked(c: Compute, year, books, categorized):
     homes = taxbook.home(year, loans, books.get("loan_events"), props, pvals, bills, books["parameters"], c.today)
     for key, (amount, part, detail) in homes.items():
         say(c.log, f"taxes {year}: {key} {amount:,.2f} from the {part} ({detail})")
-    return taxbook.booked(
+    had = taxbook.booked(
         year,
         categorized,
         books["parameters"],
@@ -1086,7 +1141,26 @@ def _booked(c: Compute, year, books, categorized):
         books["accounts"],
         people.in_force(read_ledger(c.ledger, "people")),
         homes,
+        facts=read_ledger(c.ledger, "return_facts"),
     )
+    if had.get("wi_college_savings"):
+        back = had.get("wi_college_addback", 0.0)
+        say(
+            c.log,
+            f"taxes {year}: Wisconsin college savings {had['wi_college_savings']:,.2f} subtracted"
+            + (f", {back:,.2f} added back" if back else "")
+            + " (Schedule CS, from the education accounts)",
+        )
+        if had.get("wi_subtractions_typed"):
+            say(
+                c.log,
+                logs.warn(
+                    f"taxes {year}: the college savings subtraction is counted beside your estimate of "
+                    f"wi_subtractions ({had['wi_subtractions_typed']:,.2f}): if that estimate holds college "
+                    "savings, take them out of it, or they count twice"
+                ),
+            )
+    return had
 
 
 def _vest_rates(c: Compute, year, books, stubs, vests):
@@ -1517,6 +1591,34 @@ def _home_tests(c: Compute, params):
 
 
 @timed
+def _education(c: Compute, books, categorized):
+    """Education savings for the return (education.py): what went into and came out of each education account
+    each year, beside the tuition paid."""
+    names = taxuse.uses(settings.household(books["parameters"]))[taxuse.TUITION]
+    rows = categorize.actual_rows(categorized) if categorized is not None and len(categorized) else None
+    tuition: dict = {}
+    if rows is not None and len(rows) and names:
+        what = rows["type"] if "type" in rows else rows["line_item"]
+        hit = rows[(what.isin(names) | rows["line_item"].isin(names)) & (rows["era"] != "legacy")]
+        paid = -pd.to_numeric(hit["amount"], errors="coerce").fillna(0.0)
+        tuition = paid.groupby(hit["date"].astype(str).str[:4]).sum().round(2).to_dict()
+    activity, facts = read_ledger(c.ledger, "investment_activity"), read_ledger(c.ledger, "return_facts")
+    years = education.by_year(activity, books["accounts"], tuition, facts)
+    sheets.replace_table(c.reports, schema.table(schema.REPORTS, "education"), years.assign(run_id=c.run_id))
+    whole = years[years["account_id"] == education.ALL]
+    now = whole[whole["year"] == c.today[:4]]
+    if len(now):
+        r = now.iloc[0]
+        say(
+            c.log,
+            f"education: {c.today[:4]} so far {r['contributed']:,.0f} put into education accounts, "
+            f"{r['withdrawn']:,.0f} taken out, {r['tuition_paid']:,.0f} tuition paid",
+        )
+    elif not education.accounts_of(books["accounts"]):
+        say(c.log, "education: no education accounts")
+
+
+@timed
 def _medical(c: Compute, books, categorized, facts):
     """Medical care paid out of pocket (medical.py): each line and where it stands, its papers, and by year
     what the HSA could pay back."""
@@ -1771,6 +1873,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
     counts, actuals = cat["counts"], cat["actuals"]
     _investment_flows(c)
     plan = _budget(c, books, categorized, actuals)
+    notices = _line_item_notices(c, books, plan["rules"])
     published = _editor(c, books, plan["rules"], plan["planned"], actuals)
     checked = _checks(c, books, effective, categorized)
     sched = _mortgage(c, categorized)
@@ -1786,7 +1889,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
     dupes = _duplicates(c, books, effective)
 
     paired, lonely, waiting = moved["paired"], moved["lonely"], moved["waiting"]
-    result = {
+    result = notices | {
         "run_id": run_id,
         "version": __version__,
         "months": actuals["month"].nunique(),
@@ -1829,6 +1932,7 @@ def _compute(c: Compute, said: list, legacy_id: str | None, legacy_year: int | N
     _settings_and_receipts(c, params, result)
     tests = _home_tests(c, params)
     medical_lines = _medical(c, books, categorized, facts)
+    _education(c, books, categorized)
     _nudges(
         c,
         result,

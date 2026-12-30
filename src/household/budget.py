@@ -208,22 +208,39 @@ def _billed(state, month, spend=None, amount=None):
     return 0.0, f"billed: {amount:.2f} {per}, not due this month ({seen} {anchor})"
 
 
-def loan_parts(sched, splits):
+def in_force(rules):
+    """{line: its Line Item} for the budgets in force in budget_rules: each line's latest row that is no dated
+    amount, where that row doesn't end it. A Line Item has one budget; the ledger may hold several on one from
+    before that was so, each still under the name it had."""
+    if rules is None or rules.empty:
+        return {}
+    r = rules[rules["rule"].astype(str).str.strip() != "scheduled"]
+    r = r.assign(line=r["line"].astype(str).str.strip(), month=r["effective"].astype(str).str[:7])
+    last = r.sort_values("month", kind="stable").drop_duplicates("line", keep="last")
+    last = last[last["rule"].astype(str).str.strip() != "end"]
+    return dict(zip(last["line"], last["line_item"].astype(str).str.strip()))
+
+
+def loan_parts(sched, splits, aliases=None):
     """{(line_item, month): (amount, part)}: each month's scheduled interest and principal (extra principal
-    with it), under the Line Items a loan's parts name for them (mortgage.split_settings)."""
+    with it), under the Line Items a loan's parts name for them (mortgage.split_settings). One Line Item named
+    for both holds the two together. aliases: {old name: the Line Item it counts as now}, so a part whose Line
+    Item was since counted under another (the two parts made one, say) is read as that other."""
     out = {}
     if sched is None or sched.empty or not splits:
         return out
     for row in sched.to_dict("records"):
-        for line_item, part in splits.get(str(row["loan_id"]), []):
+        for named, part in splits.get(str(row["loan_id"]), []):
+            line_item = (aliases or {}).get(str(named).strip(), named)
             if part == "interest":
                 amount = float(row["interest"])
             elif part == "principal":
                 amount = float(row["principal"]) + float(row["extra_principal"] or 0)
             else:
                 continue
-            had, _ = out.get((line_item, row["month"]), (0.0, part))
-            out[(line_item, row["month"])] = (round(had + amount, 2), part)
+            had, first = out.get((line_item, row["month"]), (0.0, part))
+            both = part if first == part else "principal and interest"  # one Line Item for the two
+            out[(line_item, row["month"])] = (round(had + amount, 2), both)
     return out
 
 

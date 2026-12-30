@@ -92,6 +92,26 @@ def test_each_thing_still_decided_says_what_another_thousand_does():
     assert "The budget planned 100. Nothing counts while the standard deduction" in table.loc["charity", "note"]
 
 
+def test_college_savings_say_what_wisconsin_subtracts_the_room_left_and_what_is_added_back():
+    assert "college_savings" not in overview()[0].index  # no education account in one of Wisconsin's plans
+    stubs = year_of_stubs()
+    had = {"wi_college_savings": 4000.0, "wi_college_addback": 500.0, "wi_college_room": 6000.0}
+    i, pos = projection.inputs_for(2026, stubs, SALES, FACTS, booked=had)
+    paid = taxlevers.one_off(2026, stubs, withholding.backtest(stubs))
+    plans = projection.elections(2026, stubs)
+    table = taxlevers.table(2026, i, None, None, pos, paid, had, TARGETS, LINE_ITEMS, plans).set_index("key")
+    row = table.loc["college_savings"]
+    base = taxlevers.owed(i, 2026)[0]
+    saved = taxlevers.owed({**i, "wi_college_savings": 5000.0}, 2026)[0] - base
+    assert (row["amount"], row["effect_label"], row["effect"]) == (4000, "Each 1,000 more", round(saved)) and saved < 0
+    assert "Room left under this year's limits: 6,000. A contribution made by April 15" in row["note"]
+    assert "500 is added back: it was withdrawn within 365 days of its deposit" in row["note"]
+    # at the limit, more put in saves nothing this year
+    full = taxlevers.table(2026, i, None, None, pos, paid, had | {"wi_college_room": 0.0}, TARGETS, LINE_ITEMS, plans)
+    at = full.set_index("key").loc["college_savings"]
+    assert (at["effect"], at["effect_label"]) == (0, "More put in") and "carries over to a later year" in at["note"]
+
+
 def test_giving_counts_once_the_year_itemizes_and_a_loss_past_the_limit_saves_nothing():
     facts = estimates(mortgage_interest=40_000, charity=2_000)
     sales = pd.DataFrame({"sale_date": ["2026-02-02"], "gain": [-5_000.0], "term": ["short_term"]})

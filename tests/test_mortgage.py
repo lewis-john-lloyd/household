@@ -158,6 +158,15 @@ def test_a_payment_splits_by_the_schedule_and_the_escrow_parts_share_what_is_lef
     assert mortgage.ledger_payments(out.reset_index().assign(era="ledger")) == {"2020-02": 1499.10, "2020-03": 1493.10}
 
 
+def test_principal_and_interest_filed_to_one_line_item_are_one_part_of_the_payment():
+    sched, _ = mortgage.schedule(pd.DataFrame([dict(LOAN, escrow="300")]), None, None, "2020-02")
+    lines = payment_lines(("t1", "2020-02-03", -1499.10, "mortgage"))
+    one = "household=interest, household=principal, gifts=50, kids=200, media=50"
+    out = mortgage.split_payments(lines, sched, mortgage.split_settings(_params(one))).set_index("txn_id")
+    assert out.loc["t1", "splits"] == "household -1199.10; gifts -50.00; kids -200.00; media -50.00"
+    assert out.loc["t1", "line_item"] == "household"
+
+
 def test_a_payment_short_of_principal_and_interest_is_left_whole():
     sched, _ = mortgage.schedule(pd.DataFrame([dict(LOAN, escrow="300")]), None, None, "2020-02")
     lines = payment_lines(("t1", "2020-02-03", -900.00, "mortgage"))

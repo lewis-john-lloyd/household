@@ -9,14 +9,15 @@ figure, which a made-up test value could equal, and at least MIN_AMOUNT) goes
 in as an amount, and every whole-dollar figure from MIN_WHOLE up to MAX_WHOLE that is not a multiple of
 ROUND_WHOLE (a salary, a price paid, a loan; a made-up value is rounder) goes in as a whole figure. Pass
 every table that holds the household's money: paystubs, transactions, budget_rules, comp_events, loans,
-loan_facts, properties, property_taxes, property_values, improvements, return_facts. The words file (names, streets, cities, employers, account
+loan_facts, properties, property_taxes, property_values, improvements, project_documents, return_facts,
+holdings, investment_activity, accounts, grants and jobs. The words file (names, streets, cities, employers, account
 digits: one per line) goes in as it is. From the ledger's line_items table, each
 Line Item in a Group of PERSONAL_GROUPS goes in too: those are named
 for people ("alex", a relative's support), so an example that borrows one is
 stopped (SHARED: the ones that name no one). Examples and tests use made-up
 Line Items instead (CLAUDE.md). The output lives outside the repo and must never
-be committed. A table exported before 0.82.0, when the tab was called Line Items and
-its first column line_item, is read the same (--Line Items is still taken).
+be committed. A table exported before 0.82.0, when the tab was called categories and
+its first column category, is read the same (--categories is still taken).
 """
 
 import argparse
@@ -75,7 +76,7 @@ def wholes(paths):
 
 def personal_line_items(path):
     """The Line Items of a line_items table whose Group is one of PERSONAL_GROUPS. The column is line_item, or
-    Line Item in a table exported before the ledger called it that."""
+    category in a table exported before 0.82.0."""
     table = rows(path)
     if not table:
         return set()

@@ -390,6 +390,19 @@ def test_spending_starts_from_the_budget_where_there_is_one_and_from_what_was_sp
     said = assume[assume["section"] == "spending"].set_index("key")
     # food at the budget's 96 a year, not the 120 it spent; the hobby, which the budget does not plan, as spent
     assert h.spending[2030] == pytest.approx(96 + 90 * 12 / 10)  # ten full months of the year so far
+    # a Line Item that has ended is not going on: what it spent this year is no guide to the years ahead
+    over = params(retired_categories="hobby@2026-07-01")
+    done, _, _ = R.build(over, *args, None, None, 0.6, "2026-11-01", births={"sam": "1982-02-01"}, targets=targets)
+    assert done.spending[2030] == pytest.approx(96)
+    # and what the plan was told about it is over with it: not a line to add, and said only if it was an amount
+    told = params(**{"retired_categories": "hobby@2026-07-01", "retirement_spending:hobby": "50"})
+    past, heard, _ = R.build(told, *args, None, None, 0.6, "2026-11-01", births={"sam": "1982-02-01"}, targets=targets)
+    assert past.spending[2030] == pytest.approx(96)
+    assert [n for n in heard if "hobby has ended" in n]
+    assert "hobby" not in R.budget_table(past, 2040)["line"].tolist()
+    later = params(retired_categories="hobby@2027-01-01")  # one that ends after today still goes on until then
+    still, _, _ = R.build(later, *args, None, None, 0.6, "2026-11-01", births={"sam": "1982-02-01"}, targets=targets)
+    assert still.spending[2030] == pytest.approx(96 + 90 * 12 / 10)
     assert (said.at["food", "value"], said.at["food", "source"]) == (
         96,
         "the budget's targets for the year; 2026-01 to 2026-10 spent 120",

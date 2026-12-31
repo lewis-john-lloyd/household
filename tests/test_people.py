@@ -90,3 +90,17 @@ def test_a_name_the_ledger_uses_is_one_of_the_households_people_and_a_birth_date
     # with no one listed there is no list to hold a name against, and nothing given is nothing found
     assert people.unknown(people.in_force(None), accounts, homes, stubs, statements) == []
     assert people.unknown(folks) == []
+
+
+def test_a_persons_own_line_item_follows_its_renaming():
+    folks = people.in_force(
+        table(person("sam", "child", line_items="kids, hobby"), person("alex", "adult", line_items="gifts"))
+    )
+    now = pd.DataFrame([{"alias": "kids", "line_item": "family"}, {"alias": "misc", "line_item": "food"}])
+    theirs = people.whose(people.renamed(folks, now))
+    assert theirs == {"family": "sam", "hobby": "sam", "gifts": "alex"}
+    # merged into one they already have: named once
+    merged = people.renamed(folks, pd.DataFrame([{"alias": "kids", "line_item": "hobby"}]))
+    assert merged.set_index("person_id").loc["sam", "line_items"] == "hobby"
+    # with nothing renamed, as they were
+    assert people.renamed(folks, None) is folks and people.renamed(folks, now.iloc[:0]) is folks

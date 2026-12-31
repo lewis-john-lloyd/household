@@ -22,14 +22,14 @@ def _budget(line, line_item, rule="fixed", effective="2001-01-01"):
     }
 
 
-def _notices(items, rules, retired="", people=None, tuition=""):
+def _notices(items, rules, retired="", people=None, tuition="", aliases=None):
     said = []
     c = SimpleNamespace(things={}, log=lambda line: said.append(str(line.text if hasattr(line, "text") else line)))
     kept = [
         {"jurisdiction": "household", "key": "retired_categories", "value": retired},
         {"jurisdiction": "household", "key": "tax_tuition_line_items", "value": tuition},
     ]
-    books = {"line_items": items, "parameters": _table("parameters", *kept)}
+    books = {"line_items": items, "parameters": _table("parameters", *kept), "aliases": aliases}
     return stage_compute._line_item_notices(c, books, rules, people), c.things, said
 
 
@@ -119,3 +119,21 @@ def test_a_childrens_line_item_that_is_no_childs_own_needs_a_child():
         ]
         == 0
     )
+
+
+def test_a_line_item_renamed_into_another_needs_nothing_of_its_own():
+    items = _table(
+        "line_items",
+        {"line_item": "kids", "group": "children"},  # renamed hobby, and no one's under its old name
+        {"line_item": "hobby", "group": "children"},  # alex's own
+        {"line_item": "misc", "group": ""},  # merged into food, and in no Group under its old name
+        {"line_item": "food", "group": "living"},
+    )
+    folks = _table("people", _person("alex", "child", "hobby", "2015-03-01"))
+    renamed = pd.DataFrame([{"alias": "kids", "line_item": "hobby"}, {"alias": "misc", "line_item": "food"}])
+    counts, things, _ = _notices(items, _table("budget_rules"), people=folks, tuition="kids", aliases=renamed)
+    assert (counts["line_items_no_child"], counts["line_items_ungrouped"]) == (0, 0)
+    assert things["line_items_no_child"] == []
+    # without the renaming, each is asked about
+    counts, _, _ = _notices(items, _table("budget_rules"), people=folks, tuition="kids")
+    assert (counts["line_items_no_child"], counts["line_items_ungrouped"]) == (1, 1)

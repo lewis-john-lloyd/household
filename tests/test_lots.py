@@ -168,9 +168,13 @@ def test_each_year_beside_the_filed_return_and_the_open_lots_beside_the_latest_r
         "lots 2001: short-term gain -20.00, long-term 0.00; wash sales disallowed 20.00 (filed: short -40, long 0)"
     ]
     holdings = pd.DataFrame([{"as_of": "2001-02-06", "account_id": "brk", "symbol": "ACME", "shares": "2"}])
-    assert lots.holding_check(still, holdings, {"ACME"}) == [
-        "lots: ACME open lots hold 1.000 shares but the 2001-02-06 reading has 2.000: a vest or sale is missing"
+    assert lots.holding_check(still, holdings, {"ACME"}, form) == [
+        "lots: ACME lots held 1.000 shares on 2001-02-06 but that day's reading has 2.000: a vest or sale is missing"
     ]
+    # a reading from before a sale counts the shares sold since: they were still held that day
+    earlier = pd.DataFrame([{"as_of": "2001-01-20", "account_id": "brk", "symbol": "ACME", "shares": "2"}])
+    assert lots.holding_check(still, earlier, {"ACME"}, form) == []
+    assert len(lots.holding_check(still, earlier, {"ACME"})) == 1  # without the sold parts it cannot tell
     accounts = pd.DataFrame([{"account_id": "brk", "type": "brokerage", "tax_treatment": "taxable"}])
     assert lots.holders(holdings, accounts, {"ACME"}) == {"ACME": "brk"}
 

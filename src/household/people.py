@@ -49,6 +49,20 @@ def in_force(people):
     return out.loc[order.index].reset_index(drop=True)
 
 
+def renamed(folks, aliases):
+    """The people who stand (in_force) with each one's own Line Items read under the names they have now
+    (line_item_aliases), so a Line Item renamed or merged is still its person's: the Transactions filed to it
+    carry the new name, and whose it is has to follow."""
+    if folks is None or folks.empty or aliases is None or not len(aliases):
+        return folks
+    now = dict(zip(aliases["alias"].astype(str).str.strip().str.lower(), aliases["line_item"].astype(str).str.strip()))
+    out = folks.copy()
+    out["line_items"] = out["line_items"].map(
+        lambda v: ", ".join(dict.fromkeys(now.get(n, n) for n in line_items(v)))  # in order, each once
+    )
+    return out
+
+
 def adults(people):
     """The ids of the adults who stand, lower case, in name order (as the people on pay stubs are read)."""
     rows = in_force(people)

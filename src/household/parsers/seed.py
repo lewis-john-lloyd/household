@@ -65,7 +65,7 @@ KEYS = {
 LATER_COLUMNS = {"improvements": 1, "accounts": 3, "line_items": 3, "securities": 1, "people": 1}
 
 
-# a seed file written before 0.82.0 heads the Line Item's column `line_item`: it is read as the column of now
+# a seed file written before 0.82.0 heads the Line Item's column `category`: it is read as the column of now
 OLD_HEADS = {"category": "line_item"}
 
 

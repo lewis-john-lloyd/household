@@ -135,7 +135,7 @@ def schedule_cs(activity, accounts, facts=None):
         days = [m[0] for m in moves["in"] + moves["out"]]
         carry, before = 0.0, 0.0  # the carryover into the year, and what the year before subtracted
         for y in range(int(min(days)[:4]), int(max(days)[:4]) + 1):
-            year, limit = str(y), taxdata.WI_COLLEGE_SAVINGS.get(y)
+            year, limit = str(y), taxdata.wi_college_limit(y)
             if limit is None:
                 carry, before = 0.0, 0.0
                 continue
@@ -224,7 +224,7 @@ def by_year(activity, accounts, tuition, facts=None):
             if y != year:
                 continue
             owner, wisconsin = held[account]
-            limit = taxdata.WI_COLLEGE_SAVINGS.get(int(year)) if wisconsin else None
+            limit = taxdata.wi_college_limit(year) if wisconsin else None
             mine = first.get((year, account))
             figures = {k: mine[k] if mine else "" for k in CS + TYPED}
             if mine:

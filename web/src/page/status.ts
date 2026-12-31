@@ -636,7 +636,6 @@ function drawBreakdown(c: Status["line_items"]) {
     box.appendChild(el("p", "The next compute fills this in.", "support"));
     return;
   }
-  var d = new Date(c.since + "T00:00:00");
   since.textContent =
     c.total.toLocaleString() + " Transactions since " + (/^\d{4}-\d\d-\d\d/.test(c.since) ? longDate(c.since) : c.since);
   var stack = el("div", null, "stack");

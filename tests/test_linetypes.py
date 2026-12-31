@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from household import categorize, compute, linetypes, settings
+from household import categorize, compute, facts, linetypes, settings
 from test_merchants import said
 
 HOUSEHOLD = {"owned_types": "hobby", "types": "media, petrol, gifts"}
@@ -113,3 +113,26 @@ def test_a_lines_own_type_is_a_correction_and_a_renamed_line_item_is_followed():
         ]
     )
     assert settings.renamed(params, aliases)["value"].tolist() == ["kids, media", "films"]
+    # a setting about one Line Item, which names it in its key, follows it too; one already made under the name
+    # of now stands, and the old name's is left out
+    about = pd.DataFrame(
+        [
+            {"jurisdiction": "household", "key": "retirement_spending:films", "value": "0"},
+            {"jurisdiction": "household", "key": "retirement_spending:food", "value": "5"},
+            {"jurisdiction": "2001", "key": "retirement_spending:films", "value": "7"},  # not the household's
+        ]
+    )
+    now = settings.renamed(about, aliases)
+    assert now["key"].tolist() == ["retirement_spending:media", "retirement_spending:food", "retirement_spending:films"]
+    both = pd.concat([about, about.iloc[[0]].assign(key="retirement_spending:media", value="9")], ignore_index=True)
+    kept = settings.renamed(both, aliases)
+    assert kept[kept["jurisdiction"] == "household"][["key", "value"]].values.tolist() == [
+        ["retirement_spending:food", "5"],
+        ["retirement_spending:media", "9"],
+    ]
+
+
+def test_every_setting_that_lists_line_items_follows_a_renaming():
+    # a mark kept as a setting names Line Items, so it has to be among the lists a renaming is carried into
+    assert set(facts.COUNTS.values()) <= set(settings.CATEGORY_LISTS)
+    assert {"hsa_spending_line_items", "retirement_leave_out"} <= set(settings.CATEGORY_LISTS)

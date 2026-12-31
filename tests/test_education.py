@@ -223,3 +223,17 @@ def test_the_year_a_pupil_moves_up_counts_each_part_under_its_limit_and_a_typed_
     assert (
         "sam: 1,234 of 8,000 paid, your figure" in education.tuition_for_return(2025, {("2025", "sam"): mine})["said"]
     )
+
+
+def test_a_year_after_the_last_limit_on_file_takes_that_limit_and_carries_on():
+    last = max(taxdata.WI_COLLEGE_SAVINGS)
+    assert taxdata.wi_college_limit(last + 1) == taxdata.WI_COLLEGE_SAVINGS[last]
+    assert taxdata.wi_college_limit(min(taxdata.WI_COLLEGE_SAVINGS) - 1) is None
+    moved = _activity(
+        ("edvest_alex", f"{last}-03-01", "contribution", "9000"),
+        ("edvest_alex", f"{last + 1}-03-01", "contribution", "100"),
+    )
+    cs = education.schedule_cs(moved, ACCOUNTS)
+    limit = taxdata.WI_COLLEGE_SAVINGS[last]
+    assert cs[(str(last + 1), "alex")]["carryover_in"] == 9000 - limit  # the carryover is not lost at the new year
+    assert cs[(str(last + 1), "alex")]["subtraction"] == min(limit, 9000 - limit + 100)

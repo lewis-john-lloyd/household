@@ -505,8 +505,11 @@ def year_lines(form: DataFrame, facts: Optional[DataFrame] = None) -> list[str]:
     return lines
 
 
-def holding_check(open_lots: DataFrame, holdings: DataFrame, symbols: set[str]) -> list[Line]:
-    """A note for each stock plan symbol whose open lots disagree with its latest reading's shares."""
+def holding_check(
+    open_lots: DataFrame, holdings: DataFrame, symbols: set[str], form: Optional[DataFrame] = None
+) -> list[Line]:
+    """A note for each stock plan symbol whose lots disagree with its latest reading's shares: the lots held on
+    the day of the reading, which are those still open and those sold since (form, the sold parts)."""
     if holdings is None or holdings.empty:
         return []
     h = holdings.assign(symbol=holdings["symbol"].astype(str).str.strip(), as_of=holdings["as_of"].astype(str))
@@ -523,10 +526,13 @@ def holding_check(open_lots: DataFrame, holdings: DataFrame, symbols: set[str]) 
             if len(open_lots)
             else 0.0
         )
+        if form is not None and len(form):  # sold after the reading: still held on its day
+            since = (form["symbol"] == sym) & (form["acquired"] <= on) & (form["sale_date"].astype(str).str[:10] > on)
+            have += pd.to_numeric(form.loc[since, "shares"], errors="coerce").sum()
         if abs(read - have) > 0.01:
             lines.append(
                 logs.warn(
-                    f"lots: {sym} open lots hold {have:,.3f} shares but the {on} reading "
+                    f"lots: {sym} lots held {have:,.3f} shares on {on} but that day's reading "
                     f"has {read:,.3f}: a vest or sale is missing"
                 )
             )

@@ -422,6 +422,21 @@ function lineItemSplitForm(c: Row, done: () => void) {
           { kind: "line_item_type", line_item: p.name, type: now.type },
           "Line Item " + p.name + ": its Transactions are usually " + pretty(now.type),
         );
+      // what the retirement plan was told about the one being split goes with each part where it says the
+      // spending stops (every amount 0), or the plan would count the parts as spending that goes on. An amount
+      // is one figure for the whole, so it is left for the owner to share out (the run says so); and a Line Item
+      // with its Group's name leaves its setting to the Group, which covers the parts.
+      var later = settingNow("retirement_spending:" + c.line_item);
+      var stops =
+        !!later &&
+        later.split(";").every(function (step) {
+          return Number(step.trim().split(/\s+/)[0]) === 0;
+        });
+      if (stops && now.group !== c.line_item)
+        stage(
+          { kind: "parameter", key: "retirement_spending:" + p.name, value: later, was: null },
+          "Line Item " + p.name + ": in retirement, " + later + " a year, as " + c.line_item + " was set",
+        );
       var bl = held.filter(function (l) {
         return l.line === p.budget;
       })[0];

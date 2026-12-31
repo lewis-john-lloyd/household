@@ -678,7 +678,7 @@ def _target(e):
     return (kind, e[key]) + extra
 
 
-# What a page from before 0.82.0 called things, when a Line Item was a Line Item: the kinds of edit, the name of
+# What a page from before 0.82.0 called things, when a Line Item was a category: the kinds of edit, the name of
 # the field, and the two values that carried the word. A change set saved by such a page (one left open, or a
 # file saved before the release and read after it) is read as if it had used the names of now.
 OLD_KINDS = {"category": "line_item", "category_type": "line_item_type", "category_word": "line_item_word"}

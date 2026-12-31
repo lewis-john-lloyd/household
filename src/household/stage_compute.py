@@ -276,7 +276,7 @@ def _lots(c: Compute, books):
     books["open_lots"] = still
     _equity(c, books, schedule, still)
     facts = read_ledger(ledger, "return_facts")
-    for line in notes + more + lots.year_lines(form, facts) + lots.holding_check(still, holdings, plan):
+    for line in notes + more + lots.year_lines(form, facts) + lots.holding_check(still, holdings, plan, form):
         say(log, line)
     off = lots.check_reported(form)
     if len(off):
@@ -575,7 +575,7 @@ def _line_items(c: Compute, books, categorized):
         )
     for problem in linetypes.problems(books["decisions"], household, books["line_items"]["line_item"]):
         say(log, logs.warn(f"types: {problem}"))
-    folks = people.in_force(read_ledger(c.ledger, "people"))
+    folks = people.renamed(people.in_force(read_ledger(c.ledger, "people")), books["aliases"])
     known = merchants.table(
         categorized, books["decisions"], tax_waiting=_care_lines_waiting(c, books, categorized, folks)
     )
@@ -737,6 +737,10 @@ def _line_item_notices(c: Compute, books, rules, folks=None):
     ended = owners.ended(settings.household(books["parameters"]))
     rows = [] if items is None or items.empty else items.drop_duplicates("line_item", keep="last").to_dict("records")
     rows = [r for r in rows if str(r["line_item"]).strip() not in ended]
+    # a Line Item renamed or merged into another is that other one now: it needs nothing of its own
+    aliases = books.get("aliases")
+    gone = set() if aliases is None or not len(aliases) else set(aliases["alias"].astype(str).str.strip())
+    rows = [r for r in rows if str(r["line_item"]).strip() not in gone]
     unnamed = sorted(str(r["line_item"]) for r in rows if str(r["line_item"]).startswith(NEEDS_NAME))
     ungrouped = sorted(str(r["line_item"]) for r in rows if not str(r.get("group", "")).strip())
     held: dict = {}
@@ -746,7 +750,7 @@ def _line_item_notices(c: Compute, books, rules, folks=None):
     uses = taxuse.uses(settings.household(books["parameters"]))
     childless = people.needs_child(
         [(r["line_item"], r.get("group", "")) for r in rows],
-        people.in_force(folks),
+        people.renamed(people.in_force(folks), aliases),
         uses[taxuse.CARE] | uses[taxuse.TUITION],
     )
     result = {
@@ -1144,14 +1148,15 @@ def _withholding_backtests(c: Compute, result, stubs, decisions):
 
 
 @timed
-def _booked(c: Compute, year, books, categorized):
+def _booked(c: Compute, year, books, categorized, quiet=False):
     """The year's tax figures as the homes' records and the books have them (taxbook.home, taxbook.booked)."""
     tables = {n: read_ledger(c.ledger, n) for n in ("properties", "property_values", "loans")}
     props, pvals, _, loans, _ = house.frames(tables)
     bills = read_ledger(c.ledger, "property_taxes")
     homes = taxbook.home(year, loans, books.get("loan_events"), props, pvals, bills, books["parameters"], c.today)
     for key, (amount, part, detail) in homes.items():
-        say(c.log, f"taxes {year}: {key} {amount:,.2f} from the {part} ({detail})")
+        if not quiet:
+            say(c.log, f"taxes {year}: {key} {amount:,.2f} from the {part} ({detail})")
     had = taxbook.booked(
         year,
         categorized,
@@ -1160,10 +1165,12 @@ def _booked(c: Compute, year, books, categorized):
         books["line_items"],
         read_ledger(c.ledger, "investment_activity"),
         books["accounts"],
-        people.in_force(read_ledger(c.ledger, "people")),
+        people.renamed(people.in_force(read_ledger(c.ledger, "people")), books["aliases"]),
         homes,
         facts=read_ledger(c.ledger, "return_facts"),
     )
+    if quiet:  # the year before, read for what it gave beside this one: its return is not this run's to speak of
+        return had
     if had.get("wi_college_savings"):
         back = had.get("wi_college_addback", 0.0)
         say(
@@ -1386,7 +1393,9 @@ def _projection(c: Compute, result, books, stubs, jobs, facts, form_8949, catego
         )
     result["vest_rate_mismatches"] = _vest_rates(c, year, books, stubs, vests)
     had = _booked(c, year, books, categorized)
-    lines, notes = _tax_lines(c, year, stubs, sales, facts, jobs, vests, had, _booked(c, year - 1, books, categorized))
+    lines, notes = _tax_lines(
+        c, year, stubs, sales, facts, jobs, vests, had, _booked(c, year - 1, books, categorized, quiet=True)
+    )
     tax_plan = _withholding_plan(c, year, books, stubs, sales, facts, jobs, vests, had)
     _say_projection(c, result, year, lines, notes)
     plans = _elections(c, result, year, books, stubs, jobs)
@@ -1630,7 +1639,7 @@ def _education(c: Compute, books, categorized):
     activity, facts = read_ledger(c.ledger, "investment_activity"), read_ledger(c.ledger, "return_facts")
     years = education.by_year(activity, books["accounts"], tuition, facts)
     sheets.replace_table(c.reports, schema.table(schema.REPORTS, "education"), years.assign(run_id=c.run_id))
-    folks = people.in_force(read_ledger(c.ledger, "people"))
+    folks = people.renamed(people.in_force(read_ledger(c.ledger, "people")), books["aliases"])
     school = education.school_years(
         education.private_school(
             paid, people.whose(folks), people.birth_dates_of(folks), activity, books["accounts"], facts

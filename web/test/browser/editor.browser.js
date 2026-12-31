@@ -7362,7 +7362,7 @@ test("a Line Item is split into several from a day: each takes a budget, and the
       JSON.stringify([bl("camp alex", 60), bl("camp sam", 40)]) +
       "; window.__answers.getEditor.scheduled = " +
       JSON.stringify([{ ...dated, amount: "20", per: "", note: "" }]) +
-      ";",
+      "; window.__answers.getEditor.parameters = [{ key: 'retirement_spending:kids', value: '0', source: 'ledger' }];",
   );
   await page.waitForSelector("#edit:not([hidden]) .md-list .md-row");
   await page.click(".md-row:has-text('kids')");
@@ -7391,9 +7391,11 @@ test("a Line Item is split into several from a day: each takes a budget, and the
   const day = year + "-01-01";
   assert.deepEqual(await staged(page), [
     "Line Item camp_alex: new, split from kids, in family",
+    "Line Item camp_alex: in retirement, 0 a year, as kids was set", // what the plan was told goes with each part
     "budget of kids (camp alex): ends " + day,
     "budget of camp_alex: fixed 60 annually from " + day,
     "Line Item needs_name_1: new, split from kids, in family",
+    "Line Item needs_name_1: in retirement, 0 a year, as kids was set",
     "budget of kids (camp sam): ends " + day,
     "budget of needs_name_1: fixed 40 annually from " + day,
     "budget of kids: the amount scheduled 2099-06-01 goes to needs_name_1", // a dated amount goes with its budget
@@ -7408,6 +7410,13 @@ test("a Line Item is split into several from a day: each takes a budget, and the
       ["camp_alex", "family", "care", ""],
       ["needs_name_1", "family", "care", ""],
       ["kids", "family", "care", day],
+    ],
+  );
+  assert.deepEqual(
+    sent.filter((e) => e.kind === "parameter").map((e) => [e.key, e.value, e.was]),
+    [
+      ["retirement_spending:camp_alex", "0", null],
+      ["retirement_spending:needs_name_1", "0", null],
     ],
   );
   const made = sent.filter((e) => e.kind === "budget_line" && e.rule === "fixed");

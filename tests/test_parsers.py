@@ -240,7 +240,7 @@ def test_household_documents_that_mention_the_law_are_not_tax_law():
     assert identify("Form 1040 U.S. Individual Income Tax Return 2001\n" + wi_return) is documents
     filled = "Wisconsin  2001  1  income tax\nYour legal last name\nDOE  JANE   000-00-0000\n1 Wages  54321.00"
     assert not tax_law.sniff(filled)
-    filed_gl = "(EX) MOD 03-01 (FI) PA SCHEDULE G-L\nJANE DOE  000-00-0000\n2c 17433  1234.00"
+    filed_gl = "(EX) MOD 03-01 (FI) PA SCHEDULE G-L\nJANE DOE  000-00-0000\n2c 20000  1234.00"
     assert not tax_law.sniff(filed_gl)
 
 

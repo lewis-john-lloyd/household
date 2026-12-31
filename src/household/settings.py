@@ -237,12 +237,20 @@ CATEGORY_LISTS = (
     "tax_property_tax_categories",
     "tax_interest_categories",
     "tax_tuition_line_items",
+    "out_of_pocket_categories",
+    "hsa_spending_line_items",
+    "retirement_leave_out",  # Line Items or Groups: a Group's name is no alias, so it stays as it is
 )
 
 
+NAMED_IN_KEY = ("retirement_spending:",)  # settings whose key ends in the Line Item (or Group) they are about
+
+
 def renamed(params, aliases):
-    """The parameters with every Line Item a list setting names read under the name it has now
-    (line_item_aliases), so a Line Item renamed or merged is followed by the settings that named it."""
+    """The parameters with every Line Item a setting names read under the name it has now (line_item_aliases),
+    so a Line Item renamed or merged is followed by the settings that named it: in a list setting's value, and
+    in the key of a setting that is about one Line Item (NAMED_IN_KEY). A setting already made under the new
+    name stands, and the old name's is left out."""
     if params is None or params.empty or aliases is None or aliases.empty:
         return params
     names = dict(zip(aliases["alias"].astype(str).str.strip(), aliases["line_item"].astype(str).str.strip()))
@@ -263,6 +271,13 @@ def renamed(params, aliases):
         return ", ".join(said)
 
     out.loc[lists, "value"] = out.loc[lists, "value"].map(now)
+    about = key.str.startswith(NAMED_IN_KEY) & (out["jurisdiction"].astype(str) == "household")
+    if about.any():
+        head = key.str.partition(":")
+        new = (head[0] + ":" + head[2].str.strip().map(lambda n: names.get(n, n))).where(about, key)
+        said = set(key[about & (new == key)])  # already made under the name of now
+        out["key"] = new
+        out = out[~(about & (new != key) & new.isin(said))]
     return out
 
 

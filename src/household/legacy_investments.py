@@ -141,8 +141,8 @@ def holdings(rows, account_id, source=""):
             shares = ""
             if shares_at is not None and shares_at < len(row) and _text(row[shares_at]) != "":
                 count = round(parse_money(row[shares_at]), 6)
-                # a Per column holds a share of a target-date fund (0.54), until the plan's own funds were
-                # held directly and the same column took their shares (5048.48)
+                # a Per column holds a share of a target-date fund (a fraction under 1), until the plan's own
+                # funds were held directly and the same column took their share counts (well over 1)
                 shares = count if role == "shares" or count > 1 else ""
             if value == 0 and shares in ("", 0):
                 continue

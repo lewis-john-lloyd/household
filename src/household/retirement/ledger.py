@@ -11,7 +11,7 @@ import pandas as pd
 from pandas import DataFrame, Series
 
 
-from .. import markets, settings, valuation
+from .. import markets, owners, settings, valuation
 from .. import retirelaw as law
 from .model import DEFAULTS, LAW_YEAR, TRUSTEES_CUT_YEAR, Household, Person
 from .simulation import central
@@ -536,6 +536,12 @@ def _spending(
     spend. A Line Item with spending and no target counts at what the last 12 full months spent, and is said."""
     leave_out = cfg.names("retirement_leave_out", "taxes")
     spent, groups, months, lumpy = baseline(actuals, line_items, today, leave_out)
+    # a Line Item that has ended is not going on: what it spent in the last 12 months is no guide to the years
+    # ahead (split or renamed, its spending is the new Line Items', which have their own budgets)
+    was = owners.ended({owners.RETIRED: cfg.value(owners.RETIRED), owners.OWNED_FROM: cfg.value(owners.OWNED_FROM)})
+    over = {name for name, day in was.items() if not day or day <= today[:10]}
+    spent = {c: v for c, v in spent.items() if c not in over}
+    lumpy = {c: v for c, v in lumpy.items() if c not in over}
     budgeted = budget_year(targets, groups, today[:4], leave_out)
     base = {**spent, **budgeted}
     came_in = left_out = 0.0
@@ -555,10 +561,20 @@ def _spending(
         vv = vests[vests["vest_date"].astype(str) > since]
         vested = float((_num(vv["net_shares"]) * _num(vv["fmv"])).sum())
     changes: dict[str, Steps] = {}
+    live_groups = set(groups.values())
     for key in cfg.keys():
         base_key, _, name = key.partition(":")
         if base_key == "retirement_spending" and name and str(cfg.value(key)).strip():
             steps = spending_steps(cfg.value(key))
+            if name in over and name not in live_groups:
+                # a setting about a Line Item that has ended is over with it: it is not a line to add, and it
+                # is said only where it would have counted for something
+                if steps and any(value for _, value in steps):
+                    notes.append(
+                        f"retirement: the setting for {name} is not counted, since {name} has ended; "
+                        "set the Line Items that took its place"
+                    )
+                continue
             if steps is None:
                 notes.append(
                     f"retirement: {key} can't be read ({cfg.value(key)!r}); write it like 12000 or "

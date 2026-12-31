@@ -125,6 +125,13 @@ after(async () => {
   await browser.close();
 });
 
+// The middle of this month, for a test of a month that is running on: on a month's last day the period is over
+// and the page compares whole months, so such a test pins the page's clock here.
+function midMonth() {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), 15, 12).toISOString();
+}
+
 async function open(setup, { now } = {}) {
   const page = await browser.newPage();
   if (now) await page.clock.setFixedTime(new Date(now)); // the page's today, for what counts back from it
@@ -1140,6 +1147,7 @@ test("the budget compares any period with another, and a budget's target can com
       "  window.__answers.getEditor.subscriptions = [{ key: 'PAGE TURNER BOOKS', marked: 'yes', status: 'active', cadence: 'monthly'," +
       "    charges: '9', last: t, latest: '10', yearly: '120', line_item: 'food', example: '', note: '', includes: '', merged: '' }];" +
       "})();",
+    { now: midMonth() }, // the month is running on: on its last day the page sets whole months side by side
   );
   await page.waitForSelector("table.bv");
   const food = await page.$$eval("table.bv tr.line:has-text('food') td", (tds) => tds.map((td) => td.textContent));
@@ -1430,6 +1438,7 @@ test("the comparison is one button saying what it is, opening its choices, and c
       "  window.__answers.getBudgetBook = { tracked: [], book: { groups: { food: 'living' }, recurring: []," +
       "    days: [[d, 'food', 40]], targets: [{ month: m, line_item: 'food', priority: 'high', target: 60 }] } };" +
       "})();",
+    { now: midMonth() }, // a month that is running on, whatever day the test is run
   );
   await page.waitForSelector(".bv-compare-menu summary");
   const said = () => page.textContent(".bv-compare-menu summary");

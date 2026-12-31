@@ -481,6 +481,10 @@ function drawTaxes() {
     drawEducation(body, (taxes && taxes.education) || []);
     return;
   }
+  if (taxView === "dcfsa" || taxView === "lpfsa") {
+    drawFsa(body, (taxes && taxes.fsa && taxes.fsa[taxView]) || [], taxView);
+    return;
+  }
   if (!taxes!.years.length) {
     empty(body, "No projection yet: the next compute with this year's pay stubs fills this page in.");
     return;

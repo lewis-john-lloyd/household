@@ -399,3 +399,20 @@ def test_by_type_a_line_nothing_gives_a_type_is_untyped_once_any_line_has_one():
     before = kept.assign(type=["pay", "household", "food"], type_by="")
     by_type = edges(flows.build(pd.DataFrame(), before, LINE_ITEMS), "2026-03", "type")
     assert "untyped" not in {t for _, t in by_type} and {t for _, t in by_type} >= {"household", "food"}
+
+
+def test_a_line_item_of_the_taxes_group_is_named_for_the_page_whatever_it_is_called():
+    items = pd.concat([LINE_ITEMS, pd.DataFrame([{"line_item": "gifts", "group": "taxes", "priority": "high"}])])
+    txns = frame(
+        [
+            txn(1, "2026-03-20", -90.0, "gifts"),  # tax paid from the accounts
+            txn(2, "2026-04-02", 40.0, "gifts"),  # a refund is money back, not tax paid
+            txn(3, "2026-03-21", -50.0, "food"),
+        ]
+    )
+    out = flows.build(pd.DataFrame(PAY), txns, items)
+    assert edges(out, "2026-03")[("accounts", "gifts")] == 90.0
+    assert edges(out, "2026-03", "group")[("accounts", "taxes")] == 90.0
+    assert edges(out, "2026-03", "detail")[("taxes", "gifts")] == 90.0
+    assert ("taxes", "gifts") not in edges(out, "2026-04", "detail")
+    assert edges(out, "2026", "detail")[("taxes", "gifts")] == 50.0  # the year's net

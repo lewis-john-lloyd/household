@@ -2373,6 +2373,8 @@ test("taxes, Form 8949: each year's sales by part, a wash sale's code and adjust
     "Medical",
     "Giving",
     "Education",
+    "DCFSA",
+    "LPFSA",
   ]);
   assert.deepEqual(page.errors, []);
   await page.close();
@@ -5793,6 +5795,10 @@ test("Line Items, types and Groups: a Line Item renamed, typed, merged and ended
   await page.fill(line + " label:has-text('Name') input", "family");
   await page.click(line + " button:text-is('Keep')");
   assert.match(await page.textContent(line + " .error"), /That Line Item exists/);
+  // a Line Item and a Group may not share a name
+  await page.fill(line + " label:has-text('Name') input", "fun");
+  await page.click(line + " button:text-is('Keep')");
+  assert.equal(await page.textContent(line + " .error"), "Fun is a Group. A Line Item needs a name no Group has.");
   await page.fill(line + " label:has-text('Name') input", "groceries");
   await page.click(line + " button:text-is('Keep')");
   const edits = () => page.evaluate(() => Object.values(window.staged).map((s) => s.edit));
@@ -5855,6 +5861,9 @@ test("Line Items, types and Groups: a Line Item renamed, typed, merged and ended
   // Groups: one renamed moves each of its Line Items
   await page.click(".segmented button[data-view=groups]");
   await page.click(".md-row:has-text('fun')");
+  await page.fill(".md-detail label:has-text('Name') input", "hobby"); // a Line Item's name is not a Group's to take
+  await page.click(".md-detail button:text-is('Keep')");
+  assert.equal(await page.textContent(".md-detail .error"), "Hobby is a Line Item. A Group needs a name no Line Item has.");
   await page.fill(".md-detail label:has-text('Name') input", "play");
   await page.click(".md-detail button:text-is('Keep')");
   assert.deepEqual((await edits()).slice(-1), [
@@ -7625,4 +7634,101 @@ test("the budget says what its period sends to each account, by the account each
   ]);
   assert.deepEqual(page.errors, []);
   await page.close();
+});
+
+test("taxes, DCFSA and LPFSA: a plan year's election, what was paid back and is left, its deposits and what its Line Items spent", async () => {
+  const dcfsa = [
+    {
+      year: "2001",
+      elected: 100,
+      reimbursed: 60,
+      left: 40,
+      deadline: "2002-03-31",
+      spent: 70,
+      lineItems: ["kids"],
+      paidBack: [
+        { txn: "t9", date: "2001-06-02", payee: "WILLOW ST", lineItem: "kids", amount: 40 },
+        { txn: "t8", date: "2001-03-02", payee: "WILLOW ST", lineItem: "kids", amount: 20 },
+      ],
+      spentOn: [{ txn: "t7", date: "2001-02-01", payee: "ACME GROCER", lineItem: "kids", amount: 70 }],
+    },
+    {
+      year: "2000",
+      elected: 50,
+      reimbursed: 50,
+      left: 0,
+      deadline: "",
+      spent: 0,
+      lineItems: ["kids"],
+      paidBack: [{ txn: "t1", date: "2001-01-05", payee: "WILLOW ST", lineItem: "kids", amount: 50 }],
+      spentOn: [],
+    },
+  ];
+  const page = await open(
+    "window.__location = { parameter: { view: 'taxes', tab: 'dcfsa' } };" +
+      "window.__answers.getTaxes = { history: [], filed: {}, years: [], totals: [], plan: [], accounts: [], notes: [], law: [], parts: {}, overview: []," +
+      " education: [], fsa: " +
+      JSON.stringify({ dcfsa }) +
+      " };",
+  );
+  await page.waitForSelector("#taxes-body table.fsa-lines");
+  assert.equal(await page.textContent("#taxes-body h2"), "Dependent care FSA in 2001"); // the latest plan year
+  assert.equal(await page.textContent("#taxes-body .fsa-status"), "$40.00 is left to claim, by Mar 31, 2002."); // leak-guard: allow (made up)
+  const cards = () =>
+    page.$$eval("#taxes-body .a2-card", (cs) => cs.map((c) => Array.from(c.children).map((x) => x.textContent)));
+  assert.deepEqual(await cards(), [
+    ["Elected", "$100.00", "From the year's pay stubs"], // leak-guard: allow (made up)
+    ["Paid back", "$60.00", "2 deposits from the administrator"], // leak-guard: allow (made up)
+    ["Left to claim", "$40.00", "Claim by Mar 31, 2002"], // leak-guard: allow (made up)
+    ["Spent", "$70.00", "$30.00 of the election has no spending behind it yet"], // leak-guard: allow (made up)
+  ]);
+  const rows = (cls) =>
+    page.$$eval("#taxes-body table." + cls + " tbody tr", (trs) =>
+      trs.map((tr) => Array.from(tr.children).map((td) => td.textContent)),
+    );
+  assert.deepEqual(await rows("paid-back"), [
+    ["Jun 2, 2001", "WILLOW ST", "$40.00"], // leak-guard: allow (made up)
+    ["Mar 2, 2001", "WILLOW ST", "$20.00"], // leak-guard: allow (made up)
+  ]);
+  assert.deepEqual(await rows("spent"), [["Feb 1, 2001", "ACME GROCER", "Kids", "$70.00"]]); // leak-guard: allow (made up)
+  // the Line Items that carry the account's mark are named, with the way to change them
+  assert.match(
+    await page.textContent("#taxes-body .fsa-marks"),
+    /Line Items marked Paid back from the dependent care FSA: Kids\./,
+  );
+  // a row opens its Transaction
+  await page.click("#taxes-body table.spent button:text-is('ACME GROCER')");
+  await page.waitForFunction(() => window.__calls.some((c) => c.name === "getTransaction" && c.args[0] === "t7"));
+  assert.deepEqual(page.errors, []);
+  await page.close();
+
+  // the other account has a page of its own, and says so when no election was found
+  const none = await open(
+    "window.__location = { parameter: { view: 'taxes', tab: 'lpfsa' } };" +
+      "window.__answers.getTaxes = { history: [], filed: {}, years: [], totals: [], plan: [], accounts: [], notes: [], law: [], parts: {}, overview: []," +
+      " education: [], fsa: " +
+      JSON.stringify({ dcfsa }) +
+      " };",
+  );
+  await none.waitForSelector("#taxes-body .empty");
+  assert.equal(await none.textContent("#taxes-body h2"), "Limited-purpose FSA");
+  assert.match(await none.textContent("#taxes-body .empty"), /^No election found\./);
+  // the year chosen is kept for the account: an earlier year paid back in full
+  await none.click("nav.tabs button:text-is('DCFSA'), .tab-bar button:text-is('DCFSA'), button:text-is('DCFSA')");
+  await none.waitForSelector("#taxes-body select[aria-label='Plan year']");
+  await none.selectOption("#taxes-body select[aria-label='Plan year']", "2000");
+  await none.waitForFunction(() => document.querySelector("#taxes-body h2").textContent === "Dependent care FSA in 2000");
+  assert.deepEqual(
+    await none.$$eval("#taxes-body .a2-card", (cs) => cs.map((c) => Array.from(c.children).map((x) => x.textContent))),
+    [
+      ["Elected", "$50.00", "From the year's pay stubs"], // leak-guard: allow (made up)
+      ["Paid back", "$50.00", "1 deposit from the administrator"], // leak-guard: allow (made up)
+      ["Left to claim", "$0.00", "Paid back in full"], // leak-guard: allow (made up)
+      ["Spent", "$0.00", "Less than was paid back: a Line Item that was claimed from may not be marked"], // leak-guard: allow (made up)
+    ],
+  );
+  assert.match(await none.textContent("#taxes-body"), /Nothing is filed to its Line Items in 2000\./);
+  assert.equal(await none.textContent("#taxes-body .fsa-status"), "Paid back in full.");
+  assert.deepEqual(none.errors, []);
+  await none.close();
 });

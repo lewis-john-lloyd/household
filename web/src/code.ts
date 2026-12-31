@@ -890,6 +890,8 @@ function getTaxes(): Timed<TaxPage> {
     "tax_overview",
     "education",
     "school_tuition",
+    "fsa_balances",
+    "fsa_lines",
   ]);
   return timed_(taxPage(tabs));
 }

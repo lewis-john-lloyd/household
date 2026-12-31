@@ -65,6 +65,7 @@ def test_a_line_item_with_no_name_no_group_or_several_budgets_is_counted_and_lis
     assert counts == {
         "line_items_unnamed": 1,
         "line_items_ungrouped": 1,
+        "line_items_shared_names": 0,
         "line_items_many_budgets": 1,
         "line_items_no_child": 0,
     }
@@ -85,6 +86,7 @@ def test_a_line_item_that_ended_needs_nothing_and_a_tidy_ledger_says_nothing():
     assert counts == {
         "line_items_unnamed": 0,
         "line_items_ungrouped": 0,
+        "line_items_shared_names": 0,
         "line_items_many_budgets": 0,
         "line_items_no_child": 0,
     }
@@ -137,3 +139,36 @@ def test_a_line_item_renamed_into_another_needs_nothing_of_its_own():
     # without the renaming, each is asked about
     counts, _, _ = _notices(items, _table("budget_rules"), people=folks, tuition="kids")
     assert (counts["line_items_no_child"], counts["line_items_ungrouped"]) == (1, 1)
+
+
+def test_a_line_item_and_a_group_may_not_share_a_name():
+    items = _table(
+        "line_items",
+        {"line_item": "media", "group": "media"},  # in a Group of its own name
+        {"line_item": "hobby", "group": "media"},
+        {"line_item": "food", "group": "living"},
+        {"line_item": "living", "group": "misc"},  # named as another Line Item's Group is
+        {"line_item": "gifts", "group": "gifts"},  # ended: its Group keeps the name
+        {"line_item": "petrol", "group": "gifts"},
+    )
+    counts, things, said = _notices(items, _table("budget_rules"), retired="gifts@2001-01-01")
+    assert counts["line_items_shared_names"] == 2
+    assert [t["title"] for t in things["line_items_shared_names"]] == ["living", "media"]
+    assert len(said) == 1 and "sharing a name with a Group (living, media)" in said[0]
+
+
+def test_the_budget_of_a_month_leaves_out_what_is_not_spending_whatever_its_group_is_called():
+    items = _table(
+        "line_items",
+        {"line_item": "food", "group": "living"},
+        {"line_item": "transfer", "group": "misc"},  # a transfer is no spending in any Group
+        {"line_item": "gifts", "group": "taxes"},  # nor is what the taxes Group holds
+        {"line_item": "hobby", "group": "savings"},
+    )
+    targets = pd.DataFrame(
+        [
+            {"month": "2001-01", "line_item": name, "target": amount}
+            for name, amount in (("food", 60), ("transfer", 20), ("gifts", 30), ("hobby", 40))
+        ]
+    )
+    assert stage_compute._budget_a_month(targets, items, 2001) == 60.0

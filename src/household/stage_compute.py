@@ -729,7 +729,8 @@ NEEDS_NAME = "needs_name"  # how a Line Item made without a name starts, until t
 
 def _line_item_notices(c: Compute, books, rules, folks=None):
     """What a Line Item still needs from the household: a name (one made without, as a split may), a Group (the
-    whole tree is Groups of Line Items, so one outside every Group is counted nowhere a Group is), one budget
+    whole tree is Groups of Line Items, so one outside every Group is counted nowhere a Group is), a name of
+    its own (owners.shared_names: a Line Item and a Group may not share one), one budget
     where the ledger holds several from before a Line Item had one, and its child where it is the children's
     (people.needs_child: what is spent on a child is kept by child, and the rules about care and tuition turn
     on whose it was). folks: the ledger's people."""
@@ -743,6 +744,7 @@ def _line_item_notices(c: Compute, books, rules, folks=None):
     rows = [r for r in rows if str(r["line_item"]).strip() not in gone]
     unnamed = sorted(str(r["line_item"]) for r in rows if str(r["line_item"]).startswith(NEEDS_NAME))
     ungrouped = sorted(str(r["line_item"]) for r in rows if not str(r.get("group", "")).strip())
+    shared = owners.shared_names({str(r["line_item"]).strip(): r.get("group", "") for r in rows})
     held: dict = {}
     for line, item in budget.in_force(rules).items():
         held.setdefault(item, []).append(line)
@@ -756,6 +758,7 @@ def _line_item_notices(c: Compute, books, rules, folks=None):
     result = {
         "line_items_unnamed": len(unnamed),
         "line_items_ungrouped": len(ungrouped),
+        "line_items_shared_names": len(shared),
         "line_items_many_budgets": len(several),
         "line_items_no_child": len(childless),
     }
@@ -765,6 +768,9 @@ def _line_item_notices(c: Compute, books, rules, folks=None):
     c.things["line_items_unnamed"] = [{"title": n, "detail": "Needs a name", "link": f"line_item:{n}"} for n in unnamed]
     c.things["line_items_ungrouped"] = [
         {"title": n, "detail": "Needs a Group", "link": f"line_item:{n}"} for n in ungrouped
+    ]
+    c.things["line_items_shared_names"] = [
+        {"title": n, "detail": "Shares its name with a Group", "link": f"line_item:{n}"} for n in shared
     ]
     c.things["line_items_many_budgets"] = [
         {"title": item, "detail": f"{len(lines)} budgets: " + ", ".join(lines), "link": f"budget:{item}"}
@@ -779,6 +785,16 @@ def _line_item_notices(c: Compute, books, rules, folks=None):
         say(
             c.log,
             logs.warn(f"line items: {logs.counted(len(ungrouped), 'Line Item')} in no Group: " + ", ".join(ungrouped)),
+        )
+    if shared:
+        say(
+            c.log,
+            logs.warn(
+                f"line items: {logs.counted(len(shared), 'Line Item')} sharing a name with a Group ("
+                + ", ".join(shared)
+                + "): a setting that names one cannot tell which is meant, so give the Group or the Line Item "
+                "another name"
+            ),
         )
     if childless:
         say(
@@ -1720,7 +1736,11 @@ def _budget_a_month(targets, line_items, year):
     t = t[
         ~t["line_item"]
         .astype(str)
-        .map(lambda k: k == "taxes" or groups.get(k, "") in ("income", "savings", "transfer", "taxes"))
+        .map(
+            lambda k: (
+                k in ("taxes", compute.TRANSFER) or groups.get(k, "") in ("income", "savings", "transfer", "taxes")
+            )
+        )
     ]
     by_month = pd.to_numeric(t["target"], errors="coerce").fillna(0.0).groupby(t["month"].astype(str)).sum()
     return round(float(by_month.mean()), 2) if len(by_month) else 0.0
@@ -1805,8 +1825,9 @@ def _nudges(
     """FSA balances and the weekly email's to-dos."""
     reports, run_id, today, log = c.reports, c.run_id, c.today, c.log
     day = date.fromisoformat(today)
-    fsa = nudges.fsa_balances(stubs, categorized, params, day, tax_elections)
+    fsa, fsa_lines = nudges.fsa_detail(stubs, categorized, params, day, tax_elections)
     sheets.replace_table(reports, schema.table(schema.REPORTS, "fsa_balances"), fsa.assign(run_id=run_id))
+    sheets.replace_table(reports, schema.table(schema.REPORTS, "fsa_lines"), fsa_lines.assign(run_id=run_id))
     for r in fsa.to_dict("records"):
         say(
             log,

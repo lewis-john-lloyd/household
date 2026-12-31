@@ -63,6 +63,77 @@ interface TaxPage {
   parts: Record<string, TaxPart[]>; // "year|key": what a projected line is made of (tax_inputs)
   overview: TaxFigure[]; // what moved the year's bottom line and what is still decided (taxlevers.table)
   education: EducationYear[]; // each year's education savings, newest first (education.by_year)
+  fsa: Record<string, FsaYear[]>; // each flexible spending account's plan years, newest first (nudges.fsa_detail)
+}
+
+/** A Transaction under a flexible spending account's plan year: a deposit that paid it back (the part of it
+ * counted to that year), or one spent in the account's Line Items, where money back takes away. */
+interface FsaLine {
+  txn: string;
+  date: string;
+  payee: string;
+  lineItem: string;
+  amount: number;
+}
+
+/** A plan year of a flexible spending account: what was elected, what the administrator has paid back and what
+ * is left to claim by the deadline ("" when none is set), with what its Line Items spent that year and the
+ * Transactions behind both. lineItems: the Line Items marked as the account's. */
+interface FsaYear {
+  year: string;
+  elected: number;
+  reimbursed: number;
+  left: number;
+  deadline: string;
+  spent: number;
+  lineItems: string[];
+  paidBack: FsaLine[];
+  spentOn: FsaLine[];
+}
+
+/** Each account's plan years from the Reports tabs fsa_balances and fsa_lines, newest first, the lines newest
+ * first too. Reports from before the lines were written give the balances alone. */
+function fsaYears(balances: Record<string, string>[], lines: Record<string, string>[] = []): Record<string, FsaYear[]> {
+  const out: Record<string, FsaYear[]> = {};
+  const at: Record<string, FsaYear> = {};
+  for (const r of balances) {
+    if (!r.account || !r.year) continue;
+    const y: FsaYear = {
+      year: String(r.year),
+      elected: Number(r.elected) || 0,
+      reimbursed: Number(r.reimbursed) || 0,
+      left: Number(r.left) || 0,
+      deadline: r.claim_deadline || "",
+      spent: 0,
+      lineItems: (r.line_items || "")
+        .split(",")
+        .map((n) => n.trim())
+        .filter(Boolean),
+      paidBack: [],
+      spentOn: [],
+    };
+    (out[r.account] = out[r.account] || []).push(y);
+    at[r.account + "|" + y.year] = y;
+  }
+  for (const r of lines) {
+    const y = at[r.account + "|" + r.year];
+    if (!y) continue;
+    const amount = Number(r.amount) || 0;
+    const line = { txn: r.txn_id || "", date: r.date || "", payee: r.payee || "", lineItem: r.line_item || "", amount };
+    if (r.kind === "spent") {
+      y.spentOn.push(line);
+      y.spent = Math.round((y.spent + amount) * 100) / 100;
+    } else y.paidBack.push(line);
+  }
+  const newest = (a: FsaLine, b: FsaLine): number => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+  for (const years of Object.values(out)) {
+    years.sort((a, b) => Number(b.year) - Number(a.year));
+    for (const y of years) {
+      y.paidBack.sort(newest);
+      y.spentOn.sort(newest);
+    }
+  }
+  return out;
 }
 
 /** A beneficiary's year on Wisconsin's Schedule CS (education.schedule_cs): what carried in, what was withdrawn
@@ -291,6 +362,7 @@ function taxPage(tabs: Record<string, unknown[][]>): TaxPage {
       })),
     parts: taxParts(rowsOf(tabs.tax_inputs || [])),
     education: educationYears(rowsOf(tabs.education || []), rowsOf(tabs.school_tuition || [])),
+    fsa: fsaYears(rowsOf(tabs.fsa_balances || []), rowsOf(tabs.fsa_lines || [])),
   };
 }
 

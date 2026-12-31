@@ -372,3 +372,26 @@ def test_a_zip_past_its_limits_is_refused_before_it_is_unpacked(monkeypatch):
     monkeypatch.setitem(inbox.ZIP_LIMITS, "total_bytes", 10)
     with pytest.raises(inbox.ParseError, match="unpacks to"):
         inbox.parse_zip(data)
+
+
+def test_a_file_that_cannot_be_opened_is_moved_out_of_the_inbox_and_said_plainly(setup):
+    drive, ledger, box, record = setup
+    drive.add("receipt.pdf", box, "application/pdf", b"")  # nothing in it
+    drive.add("statement.pdf", box, "application/pdf", b"%PDF-1.7 cut short")
+    drive.add("export.zip", box, "application/zip", b"PK\x03\x04 not a zip after all")
+    drive.add("book.xlsx", box, inbox.XLSX, b"not a workbook")
+    drop(drive, box, "accounts_seed.csv")
+    out = {s["file"]: s for s in inbox.process(ledger, drive, "root")}
+    assert out["accounts_seed.csv"]["status"] == "ingested"  # the run carries on
+    said = {name: (s["status"], s["reason"]) for name, s in out.items() if name != "accounts_seed.csv"}
+    assert {status for status, _ in said.values()} == {"unreadable"}
+    assert said["receipt.pdf"][1] == "the file is empty; moved to the unreadable folder"
+    assert said["statement.pdf"][1].startswith("the PDF can't be opened")
+    assert said["export.zip"][1].startswith("the zip can't be opened")
+    assert said["book.xlsx"][1].startswith("the workbook can't be opened")
+    assert not any("Error" in reason for _, reason in said.values())  # no library's name for it
+    # out of the inbox, in a folder of their own beside it, so the next run does not meet them again
+    [folder] = [f["id"] for f in drive.items.values() if f["name"] == "unreadable" and f["parent"] == "root"]
+    assert drive.names_in(folder) == ["book.xlsx", "export.zip", "receipt.pdf", "statement.pdf"]
+    assert drive.names_in(box) == []
+    assert inbox.process(ledger, drive, "root") == []

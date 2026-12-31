@@ -67,6 +67,8 @@ var PAGE_PARTS: Record<string, string[][]> = {
     ["medical", "Medical"],
     ["giving", "Giving"],
     ["education", "Education"],
+    ["dcfsa", "DCFSA"],
+    ["lpfsa", "LPFSA"],
   ],
   // what you are paid, what vests, what is held back from both, and next year's paychecks: Jobs and Equity are
   // views of their own, Withholding an editor part, and Next year is drawn by the Taxes view
@@ -716,6 +718,11 @@ function lineItemForm(given: Row | null, done: () => void) {
         })
       ) {
         error.textContent = "That Line Item exists.";
+        return;
+      }
+      var shares = sharesName(isNew ? [e.line_item] : [], e.group !== c.group ? e.group : "");
+      if (shares) {
+        error.textContent = shares;
         return;
       }
       stage(e, "Line Item " + e.line_item + ": Group " + (e.group || "(none)") + ", priority " + (e.priority || "(none)"));

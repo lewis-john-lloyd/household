@@ -308,15 +308,26 @@ def is_xlsx(name, mime):
     return mime == XLSX or name.lower().endswith(".xlsx")
 
 
+UNREADABLE = "unreadable"  # the folder, beside the inbox, a file that cannot be opened is moved to
+
+
+class Unreadable(Exception):
+    """The file cannot be opened at all: empty, damaged or cut short. No parser is at fault and no later run
+    would read it, so it is moved out of the inbox (to UNREADABLE) and said in plain words."""
+
+
 def to_text(name, mime, data, all_pages=False):
     if is_xlsx(name, mime):  # a workbook's first sheet, as CSV text
         try:
             return xlsx.to_csv(data)
         except xlsx.NotAWorkbook as e:
-            raise ParseError(f"workbook: {e}") from e
+            raise Unreadable(f"the workbook can't be opened ({e})") from e
     if is_pdf(name, mime):
         logging.getLogger("pypdf").setLevel(logging.ERROR)
-        return pdftext.extract(data, max_pages=None if all_pages else pdftext.MAX_PAGES)
+        try:
+            return pdftext.extract(data, max_pages=None if all_pages else pdftext.MAX_PAGES)
+        except Exception as e:  # whatever the PDF library says of a file it cannot open
+            raise Unreadable("the PDF can't be opened; it may be damaged or cut short") from e
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -461,7 +472,9 @@ def process(ledger, drive, folder_id, now=None, clock=None, log=None):
 
     A file that hits an unexpected error (a network timeout, say) is reported
     with status "error" and left in the inbox; the run carries on, and the next
-    run picks it up. Pass a Clock as clock to have the seconds spent per stage kept on it,
+    run picks it up. A file that cannot be opened at all (empty, damaged) is reported
+    "unreadable" and moved to the unreadable folder beside the inbox, since no run
+    would read it. Pass a Clock as clock to have the seconds spent per stage kept on it,
     and a callable as log (print, say) to see progress line by line.
     """
     log = log or _quiet
@@ -492,13 +505,16 @@ def process(ledger, drive, folder_id, now=None, clock=None, log=None):
             )
             if move_to:
                 moves.append((f, summary, move_to))
+        except Unreadable as e:  # no run will read it: out of the inbox, where it is seen and can be replaced
+            summary.update(status="unreadable", reason=f"{e}; moved to the {UNREADABLE} folder")
+            moves.append((f, summary, (UNREADABLE, f["name"])))
         except Exception as e:  # keep going; the file stays in the inbox for the next run
             summary.update(status="error", reason=f"{type(e).__name__}: {e}")
         log(
             logs.Line(
                 f"[{i}/{len(files)}] {f['name']}: {summary['status']} {_describe(summary)} "
                 f"({time.perf_counter() - started:.1f}s)",
-                "WARN" if summary["status"] in ("unrecognized", "failed", "refused") else "INFO",
+                "WARN" if summary["status"] in ("unrecognized", "failed", "refused", "unreadable") else "INFO",
             )
         )
         if summary.get("parser") == changes.NAME and summary["status"] == "ingested":
@@ -530,6 +546,8 @@ def process(ledger, drive, folder_id, now=None, clock=None, log=None):
     targets = {"record_store": record}
     if any(where == "duplicates" for _, _, (where, _) in moves):
         targets["duplicates"] = backup.find_or_create_folder(drive, "duplicates", record)
+    if any(where == UNREADABLE for _, _, (where, _) in moves):
+        targets[UNREADABLE] = backup.find_or_create_folder(drive, UNREADABLE, folder_id)
     failed = move_all(
         drive,
         [(f["id"], f.get("parent", inbox), targets[where], name) for f, _, (where, name) in moves if where != "trash"],
@@ -570,6 +588,8 @@ def _read_one(
     started = time.perf_counter()
     data = download(drive, f["id"])
     clock.add("download", started)
+    if not data:
+        raise Unreadable("the file is empty")
     sha = hashlib.sha256(data).hexdigest()
     unfiled = sha in by_sha and by_sha[sha] == _link(f["id"])  # registered, move had failed
     trimmed = set() if trimmed is None else trimmed
@@ -581,7 +601,10 @@ def _read_one(
     started = time.perf_counter()
     try:
         if is_zip(data) and not is_xlsx(f["name"], f.get("mimeType", "")):
-            result = parse_zip(data)
+            try:
+                result = parse_zip(data)
+            except zipfile.BadZipFile as e:
+                raise Unreadable("the zip can't be opened; it may be damaged or cut short") from e
             if result is None:
                 summary["status"] = "unrecognized"
                 return None

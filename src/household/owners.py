@@ -50,6 +50,15 @@ def names(text):
     return {n.partition("@")[0].strip().lower() for n in str(text or "").split(",") if n.partition("@")[0].strip()}
 
 
+def shared_names(groups, gone=()):
+    """The names that are both a Line Item and a Group, sorted. groups: {Line Item: its Group}; gone: the Line
+    Items that have ended or been renamed away, which count for neither side. A Line Item and a Group may not
+    share a name: a setting or a page that names one could not tell which is meant, and a Line Item split in
+    two would leave its Group answering to what was said of it."""
+    live = {str(name).strip(): str(group or "").strip() for name, group in groups.items() if name not in gone}
+    return sorted(set(live) & {g for g in live.values() if g})
+
+
 def ended(household):
     """{line_item: day} for each Line Item no longer used: the day written with it in retired_categories
     ("name@YYYY-MM-DD"), else the household's cutover day (owned_from), "" when it has neither."""

@@ -234,3 +234,46 @@ test("education savings come a year at a time, newest first: each account, its S
   assert.deepEqual([page.education[1].subtraction, page.education[1].addedBack], [null, null]);
   assert.deepEqual(taxes.taxPage({}).education, []); // Reports from before the engine wrote the tab
 });
+
+test("each flexible spending account's plan years come newest first, with the deposits and spending under each", () => {
+  const fsa_balances: unknown[][] = [
+    ["year", "account", "elected", "reimbursed", "left", "claim_deadline", "line_items", "run_id"],
+    [2000, "dcfsa", 50, 50, 0, "", "kids", "r2"],
+    [2001, "dcfsa", 100, 60, 40, "2002-03-31", "kids, hobby", "r2"],
+    [2001, "lpfsa", 30, 0, 30, "", "", "r2"],
+  ];
+  const fsa_lines: unknown[][] = [
+    ["year", "account", "kind", "txn_id", "date", "payee", "line_item", "amount", "run_id"],
+    [2001, "dcfsa", "paid back", "t8", "2001-03-02", "WILLOW ST", "kids", 20, "r2"],
+    [2001, "dcfsa", "paid back", "t9", "2001-06-02", "WILLOW ST", "kids", 40, "r2"],
+    [2001, "dcfsa", "spent", "t7", "2001-02-01", "ACME GROCER", "kids", 70, "r2"],
+    [2001, "dcfsa", "spent", "t6", "2001-04-01", "ACME GROCER", "hobby", -10, "r2"], // money back takes away
+    [1999, "dcfsa", "spent", "t0", "1999-01-01", "ACME GROCER", "kids", 5, "r2"], // a year with no election
+  ];
+  const fsa = taxes.taxPage({ fsa_balances, fsa_lines }).fsa;
+  assert.deepEqual(Object.keys(fsa).sort(), ["dcfsa", "lpfsa"]);
+  assert.deepEqual(
+    fsa.dcfsa.map((y) => [y.year, y.elected, y.reimbursed, y.left, y.deadline, y.spent, y.lineItems]),
+    [
+      ["2001", 100, 60, 40, "2002-03-31", 60, ["kids", "hobby"]],
+      ["2000", 50, 50, 0, "", 0, ["kids"]],
+    ],
+  );
+  assert.deepEqual(
+    fsa.dcfsa[0].paidBack.map((l) => [l.txn, l.date, l.amount]),
+    [
+      ["t9", "2001-06-02", 40],
+      ["t8", "2001-03-02", 20],
+    ],
+  );
+  assert.deepEqual(
+    fsa.dcfsa[0].spentOn.map((l) => [l.txn, l.lineItem, l.amount]),
+    [
+      ["t6", "hobby", -10],
+      ["t7", "kids", 70],
+    ],
+  );
+  assert.deepEqual(fsa.lpfsa[0].lineItems, []);
+  // Reports from before these tabs: no accounts, and nothing breaks
+  assert.deepEqual(taxes.taxPage({}).fsa, {});
+});

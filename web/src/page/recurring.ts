@@ -602,7 +602,7 @@ function ownLineItem(r: Row, t: Row | null | undefined, done: () => void) {
           ? "That Line Item exists: file the charge's merchant to it on Books, Merchants."
           : !group.value.trim()
             ? "Say its Group."
-            : "";
+            : sharesName([item], group.value.trim());
       if (wrong) {
         error.textContent = wrong;
         return;

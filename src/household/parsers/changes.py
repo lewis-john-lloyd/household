@@ -1375,6 +1375,34 @@ def _conflict(e, read):
     return ""
 
 
+def _shared_names(edits, line_items, household, read):
+    """A reason for each name this change set would make both a Line Item and a Group (owners.shared_names:
+    a setting or a page that names one could not tell which is meant). A name the ledger already shares is
+    not this file's doing: the run says it (stage_compute), and an edit that leaves it alone is not held up."""
+    if not any(e["kind"] in ("line_item", "alias") for e in edits):
+        return []
+    groups = {}
+    for r in line_items.to_dict("records") if len(line_items) else []:
+        groups[str(r["line_item"]).strip()] = str(r.get("group", "") or "").strip()
+    aliases = read("line_item_aliases")
+    gone = set(aliases["alias"].astype(str).str.strip()) if len(aliases) else set()
+    over = set(owners.ended(household))
+    before = owners.shared_names(groups, gone | over)
+    for e in edits:
+        if e["kind"] == "alias":
+            gone.add(e["alias"].strip())
+        elif e["kind"] == "line_item":
+            name = e["line_item"].strip()
+            groups[name] = str(e["group"]).strip() if "group" in e else groups.get(name, "")
+            if "retired" in e:
+                (over.add if str(e["retired"]).strip() else over.discard)(name)
+    return [
+        f"{name} would be both a Line Item and a Group: give one of them another name"
+        for name in owners.shared_names(groups, gone | over)
+        if name not in before
+    ]
+
+
 def check(edits, read):
     """Hold each edit against the ledger as it stands (rows staged earlier in this run included).
 
@@ -1507,4 +1535,5 @@ def check(edits, read):
             if why:
                 wrong.append(why)
         problems += [f"{_label(n, e)}: {w}" for w in wrong]
+    problems += _shared_names(edits, line_items, household, read)
     _refuse(problems)

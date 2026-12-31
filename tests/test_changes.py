@@ -1623,3 +1623,26 @@ def test_a_line_item_split_into_two_is_one_change_set_of_the_edits_there_already
         ["meals", "meals", "fixed"],
     ]
     assert set(result.tables["line_items"]["line_item"]) == {"meals", "treats", "food"}
+
+
+def test_a_line_item_and_a_group_may_not_share_a_name_and_one_the_ledger_already_shares_is_not_held_up():
+    def new(name, group):
+        return {"kind": "line_item", "line_item": name, "group": group, "priority": "low", "was": None}
+
+    # a new Line Item named as a Group is, one put in a Group of its own name, and a Group named as a Line Item is
+    assert "living would be both a Line Item and a Group" in refused(doc(new("living", "fun")))
+    assert "gifts would be both a Line Item and a Group" in refused(doc(new("gifts", "gifts")))
+    assert "food would be both a Line Item and a Group" in refused(doc(new("petrol", "food")))
+    changes.parse(doc(new("petrol", "commute"))).check(ledger_reader(**LEDGER))
+    # a name the ledger already shares is not this file's doing: an edit that leaves it alone goes through,
+    # and so does the one that mends it
+    shared = table("line_items", {"line_item": "media", "group": "media", "priority": "low"})
+    shares = ledger_reader(**(LEDGER | {"line_items": pd.concat([LEDGER["line_items"], shared])}))
+    changes.parse(doc(new("petrol", "commute"))).check(shares)
+    was = {"group": "media", "priority": "low", "counts_as": "", "offered": "", "retired": ""}
+    mended = {"kind": "line_item", "line_item": "media", "group": "fun", "priority": "low", "was": was}
+    changes.parse(doc(mended)).check(shares)
+    # a Line Item that ends leaves its name to the Group
+    ends = {"kind": "line_item", "line_item": "kids", "group": "kids", "priority": "high", "retired": "2026-01-01"}
+    was = {"group": "family", "priority": "high", "counts_as": "", "offered": "", "retired": ""}
+    changes.parse(doc(ends | {"was": was})).check(ledger_reader(**LEDGER))

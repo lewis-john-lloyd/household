@@ -32,6 +32,10 @@ those stubs, and the taxes withheld in shares as the vest less the shares kept.
 What the plan's sales brought in (equity_sales, by sale date) is a "detail"
 row, SOLD to PROCEEDS: the cash a sale sends to the bank arrives as any money
 from savings does, on the day and in the Line Item the bank line has.
+The household's own Line Items in the taxes Group (tax settled from the
+accounts, outside a paycheck) are "detail" rows too, TAXES to the Line Item,
+so a page sets them beside the taxes the stubs withheld whatever they are
+called (_tax_parts).
 
 Every other Line Item comes from the ledger's transactions (categorize.
 actual_rows, so a split charge counts in each of its Line Items), netted over
@@ -365,6 +369,17 @@ def _line_item_flows(by_period, groups):
     return rows
 
 
+def _tax_parts(by_period, groups):
+    """Detail rows naming the household's own Line Items in the taxes Group, with what each paid: tax settled
+    from the accounts, outside a paycheck. A page shows them with the taxes the pay stubs withheld whatever the
+    Line Item is called, since it is the Group that says what they are."""
+    return [
+        (period, None, None, -amount, None, None, TAXES, line_item)
+        for period, line_item, amount in by_period[["period", "line_item", "amount"]].itertuples(index=False)
+        if groups.get(line_item) == TAXES and amount <= -0.005
+    ]
+
+
 def build(paystubs, categorized, line_items, equity_sales=None, kinds=None):
     """The flows table: one row per period, level, source and target. kinds is line_kinds' answer: the deductions
     a setting says are a benefit or a saving."""
@@ -424,7 +439,10 @@ def build(paystubs, categorized, line_items, equity_sales=None, kinds=None):
         for period_kind in (0, 1, 2):
             by_period = spent.assign(period=spent["month"].map(lambda m, k=period_kind: _periods(m)[min(k, 1)]))
             by_period = by_period.groupby(["period", "line_item"], as_index=False)["amount"].sum()
-            detail = pd.DataFrame(_line_item_flows(by_period, groups) if level != DETAIL else [], columns=cols)
+            if level == DETAIL:
+                detail = pd.DataFrame(_tax_parts(by_period, groups), columns=parts)
+            else:
+                detail = pd.DataFrame(_line_item_flows(by_period, groups), columns=cols)
             if level == TYPE and loose:
                 detail.loc[(detail["source"] == ACCOUNTS) & detail["target"].isin(loose), "target"] = UNTYPED
             d = pd.concat([detail, pay_detail[min(period_kind, 1)]], ignore_index=True)

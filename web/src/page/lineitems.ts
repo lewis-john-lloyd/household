@@ -123,6 +123,28 @@ function lineItemNow(c: Row) {
   return { group: row.group || "", priority: row.priority || "", type: t ? String((t.edit as Row).type) : c.type || "" };
 }
 
+// A Line Item and a Group may not share a name: a setting or a page that names one could not tell which is
+// meant (owners.shared_names; the engine refuses a change set that makes one). Why these would, in the page's
+// words, or "". names: Line Items being made or renamed to; group: a Group being named or moved to ("" when
+// it is not changing); leaving: a Line Item whose old name stops being one. A name the books already share is
+// not asked about here: the Status page says it.
+function sharesName(names: string[], group: string, leaving?: string): string {
+  var isItem: Record<string, boolean> = {},
+    isGroup: Record<string, boolean> = {};
+  lineItemsNow().forEach(function (c) {
+    if (c.line_item === leaving || c.line_item in endedDays()) return;
+    isItem[c.line_item] = true;
+    var g = lineItemNow(c).group;
+    if (g) isGroup[g] = true;
+  });
+  var hit = names.filter(function (n) {
+    return isGroup[n] || n === group;
+  })[0];
+  if (hit) return pretty(hit) + " is a Group. A Line Item needs a name no Group has.";
+  if (group && isItem[group]) return pretty(group) + " is a Line Item. A Group needs a name no Line Item has.";
+  return "";
+}
+
 // The Line Items that are budget lines now: one counted under another (renamed or merged) is not listed.
 function lineItemsNow(): Row[] {
   var merged: Record<string, boolean> = {};
@@ -394,11 +416,13 @@ function lineItemSplitForm(c: Row, done: () => void) {
               ? "Each new Line Item needs its own name."
               : names.some(taken)
                 ? "One of those Line Items exists: give each a new name, or count this one under it instead."
-                : budgets.some(function (b, i) {
-                      return budgets.indexOf(b) !== i;
-                    })
-                  ? "A budget goes to one Line Item."
-                  : "";
+                : sharesName(names, "")
+                  ? sharesName(names, "")
+                  : budgets.some(function (b, i) {
+                        return budgets.indexOf(b) !== i;
+                      })
+                    ? "A budget goes to one Line Item."
+                    : "";
     if (wrong) {
       error.textContent = wrong;
       return;
@@ -552,6 +576,11 @@ function lineItemEditForm(c: Row, done: () => void) {
       })
     ) {
       error.textContent = "That Line Item exists. To fold this one into it, count it under it below.";
+      return;
+    }
+    var shares = sharesName(renamed ? [to] : [], g !== now.group ? g : "", renamed ? c.line_item : undefined);
+    if (shares) {
+      error.textContent = shares;
       return;
     }
     if (!renamed && g === now.group && priority.value === now.priority && t === now.type) {
@@ -1047,6 +1076,11 @@ function drawGroups(body: HTMLElement) {
         var to = into.value || name.value.trim();
         if (!to || to === g.name) {
           error.textContent = "Nothing changed.";
+          return;
+        }
+        var shares = into.value ? "" : sharesName([], to);
+        if (shares) {
+          error.textContent = shares;
           return;
         }
         regroup(g, to);

@@ -119,6 +119,43 @@ def test_fsa_balances_count_deposits_in_each_accounts_line_items_last_years_mone
     assert out[(out["year"] == 2026)]["elected"].tolist() == [2500]
 
 
+def test_each_fsa_balance_lists_the_deposits_counted_to_it_and_what_its_line_items_spent():
+    categorized = pd.DataFrame(
+        [
+            txn("2025-10-16", 90, "family"),
+            txn("2025-11-03", 40, "family", "ACME GROCER"),  # a store's refund: not a reimbursement
+            txn("2025-12-01", -75, "gifts", "QUILL & INK"),
+            txn("2026-01-09", 4000, "kids"),
+            txn("2026-03-02", 1500, "kids"),  # closes 2025 and opens 2026: a row under each
+            txn("2026-03-20", 70, "kids", note="fsa 2026"),
+            txn("2026-05-01", -50, "kids", "PAGE TURNER BOOKS"),
+            txn("2026-06-01", -30, "media", "PAGE TURNER BOOKS"),  # not an FSA Line Item
+        ]
+    )
+    balances, lines = nudges.fsa_detail(STUBS, categorized, params(**SET), date(2026, 11, 6))
+    assert list(lines.columns) == nudges.FSA_LINE_COLUMNS
+
+    def got(year, account, kind):
+        return [
+            (r["date"], r["amount"])
+            for r in lines.to_dict("records")
+            if (r["year"], r["account"], r["kind"]) == (year, account, kind)
+        ]
+
+    assert got(2025, "dcfsa", "paid back") == [("2026-01-09", 4000), ("2026-03-02", 1000)]
+    assert got(2026, "dcfsa", "paid back") == [("2026-03-02", 500), ("2026-03-20", 70)]
+    assert got(2026, "dcfsa", "spent") == [("2026-05-01", 50)]
+    assert got(2025, "lpfsa", "paid back") == [("2025-10-16", 90)]
+    # what the Line Items spent that year, a refund taking away from it
+    assert got(2025, "lpfsa", "spent") == [("2025-11-03", -40), ("2025-12-01", 75)]
+    # the deposits under a year add up to what the balance says was reimbursed
+    for r in balances.to_dict("records"):
+        assert sum(a for _, a in got(r["year"], r["account"], "paid back")) == r["reimbursed"]
+    # and each balance names the Line Items marked as the account's
+    marked = {r["account"]: r["line_items"] for r in balances.to_dict("records")}
+    assert marked == {"lpfsa": "family, gifts", "dcfsa": "kids"}
+
+
 def test_without_the_fsa_settings_nothing_counts_as_reimbursed():
     out = nudges.fsa_balances(STUBS, pd.DataFrame([txn("2026-01-09", 4000, "kids")]), params(), date(2026, 11, 6))
     assert out[out["year"] == 2025]["reimbursed"].tolist() == [0, 0]

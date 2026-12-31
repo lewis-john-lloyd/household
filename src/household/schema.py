@@ -478,7 +478,15 @@ REPORTS = (
         ),
     ),
     # each plan year's FSA money: elected on the pay stubs, reimbursed by deposits, left to claim (nudges.py)
-    Table("fsa_balances", ("year", "account", "elected", "reimbursed", "left", "claim_deadline", "run_id")),
+    Table(
+        "fsa_balances", ("year", "account", "elected", "reimbursed", "left", "claim_deadline", "line_items", "run_id")
+    ),
+    # what each balance is made of: the deposits that paid a plan year back and what its Line Items spent
+    Table(
+        "fsa_lines",
+        ("year", "account", "kind", "txn_id", "date", "payee", "line_item", "amount", "run_id"),
+        {"kind": ("paid back", "spent")},
+    ),
     # the receipt exporter's Gmail searches, from the receipt_sender and receipt_subject settings (settings.py)
     Table("receipt_searches", ("store", "senders", "subjects", "search", "run_id")),
     Table("changes_written", ("file_id", "file", "written_at")),

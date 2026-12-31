@@ -513,10 +513,17 @@ const CHECKS: [string, string, string, string | RegExp, string][] = [
   ["legacy_uncategorized", "legacy Transaction has no Line Item", "legacy Transactions have no Line Item", "legacy check", ""],
   ["transfers_unmatched", "transfer has no partner", "transfers have no partner", "transfers:", "review"],
   ["alerts_unassigned", "alert has no one to email", "alerts have no one to email", "alerts:", "alerts?unchosen=yes"],
-  // what a Line Item still needs (stage_compute._line_item_notices): a name, a Group, one budget where the
+  // what a Line Item still needs (stage_compute._line_item_notices): a name, a Group, a name no Group has, one budget where the
   // ledger holds several from before a Line Item had one, and its child where it is the children's
   ["line_items_unnamed", "Line Item needs a name", "Line Items need a name", /^line items: .* without a name/, "line_items"],
   ["line_items_ungrouped", "Line Item needs a Group", "Line Items need a Group", /^line items: .* in no Group/, "line_items"],
+  [
+    "line_items_shared_names",
+    "Line Item shares its name with a Group",
+    "Line Items share a name with a Group",
+    /^line items: .* sharing a name with a Group/,
+    "line_items",
+  ],
   ["line_items_no_child", "Line Item needs a child", "Line Items need a child", /^line items: .* with no child named/, "people"],
   [
     "line_items_many_budgets",
@@ -526,7 +533,8 @@ const CHECKS: [string, string, string, string | RegExp, string][] = [
     "view:budget",
   ],
 ];
-const UNREAD = ["error", "unrecognized", "failed"]; // inbox file statuses that leave a file in the inbox
+// inbox file statuses of a file that was not read: left in the inbox, or (unreadable) moved out of it
+const UNREAD = ["error", "unrecognized", "failed", "unreadable"];
 // who decided a line (categorize.py's decided_by), in the breakdown's words; any other is an order history
 const DECIDED_BY: Record<string, string> = {
   "your decision": "Your answers",
@@ -1081,6 +1089,7 @@ interface FlowSummary {
 const TAX_NODES = ["federal tax", "state tax", "social security", "medicare", "taxes"];
 const BENEFIT = "benefit: ";
 const SAVING = "saving: ";
+const GROUP_TAXES = "taxes";
 const GROUP_BENEFITS = "benefits";
 const GROUP_SAVINGS = "retirement and HSA";
 const OLD_DEDUCTIONS = ["pre-tax deductions", "post-tax deductions"];
@@ -1119,9 +1128,12 @@ function flowSummary(totals: NodeTotal[], detail: SankeyRow[] = [], level: strin
     stockTax: 0,
   };
   const parts = new Map<string, FlowItem[]>();
+  // the household's own Line Items in the taxes Group, whatever they are called: tax paid from the accounts
+  const paidDirectly = new Set<string>();
   let sold = 0;
   for (const [node, part, amount] of detail) {
     if (node === STOCK_SOLD) sold += amount;
+    else if (node === GROUP_TAXES) paidDirectly.add(part);
     else parts.set(node, (parts.get(node) ?? []).concat([{ name: part, amount: roundCents(amount) }]));
   }
   const biggest = (a: FlowItem, b: FlowItem): number => b.amount - a.amount || a.name.localeCompare(b.name);
@@ -1147,8 +1159,10 @@ function flowSummary(totals: NodeTotal[], detail: SankeyRow[] = [], level: strin
     else if (t.out > 0) (notEarned(n) ? out.other : out.income).push({ name: n, amount: roundCents(t.out) });
     else if (t.into > 0) {
       const amount = roundCents(t.into);
-      // by Line Item, "taxes" is the household's own Line Item of that name: tax paid from the accounts
-      if (TAX_NODES.indexOf(n) >= 0) out.taxes.push({ name: n === "taxes" && !byGroup ? "taxes paid directly" : n, amount });
+      // by Line Item, a Line Item of the taxes Group is tax paid from the accounts: it goes with the taxes the
+      // stubs withheld, under its own name ("taxes" itself, the name it had at first, says what it is)
+      if (TAX_NODES.indexOf(n) >= 0 || (level === "line_item" && paidDirectly.has(n)))
+        out.taxes.push({ name: n === GROUP_TAXES && !byGroup ? "taxes paid directly" : n, amount });
       else if (n.indexOf(BENEFIT) === 0) out.benefits.push(item(n, n.slice(BENEFIT.length), amount));
       else if (n.indexOf(SAVING) === 0) out.savings.push(item(n, n.slice(SAVING.length), amount));
       else if (byGroup && n === GROUP_BENEFITS) out.benefits.push({ name: n, amount });

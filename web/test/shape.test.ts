@@ -667,6 +667,13 @@ test("the flow summary sorts nodes into cash in, taxes, benefits, savings, where
   );
   assert.deepEqual(s.taxes, [{ name: "federal tax", amount: 800 }]);
   assert.deepEqual(shape.flowSummary([node("taxes", 90, 0)]).taxes, [{ name: "taxes paid directly", amount: 90 }]);
+  // a Line Item of the taxes Group goes with the taxes under its own name; the engine's detail rows say which
+  const filing = shape.flowSummary([node("gifts", 90, 0), node("food", 40, 0)], [["taxes", "gifts", 90]]);
+  assert.deepEqual(filing.taxes, [{ name: "gifts", amount: 90 }]);
+  assert.deepEqual(
+    filing.went.map((i) => i.name),
+    ["food"],
+  );
   // a saving under its plan's name, with the stub's lines it is made of, biggest first
   assert.deepEqual(s.savings, [
     {
@@ -2095,12 +2102,14 @@ test("status says what a Line Item still needs: a name, a Group, one budget in p
   const things = {
     line_items_unnamed: [{ title: "needs_name_1", detail: "Needs a name", link: "line_item:needs_name_1" }],
     line_items_ungrouped: [{ title: "hobby", detail: "Needs a Group", link: "line_item:hobby" }],
+    line_items_shared_names: [{ title: "media", detail: "Shares its name with a Group", link: "line_item:media" }],
     line_items_many_budgets: [{ title: "kids", detail: "2 budgets: camp alex, camp sam", link: "budget:kids" }],
     line_items_no_child: [{ title: "kids", detail: "Needs a child", link: "line_item:kids" }],
   };
   const counts = {
     line_items_unnamed: 1,
     line_items_ungrouped: 1,
+    line_items_shared_names: 1,
     line_items_many_budgets: 1,
     line_items_no_child: 1,
     things,
@@ -2118,6 +2127,7 @@ test("status says what a Line Item still needs: a name, a Group, one budget in p
       "line items: 1 Line Item with more than one budget (kids): a Line Item has one",
     ],
     ["r2", "compute", "2001-03-02T07:00:00+00:00", 3, "line items: 1 Line Item of the children's with no child named: kids"],
+    ["r2", "compute", "2001-03-02T07:00:00+00:00", 4, "line items: 1 Line Item sharing a name with a Group (media)"],
   ];
   const status = shape.parseStatus(log, notes, [], []);
   assert.deepEqual(
@@ -2125,6 +2135,7 @@ test("status says what a Line Item still needs: a name, a Group, one budget in p
     [
       ["Line Item needs a name", 1, "line_items", ["line_item:needs_name_1"]],
       ["Line Item needs a Group", 1, "line_items", ["line_item:hobby"]],
+      ["Line Item shares its name with a Group", 1, "line_items", ["line_item:media"]],
       ["Line Item needs a child", 1, "people", ["line_item:kids"]],
       ["Line Item has more than one budget", 1, "view:budget", ["budget:kids"]],
     ],
@@ -2135,8 +2146,28 @@ test("status says what a Line Item still needs: a name, a Group, one budget in p
     [
       [["needs_name_1", "Needs a name"]],
       [["hobby", "Needs a Group"]],
+      [["media", "Shares its name with a Group"]],
       [["kids", "Needs a child"]],
       [["kids", "2 budgets: camp alex, camp sam"]],
     ],
   );
+});
+
+test("a file that could not be opened is listed once with its plain reason", () => {
+  const log: unknown[][] = [
+    ["run_id", "computed_at", "stage", "detail"],
+    [
+      "r1",
+      "2001-03-02T06:00:00Z",
+      "ingest",
+      JSON.stringify({
+        counts: { unreadable: 1 },
+        files: [{ file: "receipt.pdf", status: "unreadable", reason: "the file is empty; moved to the unreadable folder" }],
+      }),
+    ],
+    ["r2", "2001-03-02T07:00:00Z", "compute", "{}"],
+  ];
+  const status = shape.parseStatus(log, [["run_id", "stage", "at", "n", "message", "level"]]);
+  const unread = status.attention.find((a) => a.key === "inbox_unread");
+  assert.deepEqual(unread?.items, [{ title: "receipt.pdf", detail: "the file is empty; moved to the unreadable folder" }]);
 });

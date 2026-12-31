@@ -430,3 +430,16 @@ The rules that turn on a child need to know which child: the limit on tuition is
 **How it is held.** `taxbook.booked` says where each booked figure came from, and `projection.working` gives every line its parts, each named for its source, so the page shows it. A booked figure stands in for the typed one (`projection.BOOKED`). Other Wisconsin additions and subtractions keep their own lines on the return, where they are changed, and an estimate of other subtractions standing beside the booked ones is named in their working and in the run log. `people.needs_child` finds the Line Items, the run counts them, and the Status page lists them.
 
 **Not done.** A part-year return's proration of either Wisconsin subtraction: a part-year year takes the figures typed for it. A year whose last return is not in yet carries nothing.
+
+## 33. A Line Item and a Group do not share a name
+
+**Decision.** No Line Item in use has the name of a Group, its own or another's. A Line Item that has ended, or that was renamed away, counts for neither side, so a Group may keep the name of the Line Item it was split from.
+
+**Why.** A setting and a page name a thing by its name alone. `retirement_spending:<name>` is about a Line Item or a Group, and with one name for both it could not say which: a Line Item split into several left its Group answering to what had been said of the Line Item, and a year of the plan moved for it. One name, one thing, and nothing has to guess.
+
+**How it is held.** `owners.shared_names` finds the names. A change set that would make one is refused whole, with the name (`changes._shared_names`); the forms that name a Line Item or a Group say so before anything is staged (`sharesName`). A name the books already share is not held against an edit that leaves it alone: the run counts it (`line_items_shared_names`) and the Status page lists it under "Line Item shares its name with a Group" until one of the two is renamed.
+
+The words the engine itself reads are the Groups `income`, `savings` and `taxes` and the Line Items `transfer` and `pay`. Nothing reads a Line Item as tax by its name: what the `taxes` Group holds is tax paid from the accounts, whatever the Line Item is called (`flows._tax_parts` names them for Cashflow), and a transfer is left out of spending by the Line Item's name, whatever Group holds it.
+
+**Not done.** Those words are still names in the code, not settings.
+

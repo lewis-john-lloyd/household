@@ -55,7 +55,11 @@ HISTORIES = "Order histories"
 NO_INSTITUTION = "Institution not set"
 MISSED = "Emailed receipts that stopped coming"
 ROUTED = COLUMNS + ["to", "routing"]
-FSA_COLUMNS = ["year", "account", "elected", "reimbursed", "left", "claim_deadline"]
+FSA_COLUMNS = ["year", "account", "elected", "reimbursed", "left", "claim_deadline", "line_items"]
+# what a plan year's balance is made of: each reimbursement deposit under the year it was counted to (one that
+# closes a year and opens the next is a row in each), and each Transaction in the account's Line Items
+FSA_LINE_COLUMNS = ["year", "account", "kind", "txn_id", "date", "payee", "line_item", "amount"]
+PAID_BACK, SPENT = "paid back", "spent"
 ACCOUNTS = {  # account: (its name, the pay stub line matcher, its Line Items setting, its deadline setting, its
     # plan in the elections report)
     "lpfsa": (
@@ -215,11 +219,19 @@ def elected(stubs, matcher, year, today):
 
 
 def fsa_balances(stubs, categorized, params, today, elections=None):
-    """Each plan year's FSA money per account: elected, reimbursed, left, and the claim deadline. This year's
-    election is the elections report's projection when it is given."""
+    """Each plan year's FSA money per account: elected, reimbursed, left, the claim deadline, and the Line Items
+    marked as the account's (fsa_detail's first table). This year's election is the elections report's
+    projection when it is given."""
+    return fsa_detail(stubs, categorized, params, today, elections)[0]
+
+
+def fsa_detail(stubs, categorized, params, today, elections=None):
+    """(the balances, their lines): fsa_balances' table, and under each plan year the deposits that paid it back
+    and the Transactions spent in the account's Line Items that year (FSA_LINE_COLUMNS). A Line Item is the
+    account's when it is marked so (Books, Line Items), which is where a page sends the reader to change it."""
     years = sorted({int(y) for y in stubs["pay_date"].astype(str).str[:4]}) if stubs is not None and len(stubs) else []
     pattern = settings.value(params, "fsa_payee_pattern")
-    out = []
+    out, lines = [], []
     for account, (_, matcher, line_items_key, deadline_key, plan) in ACCOUNTS.items():
         chosen = {y: elected(stubs, matcher, y, today) for y in years}
         if elections is not None and len(elections) and today.year in chosen:
@@ -231,28 +243,55 @@ def fsa_balances(stubs, categorized, params, today, elections=None):
             continue
         paid = {y: 0.0 for y in chosen}
         line_items = settings.names(params, line_items_key)
-        if pattern and line_items and categorized is not None and len(categorized):
-            c = categorized
-            deposits = c[
-                c["payee_raw"].astype(str).str.contains(pattern, case=False, regex=True)
-                & (pd.to_numeric(c["amount"], errors="coerce") > 0)
-                & c["line_item"].astype(str).str.lower().isin(line_items)
-            ].sort_values("date", kind="stable")
-            for d in deposits.to_dict("records"):
+
+        def line(year, kind, d, amount, account=account):
+            lines.append(
+                {
+                    "year": year,
+                    "account": account,
+                    "kind": kind,
+                    "txn_id": str(d.get("txn_id", "")),
+                    "date": str(d.get("date", ""))[:10],
+                    "payee": str(d.get("payee_raw", "")),
+                    "line_item": str(d.get("line_item", "")),
+                    "amount": round(amount, 2),
+                }
+            )
+
+        def count(year, d, amount, paid=paid):
+            paid[year] += amount
+            if amount:
+                line(year, PAID_BACK, d, amount)
+
+        if line_items and categorized is not None and len(categorized):
+            c = categorized[categorized["line_item"].astype(str).str.lower().isin(line_items)]
+            came = pd.to_numeric(c["amount"], errors="coerce") > 0
+            back = (
+                came & c["payee_raw"].astype(str).str.contains(pattern, case=False, regex=True)
+                if pattern
+                else came & False
+            )
+            for d in c[back].sort_values("date", kind="stable").to_dict("records"):
                 amount, day = float(d["amount"]), _day(d["date"])
                 said = NOTE_YEAR.search(str(d.get("note", "")))
                 if said and int(said.group(1)) in paid:
-                    paid[int(said.group(1))] += amount
+                    count(int(said.group(1)), d, amount)
                     continue
                 prior = day.year - 1 if day else None
                 if prior in paid and day <= _deadline(params, deadline_key, prior)[0]:
                     room = max(chosen[prior] - paid[prior], 0.0)
-                    paid[prior] += min(amount, room)
+                    count(prior, d, min(amount, room))
                     amount -= min(amount, room)
                 if amount > 0 and day and day.year in paid:
-                    paid[day.year] += amount
+                    count(day.year, d, amount)
                 elif amount > 0 and prior in paid:  # past last year's deadline, with no plan this year
-                    paid[prior] += amount
+                    count(prior, d, amount)
+            # what the account's Line Items spent in each plan year: money back that is no reimbursement (a
+            # provider's refund) takes away from it
+            for d in c[~back].sort_values("date", kind="stable").to_dict("records"):
+                day = _day(d["date"])
+                if day and day.year in chosen and str(d.get("era", "")) != "legacy":
+                    line(day.year, SPENT, d, -float(pd.to_numeric(d["amount"], errors="coerce") or 0.0))
         for y in chosen:
             deadline, _ = _deadline(params, deadline_key, y)
             out.append(
@@ -263,9 +302,10 @@ def fsa_balances(stubs, categorized, params, today, elections=None):
                     "reimbursed": round(paid[y], 2),
                     "left": round(chosen[y] - paid[y], 2),
                     "claim_deadline": _iso(settings.claim_deadline(params, deadline_key, y)),
+                    "line_items": ", ".join(sorted(line_items)),
                 }
             )
-    return pd.DataFrame(out, columns=FSA_COLUMNS)
+    return pd.DataFrame(out, columns=FSA_COLUMNS), pd.DataFrame(lines, columns=FSA_LINE_COLUMNS)
 
 
 def _last_paycheck(stubs, person, employer, year):
